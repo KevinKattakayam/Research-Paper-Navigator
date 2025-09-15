@@ -1,0 +1,22 @@
+torch==2.3.0         # or higher!
+torchvision==0.18.0
+transformers==4.37.2
+sentence-transformers>=2.4.0
+auto-gptq==0.5.1
+optimum==1.17.0
+accelerate==0.27.2
+tqdm
+numpy
+scipy
+chromadb
+PyPDF2
+pymupdf
+streamlit
+spacy
+nltk
+bitsandbytes
+requests
+psutil
+faiss-cpu
+huggingface-hub>=0.19.3, <1.0
+nltk>=3.8.1
