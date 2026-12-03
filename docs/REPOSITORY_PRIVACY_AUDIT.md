@@ -28,3 +28,27 @@ The scanner neither edits history nor visits remote services. Its path classific
 - If a verified credential is found in a later review, follow its issuer's incident response and rotation procedures with the account owner's approval. This audit did not revoke or rotate anything.
 
 Public redistribution clearance for the inherited Chroma artifacts remains open.
+
+## Release archive review
+
+A repeat read-only scan at `5bcc89f` inspected 520 distinct text blobs. No tracked text matched the bounded credential patterns. The Chroma counts remain 129 excerpts and 129 associated embedding IDs. Those IDs identify Chroma records. They do not establish a mapping to publications with verified redistribution rights. The current demonstration screenshot comes from generated fixture PDFs. The eight inherited files under `figures/` have no verified redistribution record in this audit.
+
+The only code paths referencing the legacy store are in `src/rag_pipeline.py`. They construct or explicitly clear a legacy collection. The V2 package, Docker image and test fixtures use a separate corpus and can start independently.
+
+Git archive now excludes `chromadb/` and `figures/` using the tracked attributes. This is an archive hygiene measure. Clones, checkout archives that ignore attributes, and existing Git objects still require separate review. Public redistribution remains blocked.
+
+### Local delisting, after approval
+
+Stop legacy writers first. Make a protected copy in a new private directory outside the checkout, and verify its checksums. After explicit approval, use the following from the repository root:
+
+```bash
+git rm --cached -r -- chromadb
+git diff --cached --stat
+git commit -m 'Stop tracking the generated legacy research index'
+```
+
+These index changes would leave local files and historical commits intact. If the inherited figures also require delisting, review and approve those paths separately.
+
+### History remediation, after separate approval
+
+Preserve an offline backup and inventory the published branches, tags, clones and forks. In a separately approved disposable clone, run `git filter-repo --path chromadb/ --invert-paths` and repeat the aggregate scan before considering any publication action. Include `--path figures/` only if those files are separately approved for removal. The repository owner controls any rewritten-history publication and downstream coordination. Previously distributed copies require separate handling.
