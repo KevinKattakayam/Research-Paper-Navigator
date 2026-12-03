@@ -18,7 +18,7 @@ Open [the local workspace](http://127.0.0.1:8000). Import up to four PDFs per ba
 
 Use **Literature** for discovery and systematic review, **Scientific analysis** to search and compare evidence, **Research design** for gaps and experiment planning, and **Research outputs** for workflows and cited reports. The paper selection and source inspector remain available between stages. **Settings** shows provider availability and configured usage limits. The screenshot above uses generated PDFs in the credential-free mode.
 
-The database defaults to `.rpn-data/corpus.sqlite3`. Set `RPN_DATABASE_PATH` before startup to use a different private path. To back up the local corpus, stop the service and copy the database to a private location. To restore, start the service with `RPN_DATABASE_PATH` pointing to a copy of that backup. To troubleshoot startup, check write permissions to the database directory and run `.venv/bin/python -m pip check`. Check `/readyz` for database readiness.
+The database defaults to `.rpn-data/corpus.sqlite3`. Set `RPN_DATABASE_PATH` before startup to use a different private path. Follow the verified [backup, restore and upgrade procedure](docs/OPERATIONS.md). To troubleshoot startup, check write permissions to the database directory and run `.venv/bin/python -m pip check`. Check `/readyz` for database readiness.
 
 ### Optional OCR for scanned PDFs
 
@@ -212,3 +212,5 @@ In **Research reports**, select the papers, a report template and up to three sa
 Reports export to Markdown, HTML, JSON and CSV. BibTeX and RIS export the bibliography using the PDF's available metadata and the paper fingerprint. Stale source artifacts block evidence exports until a fresh revision is saved. Removing a source paper clears its report families from the workspace. Previously downloaded files remain under the researcher's control.
 
 The [opt-in provider validation guide](docs/LIVE_PROVIDER_VALIDATION.md) describes isolated inference and metadata contract checks. Ordinary tests remain offline. See the [release acceptance matrix](docs/RELEASE_ACCEPTANCE.md) for current release gates.
+
+Follow the [reproducible demonstration](docs/DEMONSTRATION.md) to replay the research lifecycle with generated PDFs. The [performance report](docs/PERFORMANCE_REPORT.md) records the measured local fixture workload and its limits.

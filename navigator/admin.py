@@ -14,7 +14,7 @@ from navigator.auth import MAX_WORKSPACES, AccountStore
 from navigator.store import Corpus
 
 
-def _checked_backup(source, target):
+def _checked_backup(source, target, *, adoption=False):
     # The established lock files serialize against the running legacy application.
     with ExitStack() as stack:
         for suffix in (".ingestion.lock", ".workflows.lock"):
@@ -31,10 +31,12 @@ def _checked_backup(source, target):
         copy = stack.enter_context(closing(sqlite3.connect(target)))
         version = original.execute("PRAGMA user_version").fetchone()[0]
         if version not in (17, 18):
-            raise ValueError("Only a supported schema 17 or 18 local database can be adopted.")
-        if version == 18 and (original.execute("SELECT 1 FROM ingestion_jobs WHERE actor_id IS NOT NULL LIMIT 1").fetchone()
-                              or original.execute("SELECT 1 FROM research_workflows WHERE actor_id IS NOT NULL LIMIT 1").fetchone()):
-            raise ValueError("A database with authenticated job ownership cannot be adopted as local data.")
+            raise ValueError("Only a supported schema 17 or 18 corpus can be copied.")
+        if adoption and version == 18:
+            has_actors = any(original.execute(f"SELECT 1 FROM {table} WHERE actor_id IS NOT NULL LIMIT 1").fetchone()
+                             for table in ("ingestion_jobs", "research_workflows", "workflow_approvals"))
+            if has_actors:
+                raise ValueError("A database with authenticated job ownership cannot be adopted as local data.")
         _check_db(original)
         original.backup(copy)
         _check_db(copy)
@@ -43,6 +45,21 @@ def _checked_backup(source, target):
 def _check_db(db):
     if db.execute("PRAGMA quick_check").fetchone()[0] != "ok" or db.execute("PRAGMA foreign_key_check").fetchone():
         raise ValueError("A corpus integrity check failed. The database was not registered.")
+
+
+def copy_corpus(source, target):
+    """Create a checked backup or fresh restore file, preserving the original."""
+    source = source.resolve(strict=True)
+    if not source.is_file():
+        raise ValueError("Select an existing corpus file.")
+    if not target.parent.is_dir() or target.parent.is_symlink() or target.parent.stat().st_mode & 0o077:
+        raise ValueError("Create a private destination directory before copying a corpus.")
+    target.touch(mode=0o600, exist_ok=False)
+    try:
+        _checked_backup(source, target)
+    except Exception:
+        target.unlink(missing_ok=True)
+        raise
 
 
 def provision_workspace(registry, username, title, source: Path | None = None):
@@ -65,7 +82,7 @@ def provision_workspace(registry, username, title, source: Path | None = None):
         target.touch(mode=0o600, exist_ok=False)
         try:
             if source:
-                _checked_backup(source, target)
+                _checked_backup(source, target, adoption=True)
             corpus = Corpus(target)
             corpus.initialize()
             with corpus.connect() as copy:
