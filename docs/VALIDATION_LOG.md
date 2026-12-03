@@ -342,3 +342,11 @@ No live inference or academic-provider request was made. Representative evaluati
 | `node --check` for each frontend asset, `python -m compileall -q navigator evaluation`, and `git diff --check` | Passed. |
 
 The [demonstration](DEMONSTRATION.md) describes the actual browser fixture workflows and links to the [release matrix](RELEASE_ACCEPTANCE.md). GitHub Actions now checks authenticated Chromium, all JavaScript assets, SQLite and non-root Docker operation, and both Python lock layers. Commands were exercised locally. The hosted workflow was not triggered. Production recovery under real infrastructure, independent security and accessibility review, public redistribution clearance, live provider validation and representative scientific accuracy remain open. No live inference, live academic metadata, local inference or OCR recognition ran.
+
+## PDF confinement and real-size document handoff
+
+Verified a clean `5bcc89f` before changes. The initial baseline command overlapped a worker edit and recorded one authenticated upload failure, with 110 passed and two OCR skips. This was an interrupted baseline, not a clean reproduction. A direct worker run exposed a lazy Pydantic import after filesystem confinement. Initializing the adapter before confinement fixed it. The first real-size PDF test then timed out after a polling interval left pending pipe bytes unwritten. Anonymous file-backed input fixed the stall.
+
+- `env -i PATH=/usr/bin:/bin PYTHONDONTWRITEBYTECODE=1 timeout 150 /tmp/rpn-dev-lock-q2rFZQ/bin/python -m pytest -q --tb=short` passed 114 tests in 58.58 s with two intentional OCR skips and zero warnings. New tests prove filesystem and socket restrictions, excessive-page rejection and recovery, and reliable handling of larger PDFs.
+- `COMPOSE_PROJECT_NAME=rpn-v2-confinement-fresh docker compose --env-file /dev/null up --build --wait --wait-timeout 75` passed on the pinned image. The fresh service ingested the generated fixture and the rebuilt service ingested a published 20-page PDF through the API. UID 10001, schema 18, quick check `ok`, no foreign-key violations. The disposable service was stopped.
+- Credential-free, mocked-provider and authenticated Chromium passed with the confinement policy installed. Browser reruns after the input handoff change are recorded separately.

@@ -3,6 +3,11 @@ services:
     build: .
     mem_limit: 768m
     cpus: 2.0
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=128m,mode=1777
+    cap_drop:
+      - ALL
     environment:
       - RPN_MODE
       - RPN_AUTH_ROOT

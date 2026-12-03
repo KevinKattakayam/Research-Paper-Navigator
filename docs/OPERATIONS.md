@@ -36,3 +36,7 @@ Record the old image tag and schema, stop the service, take the backup and start
 The local image runs as UID 10001 and Compose publishes only on loopback. For authenticated service, use a dedicated HTTPS origin, a private backend listener, and explicit trusted proxy IP addresses. Preserve the original Host and HTTPS scheme at the proxy. Use appropriately protected storage and backups for both the corpus and account registry. Restrict who can provision accounts and external providers. Configure lockfile updates and native package reviews in release operations.
 
 Ingestion workers recover interrupted local jobs within their attempt limit. Workflows resume from saved checkpoints and recheck actor permissions. An interrupted external request with a persisted reservation is left for review and does not replay automatically. Check `/healthz`, `/readyz`, queue states and the documented migration version when investigating a deployment issue. [Security audit](SECURITY_AUDIT.md)
+
+### PDF host requirements
+
+Use Linux with Landlock ABI 4 or newer and libseccomp 2. On a native Debian or Ubuntu host, provide the `libseccomp2` runtime package. The pinned Docker base was verified with libseccomp available. Docker uses the host kernel, so the container runtime must allow the Landlock operations. Startup requires a successful confinement probe. The optional OCR configuration has not been requalified under the new worker policy.

@@ -26,7 +26,7 @@ from navigator.literature_api import domain_error, router as literature_router
 from navigator.pdf import (
     MAX_PDF_BYTES, BBox, ElementKind, ExtractionMethod, InvalidPDF, OCRConfig, OCRIssue, has_pdf_header,
 )
-from navigator.pdf_process import WorkerFailure, extract_in_worker, render_in_worker
+from navigator.pdf_process import WorkerFailure, check_worker_confinement, extract_in_worker, render_in_worker
 from navigator.providers import EmbeddingSettings, OpenAIEmbeddings, ProviderBudgetExceeded, ProviderFailure, openai_transport
 from navigator.retrieval import RetrievalEngine
 from navigator.orchestration import RetrievalOptions, orchestrate
@@ -364,6 +364,7 @@ def create_app(database_path: Path | None = None, ocr: OCRConfig | None = None, 
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        check_worker_confinement()
         config = ocr
         if config is None and (language := os.environ.get(prefix + "OCR_LANGUAGE")):
             if not (tessdata := os.environ.get("TESSDATA_PREFIX")):

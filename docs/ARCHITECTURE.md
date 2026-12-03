@@ -168,3 +168,7 @@ An operator can adopt schema 17 local data by creating a verified SQLite copy an
 ## Research-stage navigation
 
 The workspace retains the existing browser modules and a shared paper selection and source inspector. Six stages group local activity, discovery and systematic review, analysis, research design, reports and automation, and settings. Native cross-module controls reveal their destination stage before moving focus. Stable hash links and browser history identify the stage without changing the authenticated API workspace prefix. The overview uses loaded paper and queue records, while settings present backend provider configuration, current accounting and budget limits.
+
+### Linux PDF confinement
+
+A startup probe verifies the child can enter Landlock ABI 4 and load a libseccomp syscall filter. A child repeats these restrictions before reading each PDF. PDF bytes and output pass through anonymous temporary files. Native mode grants no filesystem path access to the confined child. The parent retains timeouts and cancellation. Compose uses a read-only image filesystem, bounded temporary storage and a private writable corpus volume. [Threat model and tested limits](SECURITY_AUDIT.md)
