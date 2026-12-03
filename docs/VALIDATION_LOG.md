@@ -280,3 +280,9 @@ Started from local commit `0eb4274`. Reports consume current native artifacts, P
 Initial tests exposed a report insert column mismatch and a name collision in workflow execution. The report writes now use named columns and workflow reporting no longer shadows the report module. A later test clarified that a corrected claim can be used by a fresh report while an artifact derived from a revised passage must be rebuilt. Chromium attempts also exposed ambiguous labels. The browser checks now target the exact search control and the researcher interpretation textbox. Each failed run is distinct from the final acceptance run.
 
 The dependency scan from Milestone J applies to the unchanged lockfiles. No local AI inference, OCR, live inference or live academic-provider requests ran. Authenticated isolation and independent scientific evaluation remain open. The authorization inventory found one app-global database and two database-local workers, without a principal or membership check. The history audit found the already documented legacy Chroma database and binary index files, which are outside V2 deployment.
+
+## Milestone K1 — server-side access inventory
+
+Verified clean `4e24dce` on `development/research-intelligence-v2`. Eight CPUs, about 3.7 GiB of available system memory, and 51 GiB of free workspace disk were observed. The [route and authorization matrix](SECURITY_AUDIT.md) covers native handlers, generated files, both queues, corpus storage and provider state. The findings record the trusted local boundary before authenticated changes.
+
+`env -i PATH=/usr/bin:/bin PYTHONDONTWRITEBYTECODE=1 timeout 120 /tmp/rpn-dev-lock-q2rFZQ/bin/python -m pytest -q` returned 99 passed, two intentional OCR skips and zero warnings in 42.32 s. Prior Chromium, Docker and advisory results are recorded under J and J2. No OCR, local models, live inference or academic-provider requests ran during the baseline rerun.
