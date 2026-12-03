@@ -56,7 +56,7 @@ function matrixEntry(item, paperScope, paperId, dimension) {
     inspect.addEventListener("click", () => {
       comparisonScope = paperScope;
       openComparison(`/api/research/comparisons/${item.provenance.comparison_id}/inspect`, { paper_ids: paperScope });
-      byId("claim-comparison").scrollIntoView();
+      revealResearchPanel("claim-comparison");
     });
     detail.append(inspect);
   }
@@ -66,7 +66,7 @@ function matrixEntry(item, paperScope, paperId, dimension) {
     inspect.addEventListener("click", () => {
       gapScope = paperScope;
       gapAction(item.provenance.gap_id, "/inspect", paperScope);
-      byId("research-gaps").scrollIntoView();
+      revealResearchPanel("research-gaps");
     });
     detail.append(inspect);
   }

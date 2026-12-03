@@ -17,7 +17,15 @@ Milestone J2 connects ordered report composition and review to current scoped ar
 
 K1–K5 verified the route inventory, HTTPS account mode, workspace partition, durable authorization and read-only repository privacy audit. Schema 18 adds actors to jobs and approvals. The supported application offers trusted loopback mode and an opt-in authenticated deployment. Tracked historical Chroma artifacts contain excerpts and metadata. Redistribution clearance and any history remediation require separate authorization.
 
-Continue with the existing frontend. Inventory panel interactions with `rg -n 'scrollIntoView|\.focus\(|aria-labelledby' navigator/web`. Group the current tools into research stages, preserve exact citation navigation, and validate every browser mode at narrow and wide widths. Live provider validation and representative scientific evaluation remain pending and require explicit authorization for inference and an agreed budget.
+L1–L3 group the existing tools into six stages, preserve carry-over paper selection and exact citations, and expose real provider configuration and usage. Three Chromium modes cover the integrated paths. The release matrix records which gates remain open.
+
+Begin M1 by inspecting the real request and accounting boundaries.
+
+```bash
+rg -n 'def (openai_json|embed|complete|_reserve|search|resolve|queue_preprint)' navigator/{providers,research_provider,discovery,discovery_service,discovery_http}.py
+```
+
+Implement a separate opt-in regression runner for existing external provider contracts. Use generated or redistribution-cleared fixtures, a shared hard request budget, strict token and spending caps, redacted results, and no external calls without explicit authorization. Then complete evaluation preparation, performance measurements, deployment backup and restore, and the remaining release review. Tracked legacy material remains subject to provenance clearance.
 
 
 See [acceptance coverage](FEATURE_MATRIX.md), [validation](VALIDATION_LOG.md) and [decisions](DECISIONS.md).

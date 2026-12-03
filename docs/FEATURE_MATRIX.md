@@ -76,7 +76,7 @@ Proposed targets remain 90% citation precision, 85% Recall@10, 80% contradiction
 | 2. Functional workflows | Durable workflow and cited report paths verified using local and mocked fixtures. The major feature scope is frozen. |
 | 3. Citation and data integrity | Fixture verification covers migration, citation navigation, table cells, stale reports and source deletion. |
 | 4. Authentication and workspace security | Verified against disposable account and workspace fixtures. An external deployment assessment remains open. |
-| 5. Browser usability and accessibility | Chromium smoke verifies the main paths and a narrow viewport. A full accessibility and integrated navigation pass remains open. |
+| 5. Browser usability and accessibility | Stage navigation, keyboard focus, contrast and responsive widths were exercised in Chromium. Manual assistive-technology validation remains open. |
 | 6. Deployment and restart | Fresh and migrated local Docker startup and workflow checkpoint recovery verified. Backup, restore and multi-user operations require separate acceptance. |
 | 7. Authorized live API validation | Open. Provider validation in this milestone used mocked responses. |
 | 8. Representative scientific evaluation | Unmeasured. Fixture results cover behavior and citation resolution. |

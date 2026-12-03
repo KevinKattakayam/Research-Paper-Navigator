@@ -74,6 +74,85 @@ let jobTimer;
 let jobsVersion = 0;
 const seenCompletions = new Set();
 const activeJob = (job) => job.status === "queued" || job.status === "processing";
+const stageLinks = [...document.querySelectorAll("[data-stage-link]")];
+const researchPanels = [...document.querySelectorAll("[data-research-stage]")];
+let currentStage;
+
+function updateSelectedCount() {
+  const count = selected.size;
+  const message = count === 1 ? "1 paper selected." : count ? `${count} papers selected.` : "No papers selected.";
+  byId("overview-selection").textContent = message;
+}
+
+function showResearchStage(stage, focus = false) {
+  const title = byId("workspace-stage-title");
+  if (currentStage !== stage) {
+    currentStage = stage;
+    const active = stageLinks.find((link) => link.dataset.stageLink === stage);
+    title.textContent = active.textContent;
+    for (const link of stageLinks) {
+      if (link === active) link.setAttribute("aria-current", "page");
+      else link.removeAttribute("aria-current");
+    }
+    const list = byId("research-tools");
+    list.replaceChildren();
+    for (const panel of researchPanels) {
+      panel.hidden = panel.dataset.researchStage !== stage;
+      if (!panel.hidden) {
+        const heading = byId(panel.getAttribute("aria-labelledby"));
+        const link = node("a", heading.textContent);
+        link.href = "#" + panel.id;
+        link.addEventListener("click", (event) => {
+          if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+          event.preventDefault();
+          revealResearchPanel(panel.id);
+        });
+        list.append(link);
+      }
+    }
+    list.hidden = list.children.length < 2;
+    if (stage === "settings") loadProviderSettings();
+  }
+  if (focus) title.focus();
+}
+
+function panelForHash(hash) {
+  return byId(hash)?.closest("[data-research-stage]");
+}
+
+function syncResearchStage() {
+  const hash = location.hash.slice(1);
+  const stage = hash.startsWith("stage-") ? hash.slice(6) : panelForHash(hash)?.dataset.researchStage;
+  if (hash && !stage && currentStage) return;
+  showResearchStage(stageLinks.some((link) => link.dataset.stageLink === stage) ? stage : "overview");
+}
+
+function revealResearchPanel(id) {
+  const target = byId(id);
+  const stage = target.closest("[data-research-stage]")?.dataset.researchStage;
+  if (stage && stage !== currentStage) {
+    history.pushState(null, "", "#stage-" + stage);
+    showResearchStage(stage);
+  }
+  const heading = target.matches("h2,h3") ? target : byId(target.getAttribute("aria-labelledby"));
+  if (heading) {
+    heading.tabIndex = -1;
+    heading.focus();
+  } else {
+    target.scrollIntoView();
+  }
+}
+
+for (const link of stageLinks) {
+  link.addEventListener("click", (event) => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    if (location.hash !== link.hash) history.pushState(null, "", link.hash);
+    showResearchStage(link.dataset.stageLink, true);
+  });
+}
+window.addEventListener("hashchange", syncResearchStage);
+window.addEventListener("popstate", syncResearchStage);
 
 async function loadRetrievalStatus() {
   const target = byId("retrieval-status");
@@ -129,6 +208,20 @@ async function loadLibrary() {
     return loadLibrary();
   }
   byId("library").replaceChildren(...papers.slice(0, pageSize).map(makePaper));
+  if (offset === 0) {
+    const recent = byId("overview-papers");
+    recent.replaceChildren();
+    for (const paper of papers.slice(0, 5)) {
+      const item = node("li");
+      const inspect = node("button", paper.title && paper.title !== paper.filename
+        ? `${paper.title} (${paper.filename})` : paper.filename);
+      inspect.type = "button";
+      inspect.addEventListener("click", () => openStructure(paper.id));
+      item.append(inspect);
+      recent.append(item);
+    }
+    if (!papers.length) recent.append(node("li", "Upload a PDF to start the library."));
+  }
   byId("pagination").hidden = offset === 0 && papers.length <= pageSize;
   byId("previous").disabled = offset === 0;
   byId("next").disabled = papers.length <= pageSize;
@@ -143,6 +236,7 @@ function makePaper(paper) {
   checkbox.addEventListener("change", () => {
     if (checkbox.checked) selected.add(paper.id);
     else selected.delete(paper.id);
+    updateSelectedCount();
   });
   const title = paper.title || paper.filename;
   const displayName = paper.title && paper.title !== paper.filename ? `${title} (${paper.filename})` : title;
@@ -166,6 +260,7 @@ function makePaper(paper) {
     try {
       await request(`/api/papers/${paper.id}`, { method: "DELETE" });
       selected.delete(paper.id);
+      updateSelectedCount();
       forgetGraphPaper(paper.id);
       forgetNumericalPaper(paper.id);
       forgetSynthesisPaper(paper.id);
@@ -245,10 +340,13 @@ async function loadJobs() {
   const version = ++jobsVersion;
   const status = byId("job-status");
   try {
-    const jobs = await request("/api/ingestion/jobs");
+    const jobs = await request("/api/ingestion/jobs?limit=24");
     if (version !== jobsVersion) return;
     byId("jobs").replaceChildren(...jobs.map(makeJob));
     status.textContent = jobs.length ? "" : "No background jobs yet.";
+    const active = jobs.filter(activeJob).length;
+    byId("overview-jobs").textContent = active === 1 ? "1 active ingestion job." :
+      active ? `${active} active ingestion jobs.` : "No active ingestion jobs.";
     if (jobs.some(activeJob)) jobTimer = setTimeout(loadJobs, 800);
     const completed = jobs.filter((job) => ["completed", "partially_completed"].includes(job.status)
       && !seenCompletions.has(job.id));
@@ -257,7 +355,10 @@ async function loadJobs() {
       completed.forEach((job) => seenCompletions.add(job.id));
     }
   } catch (error) {
-    if (version === jobsVersion) status.textContent = error.message;
+    if (version === jobsVersion) {
+      status.textContent = error.message;
+      byId("overview-jobs").textContent = "Ingestion activity is unavailable.";
+    }
   }
 }
 
@@ -585,3 +686,45 @@ byId("refresh-jobs").addEventListener("click", loadJobs);
 loadJobs();
 loadRetrievalStatus();
 loadResearchStatus();
+
+async function loadProviderSettings() {
+  const button = byId("settings-refresh");
+  const status = byId("settings-status");
+  const output = byId("settings-providers");
+  const items = [
+    ["Embeddings", "/api/retrieval/status", (data) => data.embedding_status === "configured"],
+    ["Research inference", "/api/research/status", (data) => data.status === "configured"],
+    ["Academic discovery", "/api/discovery/status", (data) => data.enabled],
+  ];
+  button.disabled = true;
+  status.textContent = "Checking provider status…";
+  const results = await Promise.allSettled(items.map(([, path]) => request(path)));
+  const rows = [];
+  for (const [index, result] of results.entries()) {
+    const [name, , isConfigured] = items[index];
+    rows.push(node("dt", name));
+    if (result.status !== "fulfilled") {
+      rows.push(node("dd", "Status unavailable."));
+      continue;
+    }
+    const data = result.value;
+    const provider = data.model || data.providers?.join(", ");
+    rows.push(node("dd", isConfigured(data) ? provider : data.detail || "Configuration required."));
+    if (data.daily_usage) {
+      const {requests, accounted_microusd} = data.daily_usage;
+      rows.push(node("dd", `${requests} requests today · ${accounted_microusd} millionths of USD accounted`));
+    }
+    if (data.limits) {
+      const {daily_requests, daily_microusd, workflow_microusd} = data.limits;
+      rows.push(node("dd", `Daily limit: ${daily_requests} requests and ${daily_microusd} millionths of USD.`));
+      rows.push(node("dd", `Per-operation budget: ${workflow_microusd} millionths of USD.`));
+    }
+  }
+  output.replaceChildren(...rows);
+  status.textContent = results.some((result) => result.status === "rejected") ? "Some provider statuses are unavailable." : "";
+  button.disabled = false;
+}
+
+byId("settings-refresh").addEventListener("click", loadProviderSettings);
+byId("workspace-picker").hidden = !workspacePrefix;
+syncResearchStage();

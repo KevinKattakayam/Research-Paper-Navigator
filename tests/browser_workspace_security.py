@@ -14,7 +14,7 @@ from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
 
-from browser_smoke import FIXTURES
+from browser_smoke import FIXTURES, open_stage
 
 APP = """
 import sys
@@ -81,6 +81,7 @@ def exercise(url, directory, identities, executable):
         page.get_by_label("PDF files").set_input_files(directory / "quartz.pdf")
         page.get_by_role("button", name="Import PDFs").click()
         expect(page.get_by_text("quartz.pdf · imported")).to_be_visible()
+        open_stage(page, "Scientific analysis")
         query = page.get_by_role("searchbox", name="Keywords", exact=True)
         query.fill("benchmark")
         query.press("Enter")
@@ -93,6 +94,10 @@ def exercise(url, directory, identities, executable):
         page.get_by_role("link", name="Sensor studies").click()
         expect(page.get_by_text("Sensor studies · member")).to_be_visible()
         expect(page.get_by_text("Your library is empty.")).to_be_visible()
+        open_stage(page, "Settings")
+        expect(page.get_by_role("link", name="Switch workspace", exact=True)).to_be_visible()
+        settings = page.get_by_role("region", name="Provider access and usage")
+        expect(settings.get_by_text("External processing requires a workspace owner.", exact=True)).to_have_count(2)
         page.get_by_role("button", name="Sign out").click()
         expect(page.get_by_role("button", name="Sign in")).to_be_visible()
         assert context.request.get(url + source).status == 401

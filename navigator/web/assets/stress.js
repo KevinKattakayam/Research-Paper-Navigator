@@ -39,7 +39,7 @@ function stressSourceButton(label, text, source) {
   button.addEventListener("click", () => {
     stressPrevious = null;
     setStressSource(text, source);
-    byId("stress-title").focus();
+    revealResearchPanel("stress-title");
   });
   return button;
 }

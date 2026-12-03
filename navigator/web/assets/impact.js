@@ -22,7 +22,7 @@ function impactButton(label, kind, native_id, paper_ids) {
   const button = node("button", label);
   button.type = "button";
   button.addEventListener("click", () => {
-    byId("impact-title").focus();
+    revealResearchPanel("impact-title");
     traceImpact({ kind, native_id, paper_ids, direction: "upstream" });
   });
   return button;
@@ -65,31 +65,31 @@ function impactArtifactNavigation(entry, scope) {
     paper: () => openStructure(target.id),
     claim: () => {
       loadClaimGraph(scope, 0, target.id);
-      byId("claim-workspace").scrollIntoView();
+      revealResearchPanel("claim-workspace");
     },
     comparison: () => {
       comparisonScope = scope;
       openComparison(`/api/research/comparisons/${target.id}/inspect`, { paper_ids: scope });
-      byId("claim-comparison").scrollIntoView();
+      revealResearchPanel("claim-comparison");
     },
     gap: () => {
       gapScope = scope;
       gapAction(target.id, "/inspect", scope);
-      byId("research-gaps").scrollIntoView();
+      revealResearchPanel("research-gaps");
     },
     stress_test: () => {
       stressAction(`/${target.id}/inspect`, { paper_ids: scope });
-      byId("conclusion-stress").scrollIntoView();
+      revealResearchPanel("conclusion-stress");
     },
     experiment: () => {
       experimentAction(`/${target.id}/inspect`, { paper_ids: scope });
-      byId("experiment-planning").scrollIntoView();
+      revealResearchPanel("experiment-planning");
     },
     reproducibility: async () => {
       reproSelection = scope;
       reproRuns = [await reproPost(`/${target.id}/inspect`, { paper_ids: scope })];
       renderReproAssessment();
-      byId("reproducibility").scrollIntoView();
+      revealResearchPanel("reproducibility");
     },
     calculation: async () => {
       const run = await request(`/api/research/numerical/${target.id}/inspect`, {
@@ -129,7 +129,7 @@ function showImpactCalculation(run) {
     result.append(node("blockquote", input.original),
       sourceLink(`${input.source.filename} · Page ${input.source.page}`, input.source, input.source.preview));
   }
-  byId("numerical").scrollIntoView();
+  revealResearchPanel("numerical");
 }
 
 function impactReviewButton(entry, scope, decision) {

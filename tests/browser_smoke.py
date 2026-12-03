@@ -72,6 +72,29 @@ def wait_for_server(url, process):
     raise RuntimeError("Uvicorn failed readiness.")
 
 
+def open_stage(page, name):
+    link = page.get_by_role("navigation", name="Research stages").get_by_role("link", name=name, exact=True)
+    link.click()
+    expect(link).to_have_attribute("aria-current", "page")
+
+
+def check_stage_contrast(page):
+    for scheme in ("light", "dark"):
+        page.emulate_media(color_scheme=scheme)
+        ratio = page.locator(".stage-nav [aria-current='page']").evaluate("""element => {
+          const style = getComputedStyle(element);
+          function luminance(color) {
+            const values = color.match(/[0-9.]+/g).slice(0, 3).map(value => Number(value) / 255);
+            const [r, g, b] = values.map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+            return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+          }
+          const colors = [luminance(style.color), luminance(style.backgroundColor)];
+          return (Math.max(...colors) + 0.05) / (Math.min(...colors) + 0.05);
+        }""")
+        assert ratio >= 4.5, (scheme, ratio)
+    page.emulate_media(color_scheme="light")
+
+
 def check_browser(url, directory, executable, screenshot, ocr_enabled, mock_provider):
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(executable_path=executable)
@@ -79,6 +102,7 @@ def check_browser(url, directory, executable, screenshot, ocr_enabled, mock_prov
         errors = []
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.goto(url)
+        assert page.locator("[id]").evaluate_all("(nodes) => new Set(nodes.map(node => node.id)).size === nodes.length")
         expect(page.get_by_text("Your library is empty.")).to_be_visible()
         page.get_by_label("PDF files").set_input_files(
             [directory / filename for filename in ("quartz.pdf", "amber.pdf", "corrupt.pdf")]
@@ -90,6 +114,17 @@ def check_browser(url, directory, executable, screenshot, ocr_enabled, mock_prov
         page.get_by_role("button", name="Import PDFs").click()
         expect(page.get_by_text("quartz.pdf · duplicate")).to_be_visible()
 
+        overview = page.get_by_role("region", name="Workspace activity")
+        expect(overview.get_by_role("button", name="Fixture paper (quartz.pdf)")).to_be_visible()
+        stage = page.get_by_role("navigation", name="Research stages").get_by_role("link", name="Scientific analysis", exact=True)
+        stage.focus()
+        page.keyboard.press("Enter")
+        expect(page.get_by_role("heading", name="Scientific analysis", exact=True)).to_be_focused()
+        expect(overview).not_to_be_visible()
+        check_stage_contrast(page)
+        for width in (390, 768, 1024, 1440):
+            page.set_viewport_size({"width": width, "height": 930})
+            assert page.locator("body").evaluate("(el) => el.scrollWidth <= window.innerWidth")
         query = page.get_by_role("searchbox", name="Keywords", exact=True)
         query.fill("benchmark")
         query.press("Enter")
@@ -101,7 +136,8 @@ def check_browser(url, directory, executable, screenshot, ocr_enabled, mock_prov
         expect(page.get_by_role("img", name="Page 1, with the cited passage outlined")).to_be_visible()
         expect(page.locator("#source-caption")).to_have_text("quartz.pdf · Page 1")
         if screenshot:
-            page.screenshot(path=screenshot, full_page=True)
+            page.evaluate("window.scrollTo(0, 0)")
+            page.screenshot(path=screenshot, animations="disabled")
 
         # Exercise a narrow viewport and scoped search.
         page.set_viewport_size({"width": 390, "height": 844})
@@ -121,6 +157,7 @@ def check_browser(url, directory, executable, screenshot, ocr_enabled, mock_prov
         repro = page.get_by_role("region", name="Reproducibility", exact=True)
         amber = library.get_by_role("checkbox", name="Fixture paper (amber.pdf)")
         amber.check()
+        open_stage(page, "Literature")
         review = page.get_by_role("region", name="Systematic literature review")
         review.get_by_role("button", name="New review").click()
         review.get_by_label("Review title", exact=True).fill("Calibration literature review")
@@ -157,6 +194,7 @@ def check_browser(url, directory, executable, screenshot, ocr_enabled, mock_prov
         with page.expect_download() as exported:
             review.get_by_role("button", name="Export extraction CSV").click()
         assert exported.value.suggested_filename == "literature-review.csv"
+        open_stage(page, "Scientific analysis")
         repro.get_by_text("Configure reporting rubric", exact=True).click()
         expect(repro.get_by_role("group", name="Random seeds", exact=True)).to_be_visible()
         repro.get_by_label("Partial reporting credit (%)").fill("40")
@@ -228,6 +266,7 @@ def check_browser(url, directory, executable, screenshot, ocr_enabled, mock_prov
         with page.expect_download() as exported:
             experiment.get_by_role("button", name="Export experiment Markdown").click()
         assert exported.value.suggested_filename == "experimental-research-plan.md"
+        open_stage(page, "Research outputs")
         workflows = page.get_by_role("region", name="Research workflows")
         workflow_status = workflows.get_by_role("status")
         workflows.get_by_label("Workflow template").select_option("comparison")
@@ -238,6 +277,7 @@ def check_browser(url, directory, executable, screenshot, ocr_enabled, mock_prov
         expect(workflow_status).to_have_text("completed")
         workflows.get_by_role("button", name="Open checkpointed evidence matrix").click()
         expect(matrix.get_by_role("table", name="Multi-paper evidence matrix")).to_be_visible()
+        open_stage(page, "Research outputs")
         workflows.get_by_role("link", name="quartz.pdf · Page 1").click()
         expect(page.locator("#source-caption")).to_have_text("quartz.pdf · Page 1")
         workflows.get_by_role("button", name="Load workflow history").click()
@@ -246,8 +286,10 @@ def check_browser(url, directory, executable, screenshot, ocr_enabled, mock_prov
         expect(workflows.get_by_text("checkpoint · build matrix", exact=False)).to_be_visible()
         workflows.get_by_role("button", name="Trace workflow dependencies").click()
         expect(impact.get_by_role("heading", name="workflow", exact=True)).to_be_visible()
+        open_stage(page, "Scientific analysis")
         # Restore the original matrix root for the existing deletion scenario.
         matrix.get_by_role("button", name="Trace matrix dependencies").click()
+        open_stage(page, "Research outputs")
         reports = page.get_by_role("region", name="Research reports")
         reports.get_by_label("Report template").select_option("workflow")
         reports.get_by_label("Report title").fill("Evidence for calibration")
@@ -290,6 +332,7 @@ def check_browser(url, directory, executable, screenshot, ocr_enabled, mock_prov
             expect(workflow_status).to_have_text("cancelled")
         assert page.locator("body").evaluate("(el) => el.scrollWidth <= window.innerWidth")
         amber.uncheck()
+        open_stage(page, "Scientific analysis")
         query.fill("unfindable")
         query.press("Enter")
         expect(page.get_by_text("No matching evidence in the selected corpus.")).to_be_visible()
@@ -297,10 +340,13 @@ def check_browser(url, directory, executable, screenshot, ocr_enabled, mock_prov
         library.get_by_role("button", name="Remove Fixture paper (quartz.pdf)").click()
         expect(repro.get_by_text("Paper removed. Choose the remaining papers to assess.")).to_be_visible()
         expect(matrix.get_by_text("A source paper was removed. Rebuild the evidence matrix.")).to_be_visible()
+        open_stage(page, "Research design")
         expect(stress.get_by_text("A source paper was removed. Choose the remaining papers and run a new assessment.")).to_be_visible()
         expect(experiment.get_by_text("A source paper was removed. Reopen an available plan.")).to_be_visible()
+        open_stage(page, "Research outputs")
         expect(workflow_status).to_have_text("A workflow source was removed.")
         expect(reports.get_by_role("status")).to_have_text("A report source was removed.")
+        open_stage(page, "Research design")
         affected_matrix = impact.locator("section").filter(has=page.get_by_role("heading", name="Selected artifact"))
         expect(affected_matrix.get_by_text("missing source", exact=True)).to_be_visible()
         expect(library.get_by_role("checkbox", name="Fixture paper")).to_have_count(1)
@@ -314,6 +360,7 @@ def check_browser(url, directory, executable, screenshot, ocr_enabled, mock_prov
         page.get_by_role("link", name="Inspect table on page 2").click()
         expect(page.get_by_role("img", name="Page 2, with the cited passage outlined")).to_be_visible()
         library.get_by_role("checkbox", name="Annotated academic fixture (academic.pdf)").check()
+        open_stage(page, "Scientific analysis")
         math = page.get_by_role("region", name="Scientific calculations")
         math.get_by_role("button", name="Refresh calculation sources").click()
         math.get_by_label("Operation", exact=True).select_option("convert")
@@ -330,6 +377,7 @@ def check_browser(url, directory, executable, screenshot, ocr_enabled, mock_prov
         jobs = page.get_by_role("region", name="Ingestion jobs")
         expect(jobs.get_by_text("partially completed · 1 attempt")).to_be_visible()
         expect(library.get_by_role("checkbox", name="Fixture paper (background.pdf)")).to_be_visible()
+        open_stage(page, "Literature")
         review.get_by_role("button", name="Load reviews", exact=True).click()
         review.get_by_label("Saved review", exact=True).select_option(label="Calibration literature review")
         expect(review.get_by_text("Needs full text: 1", exact=True)).to_be_visible()
@@ -343,6 +391,7 @@ def check_browser(url, directory, executable, screenshot, ocr_enabled, mock_prov
             page.get_by_label("PDF files").set_input_files(directory / "provider.pdf")
             page.get_by_role("button", name="Import PDFs").click()
             library.get_by_role("checkbox", name="Fixture paper (provider.pdf)").check()
+            open_stage(page, "Scientific analysis")
             page.get_by_label("Search scope", exact=True).select_option("selected")
             page.get_by_label("Retrieval", exact=True).select_option("dense")
             query.fill("atmosphere")
@@ -389,6 +438,7 @@ def check_browser(url, directory, executable, screenshot, ocr_enabled, mock_prov
             explorer.get_by_role("button", name="Load comparison history").click()
             explorer.get_by_role("button", name="Open comparison 1").click()
             expect(explorer.get_by_text("Review: confirmed.", exact=False)).to_be_visible()
+            open_stage(page, "Literature")
             page.get_by_text("Academic literature discovery", exact=True).click()
             discovery = page.locator("#literature-discovery")
             discovery.get_by_label("Academic keywords").fill("optical trees")
@@ -401,6 +451,7 @@ def check_browser(url, directory, executable, screenshot, ocr_enabled, mock_prov
             page.once("dialog", lambda dialog: dialog.accept())
             discovery.get_by_role("button", name="Queue public preprint PDF").click()
             expect(discovery.get_by_text("Follow it in the paper library.", exact=False)).to_be_visible()
+            open_stage(page, "Research design")
             gaps = page.get_by_role("region", name="Research gap explorer")
             gaps.get_by_role("button", name="Generate hypotheses from cited limitations").click()
             gaps.get_by_role("button", name="Inspect gap hypothesis").click()
@@ -433,14 +484,25 @@ def check_browser(url, directory, executable, screenshot, ocr_enabled, mock_prov
             impact.get_by_role("button", name="Acknowledge change", exact=True).click()
             expect(impact.get_by_text("Dependency review · reviewed", exact=True)).to_be_visible()
         else:
+            open_stage(page, "Scientific analysis")
             expect(page.get_by_text("Semantic search requires an embedding API configuration.")).to_be_visible()
             page.get_by_label("Question", exact=True).fill("What does the benchmark report?")
             page.get_by_role("button", name="Check evidence", exact=True).click()
             expect(page.get_by_text("Answer generation requires a research API configuration.", exact=False)).to_be_visible()
             expect(page.get_by_text("Candidate evidence", exact=True)).to_be_visible()
+            open_stage(page, "Literature")
             page.get_by_text("Academic literature discovery", exact=True).click()
             expect(page.get_by_text("Academic discovery is disabled in server configuration.")).to_be_visible()
+        open_stage(page, "Settings")
+        settings = page.get_by_role("region", name="Provider access and usage")
+        settings.get_by_role("button", name="Refresh provider status").click()
+        if mock_provider:
+            expect(settings.get_by_text("fixture-research-model", exact=True)).to_be_visible()
+            expect(settings.get_by_text("Daily limit:", exact=False)).to_have_count(2)
+        else:
+            expect(settings.get_by_text("Configuration required.", exact=True)).to_have_count(3)
         if ocr_enabled:
+            open_stage(page, "Scientific analysis")
             page.get_by_label("PDF files").set_input_files(directory / "scan.pdf")
             page.get_by_role("button", name="Import PDFs").click()
             expect(library.get_by_text("2 pages · OCR on 2 pages")).to_be_visible()

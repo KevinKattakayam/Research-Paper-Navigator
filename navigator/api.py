@@ -339,6 +339,11 @@ def gap_failure(exc):
     return HTTPException(404 if isinstance(exc, GapMissing) else 409 if isinstance(exc, GapConflict) else 422, str(exc))
 
 
+def provider_limits(settings):
+    return {"daily_microusd": settings.daily_microusd, "daily_requests": settings.daily_requests,
+            "workflow_microusd": settings.workflow_microusd}
+
+
 def create_app(database_path: Path | None = None, ocr: OCRConfig | None = None, *,
                embedding_settings: EmbeddingSettings | None = None, embedding_transport=openai_transport,
                research_settings: ResearchSettings | None = None, research_transport=responses_transport,
@@ -558,7 +563,8 @@ def create_app(database_path: Path | None = None, ocr: OCRConfig | None = None, 
             return {"embedding_status": "configuration_required", "detail": app.state.retrieval_error}
         provider = engine.provider
         return {"embedding_status": "configured", "provider": "openai", "model": provider.settings.model,
-                "revision": provider.settings.revision, "daily_usage": provider.usage()}
+                "revision": provider.settings.revision, "daily_usage": provider.usage(),
+                "limits": provider_limits(provider.settings)}
 
     @app.post("/api/retrieval/index")
     def index_embeddings(request: EmbeddingIndexRequest):
@@ -612,7 +618,8 @@ def create_app(database_path: Path | None = None, ocr: OCRConfig | None = None, 
         provider = app.state.research
         if provider is None:
             return {"status": "configuration_required", "detail": app.state.research_error}
-        return {"status": "configured", "model": provider.settings.model, "daily_usage": provider.usage()}
+        return {"status": "configured", "model": provider.settings.model, "daily_usage": provider.usage(),
+                "limits": provider_limits(provider.settings)}
 
     @app.post("/api/retrieval/orchestrate", response_model=OrchestrationResponse)
     def orchestrated_search(request: OrchestrationRequest):

@@ -28,7 +28,7 @@ function experimentGapButton(id, text) {
   button.type = "button";
   button.addEventListener("click", () => {
     setExperimentOrigin(id, text);
-    byId("experiment-title").focus();
+    revealResearchPanel("experiment-title");
   });
   return button;
 }

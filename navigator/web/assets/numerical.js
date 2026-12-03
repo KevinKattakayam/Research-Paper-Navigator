@@ -74,7 +74,7 @@ function useNumericalComparison(comparison) {
   byId("numerical-operation").value = "absolute_difference";
   syncNumericalOperation();
   byId("numerical-claim-status").textContent = "Using the two cited results and the saved claim context.";
-  byId("numerical-title").focus();
+  revealResearchPanel("numerical-title");
 }
 
 function syncNumericalOperation() {

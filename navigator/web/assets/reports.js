@@ -274,7 +274,7 @@ function renderReport(report) {
 
 async function openReport(id, scope) {
   const version = ++reportRequestVersion;
-  byId("reports-title").focus();
+  revealResearchPanel("reports-title");
   reportStatus.textContent = "Loading report…";
   try {
     const data = await reportPost(`/${id}/preview`, {paper_ids: scope});

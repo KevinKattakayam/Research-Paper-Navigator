@@ -24,7 +24,14 @@ h2 { font: 600 1.45rem/1.15 Georgia, serif; margin: 0 0 1rem; }
 form { display: grid; gap: .5rem; }
 label { font-weight: 600; }
 input, select, button { font: inherit; max-width: 100%; }
-input[type=search], select { color: var(--ink); background: var(--bg); padding: .55rem; border: 1px solid var(--line); border-radius: .35rem; width: 100%; }
+input:is([type=search], [type=text], [type=password], [type=number], :not([type])), textarea, select {
+  color: var(--ink);
+  background: var(--bg);
+  padding: .55rem;
+  border: 1px solid var(--line);
+  border-radius: .35rem;
+  width: 100%;
+}
 button { cursor: pointer; background: var(--brand); color: var(--button-ink); border: 1px solid var(--brand); border-radius: .35rem; padding: .5rem .75rem; width: fit-content; }
 button:disabled { cursor: default; opacity: .6; }
 :focus-visible { outline: 2px solid var(--brand); outline-offset: 3px; }
@@ -155,3 +162,19 @@ figcaption { margin-top: .75rem; overflow-wrap: anywhere; }
 #sign-in input { min-width: 0; padding: .55rem; }
 #workspace-mode { overflow-wrap: anywhere; }
 .topbar { flex-wrap: wrap; }
+
+.skip-link { position: fixed; top: 0; left: 1rem; transform: translateY(-150%); color: var(--brand); background: var(--panel); padding: .7rem 1rem; }
+.skip-link:focus { transform: none; z-index: 1; }
+.stage-nav, .feature-nav { display: flex; flex-wrap: wrap; gap: .4rem; }
+.stage-nav { margin-bottom: 1rem; border-block-end: 1px solid var(--line); padding-block-end: .65rem; }
+.stage-nav a { color: var(--brand); border: 1px solid transparent; border-radius: .4rem; padding: .55rem .75rem; font-weight: 650; text-decoration: none; }
+.stage-nav a[aria-current="page"] { background: var(--brand); color: var(--button-ink); }
+.feature-nav { margin: 0 0 1.2rem; padding-block-end: .65rem; border-block-end: 1px solid var(--line); }
+.feature-nav a { color: var(--brand); padding: .2rem .4rem; font-size: .9rem; }
+.research-content { overflow-wrap: anywhere; }
+.research-content [data-research-stage] { scroll-margin-block: 1rem; }
+.research-content [data-research-stage] > h3:first-child { font: 600 1.35rem/1.2 Georgia, serif; margin-block: 0 .7rem; }
+.research-content :is(input, textarea, fieldset) { min-width: 0; max-width: 100%; }
+#settings-providers dt { font-weight: 650; margin-top: .8rem; }
+#settings-providers dd { margin: .25rem 0; }
+#workspace-picker { display: inline-block; margin-block-start: .6rem; color: var(--brand); }

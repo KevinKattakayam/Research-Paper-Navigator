@@ -85,7 +85,7 @@ function showWorkflowMatrix(matrix) {
   synthesisScope = matrix.scope;
   synthesisResult.replaceChildren();
   renderEvidenceMatrix(matrix, options);
-  byId("synthesis-title").scrollIntoView();
+  revealResearchPanel("synthesis-title");
 }
 
 function renderWorkflowStep(step, scope) {
@@ -173,7 +173,7 @@ function scheduleWorkflow(run) {
 
 async function inspectWorkflow(id, scope, focus = true) {
   const version = ++workflowVersion;
-  if (focus) byId("workflows-title").focus();
+  if (focus) revealResearchPanel("workflows-title");
   try {
     const run = await workflowPost(`/${id}/inspect`, {paper_ids: scope});
     if (version === workflowVersion && JSON.stringify(run) !== JSON.stringify(visibleWorkflow)) scheduleWorkflow(run);

@@ -16,6 +16,8 @@ python3.12 -m venv .venv
 
 Open [the local workspace](http://127.0.0.1:8000). Import up to four PDFs per batch, choose all or selected papers, and search for keywords. Open a result to view the cited passage outlined on the PDF page. Files with identical bytes share one paper record. The workspace displays pages without extractable text and reports individual failures within a batch. Choose **Queue PDFs** to track work in the ingestion panel, cancel active jobs, and retain job state across restarts.
 
+Use **Literature** for discovery and systematic review, **Scientific analysis** to search and compare evidence, **Research design** for gaps and experiment planning, and **Research outputs** for workflows and cited reports. The paper selection and source inspector remain available between stages. **Settings** shows provider availability and configured usage limits. The screenshot above uses generated PDFs in the credential-free mode.
+
 The database defaults to `.rpn-data/corpus.sqlite3`. Set `RPN_DATABASE_PATH` before startup to use a different private path. To back up the local corpus, stop the service and copy the database to a private location. To restore, start the service with `RPN_DATABASE_PATH` pointing to a copy of that backup. To troubleshoot startup, check write permissions to the database directory and run `.venv/bin/python -m pip check`. Check `/readyz` for database readiness.
 
 ### Optional OCR for scanned PDFs

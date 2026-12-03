@@ -305,3 +305,16 @@ The first focused security test run tried embedding indexing without its explici
 ## Milestone K5 — repository privacy
 
 `env -i PATH=/usr/bin:/bin PYTHONDONTWRITEBYTECODE=1 timeout 45 python3 scripts/audit_repository_privacy.py` completed at `e0eb696`. It examined 469 distinct historical text blobs with zero matches for its bounded credential patterns. The legacy SQLite database contained 129 source excerpts, 129 embedding IDs and one email-shaped text metadata value. Four index files total 16,800,100 bytes. No stored value was printed. The [privacy audit](REPOSITORY_PRIVACY_AUDIT.md) records scan exclusions and the open redistribution gate. No legacy artifact or Git history was removed.
+
+## Milestones L1–L3 — integrated research workspace
+
+The existing modules now appear under six research stages. The paper selection and source inspector stay shared. The overview uses loaded papers and active ingestion jobs. Settings uses backend provider state, daily accounting and configured limits. The README screenshot was captured from actual Chromium execution with synthetic PDFs.
+
+| Command | Observed result |
+| --- | --- |
+| `env -i PATH=/usr/bin:/bin PYTHONDONTWRITEBYTECODE=1 timeout 130 /tmp/rpn-dev-lock-q2rFZQ/bin/python -m pytest -q --tb=short` | 104 passed in 46.09 s, two intentional OCR skips, and no warnings. |
+| `env -i PATH=/usr/bin:/bin PYTHONDONTWRITEBYTECODE=1 timeout 120 python3 tests/browser_smoke.py --app-python /tmp/rpn-dev-lock-q2rFZQ/bin/python --browser-executable /usr/bin/google-chrome` with and without `--mock-provider` | Both passed. The credential-free run also captured the README screenshot using `--screenshot /tmp/rpn-verified-stage-workspace.png`. Stage switching, 390, 768, 1024 and 1440 px widths, keyboard focus, duplicate IDs and active navigation contrast in both themes were checked. |
+| `env -i PATH=/usr/bin:/bin PYTHONDONTWRITEBYTECODE=1 timeout 100 python3 tests/browser_workspace_security.py --app-python /tmp/rpn-dev-lock-q2rFZQ/bin/python --browser-executable /usr/bin/google-chrome` | Passed. In addition to existing security coverage, verified role-specific Settings and the workspace switch link. |
+| `env -i PATH=/usr/bin:/bin timeout 100 /tmp/rpn-v2-env/bin/pip-audit --disable-pip --no-deps --progress-spinner off -r requirements-dev.lock` | No known vulnerabilities. The scanner recommended hash-pinning as before. |
+
+An initial mocked-provider browser run selected a control before activating its stage and reached the Playwright timeout. The outer bounded command exited 143. A subsequent run found a duplicate DOM ID that blocked the discovery form. The header ID is now distinct, and the browser checks for duplicates. Authenticated testing caught an overbroad Settings selector that counted hidden panels. The final assertion is scoped to the visible Settings region. All three subsequent browser runs passed. Formal accessibility compliance and representative scientific accuracy remain unverified.
