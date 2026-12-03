@@ -12,7 +12,7 @@ The table tracks the new application. Legacy behavior is documented in the audit
 | DOI, arXiv, URL ingestion, versions | Planned | Resolved sources, provenance, allowed egress and explicit revision grouping | Provider contracts, outbound controls | No coverage |
 | Ingestion orchestration | Verified locally | Observable stages, cancel, retry and recover after interruption | SQLite and Linux PDF workers | Native timeout, corrupt file handling, persistent restart recovery, payload cleanup, and cancellation contract tested. Stage progress is available. Per-page percentages and a full security sandbox remain open. |
 | Lexical retrieval and evidence endpoints | Verified locally | Corpus and section filters, deterministic order and resolvable quotations | SQLite FTS5 | API, Chromium and synthetic benchmark passed. BM25 uses corpus-wide term statistics; representative recall unmeasured. |
-| Hybrid and advanced RAG | Planned | Dense/sparse and advanced ablations on same test split, query handling and context management measured | External API embeddings, ranking and evaluation | No live or comparative evidence |
+| Hybrid and advanced RAG | Partial | Dense, lexical and fused ranking with scoped persisted vectors, explicit consent, and held-out evaluation | External OpenAI embeddings, SQLite, RRF | A–D compared using prescribed vectors. Source citation, no-key fallback, costs and only-authorized-input contract verified. E–F reranking and section expansion, live use and representative evaluation pending. |
 | Scientific verification | Partial | Exact citations, unit/dataset compatibility, numerical checks, abstention, publication status | Evidence schema, provider metadata | Source quote and page resolution tested; empty search returns insufficient evidence. Entailment, arithmetic and bibliography checks pending. |
 | Claim/evidence graph, contradiction review | Planned | Traceable context, reviewed typed relationships and baseline comparison | Claim schema, retrieval, annotated pairs | No coverage |
 | Research gaps and reproducibility | Planned | Exact evidence, configurable rubric, scoped hypotheses and challenge searches | Evidence engine, provider discovery | No coverage |
@@ -49,8 +49,8 @@ Proposed targets remain 90% citation precision, 85% Recall@10, 80% contradiction
 | 18 | Reproducibility assessment | Pending. |
 | 19 | Review screening | Pending. |
 | 20 | Research report export | Pending. |
-| 21 | AI provider operation | V2 uses an API-only policy. Live provider calls require user authorization and a budget. |
-| 22 | Model/provider failures | Pending adapters. |
+| 21 | AI provider operation | OpenAI embedding contract verified using mocked transport. Live calls require user authorization and an agreed budget. |
+| 22 | Model/provider failures | Mocked rate-limit, cooldown, invalid vector, budget exhaustion and unconfigured fallback verified. Answer providers pending. |
 | 23 | Background job cancellation and recovery | Passed restart recovery and idempotency against a persisted processing record, real child timeout recovery and mocked in-flight cancellation. Browser queue completion verified. |
 | 24 | Authentication and workspace isolation | Pending multi-user mode. Local host and origin enforcement tested. |
 | 25 | Malicious input and prompt injection resistance | Partial. Invalid/encrypted PDFs and unsafe query syntax exercised. PDF runs in resource-bounded child processes. A hardened security sandbox and model-level prompt injection cases remain pending. |

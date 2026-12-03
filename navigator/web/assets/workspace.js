@@ -15,6 +15,21 @@ let jobsVersion = 0;
 const seenCompletions = new Set();
 const activeJob = (job) => job.status === "queued" || job.status === "processing";
 
+async function loadRetrievalStatus() {
+  const target = byId("retrieval-status");
+  try {
+    const config = await request("/api/retrieval/status");
+    if (config.embedding_status === "configured") {
+      byId("semantic-controls").hidden = false;
+      target.textContent = `${config.provider} · ${config.model}`;
+    } else {
+      target.textContent = config.detail || "Semantic search requires an embedding API configuration.";
+    }
+  } catch (error) {
+    target.textContent = error.message;
+  }
+}
+
 async function request(path, options) {
   const response = await fetch(path, options);
   if (!response.ok) {
@@ -293,10 +308,16 @@ byId("upload-form").addEventListener("submit", async (event) => {
 
 byId("search-form").addEventListener("submit", async (event) => {
   event.preventDefault();
-  const button = event.currentTarget.querySelector("button");
+  const button = event.currentTarget.querySelector("button[type=submit]");
   const paperIds = byId("scope").value === "selected" ? Array.from(selected) : null;
+  const mode = byId("retrieval-mode").value;
+  const consent = byId("external-consent").checked;
   if (paperIds?.length === 0 || paperIds?.length > 100) {
     searchStatus.textContent = "Select between 1 and 100 papers in the library.";
+    return;
+  }
+  if (mode !== "lexical" && !consent) {
+    searchStatus.textContent = "Allow sending the search query before using external embeddings.";
     return;
   }
   button.disabled = true;
@@ -305,18 +326,55 @@ byId("search-form").addEventListener("submit", async (event) => {
   byId("matches").replaceChildren();
   clearSource();
   try {
-    const data = await request("/api/evidence/search", {
+    const data = await request(mode === "lexical" ? "/api/evidence/search" : "/api/retrieval/search", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ query: byId("query").value.trim(), paper_ids: paperIds }),
+      body: JSON.stringify({ query: byId("query").value.trim(), paper_ids: paperIds,
+        section: byId("section-filter").value.trim() || null, mode, allow_external: consent }),
     });
     if (version !== searchVersion) return;
     byId("matches").replaceChildren(...data.matches.map(makeMatch));
     searchStatus.textContent = data.matches.length
       ? `${data.matches.length} matching ${data.matches.length === 1 ? "passage" : "passages"}`
       : "No matching evidence in the selected corpus.";
+    if (data.reason) {
+      const explanations = {
+        no_indexed_passages: "The search scope has no external embeddings.",
+        vector_scope_too_large: "Select fewer papers for semantic search.",
+        provider_unavailable: "The embedding provider is unavailable.",
+        budget_exhausted: "The embedding budget is exhausted.",
+        configuration_required: "Semantic search requires an embedding API configuration.",
+      };
+      const fallback = data.effective_mode === "lexical" ? " Showing keyword results." : "";
+      searchStatus.textContent = `${explanations[data.reason] || "Semantic retrieval was unavailable."}${fallback}`;
+    }
   } catch (error) {
     if (version === searchVersion) searchStatus.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+});
+
+byId("index-selected").addEventListener("click", async (event) => {
+  const button = event.currentTarget;
+  const status = byId("retrieval-status");
+  const paperIds = Array.from(selected);
+  if (!byId("external-consent").checked || !paperIds.length || paperIds.length > 20) {
+    status.textContent = "Select 1 to 20 papers and allow sending their passages before indexing.";
+    return;
+  }
+  button.disabled = true;
+  status.textContent = "Indexing selected passages…";
+  try {
+    const result = await request("/api/retrieval/index", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ paper_ids: paperIds, allow_external: true }),
+    });
+    const remaining = result.remaining ? " Run indexing again for the next batch." : "";
+    const skipped = result.oversized ? ` Skipped ${result.oversized} oversized passages.` : "";
+    status.textContent = `Indexed ${result.indexed} passages.${remaining}${skipped}`;
+  } catch (error) {
+    status.textContent = error.message;
   } finally {
     button.disabled = false;
   }
@@ -337,3 +395,4 @@ for (const [id, direction] of [["previous", -1], ["next", 1]]) {
 loadLibrary().catch((error) => { libraryStatus.textContent = error.message; });
 byId("refresh-jobs").addEventListener("click", loadJobs);
 loadJobs();
+loadRetrievalStatus();

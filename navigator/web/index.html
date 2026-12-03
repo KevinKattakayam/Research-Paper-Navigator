@@ -43,6 +43,19 @@
           <input id="query" name="query" type="search" maxlength="500" placeholder="e.g. evaluation benchmark" required>
           <label for="scope">Search scope</label>
           <select id="scope"><option value="all">All papers</option><option value="selected">Selected papers</option></select>
+          <label for="section-filter">Section title (optional)</label>
+          <input id="section-filter" type="text" maxlength="160">
+          <div id="semantic-controls" hidden>
+            <label for="retrieval-mode">Retrieval</label>
+            <select id="retrieval-mode">
+              <option value="lexical">Keyword search</option>
+              <option value="hybrid">Hybrid search</option>
+              <option value="dense">Semantic search</option>
+            </select>
+            <label class="consent"><input id="external-consent" type="checkbox"> Allow sending selected passages or search queries to the configured provider</label>
+            <button type="button" id="index-selected">Send selected passages for indexing</button>
+          </div>
+          <p role="status" id="retrieval-status"></p>
           <button type="submit">Search passages</button>
         </form>
         <p role="status" id="search-status">Search for keywords to see matching source passages.</p>

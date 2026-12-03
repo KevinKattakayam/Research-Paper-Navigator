@@ -17,6 +17,8 @@ from navigator.pdf import (
     MAX_PDF_BYTES, BBox, ElementKind, ExtractionMethod, InvalidPDF, OCRConfig, OCRIssue, has_pdf_header,
 )
 from navigator.pdf_process import WorkerFailure, extract_in_worker, render_in_worker
+from navigator.providers import EmbeddingSettings, OpenAIEmbeddings, ProviderBudgetExceeded, ProviderFailure, openai_transport
+from navigator.retrieval import RetrievalEngine
 from navigator.store import Corpus, fingerprint
 from navigator.structure import build_structure
 
@@ -97,6 +99,24 @@ class EvidenceResponse(BaseModel):
     matches: list[EvidenceMatch]
 
 
+class EmbeddingIndexRequest(BaseModel):
+    paper_ids: list[PaperID] = Field(min_length=1, max_length=20)
+    allow_external: Literal[True]
+
+
+class RetrievalRequest(EvidenceQuery):
+    mode: Literal["baseline", "lexical", "dense", "hybrid"] = "lexical"
+    allow_external: bool = False
+
+
+class RetrievalResponse(EvidenceResponse):
+    requested_mode: Literal["baseline", "lexical", "dense", "hybrid"]
+    effective_mode: Literal["baseline", "lexical", "dense", "hybrid"] | None
+    reason: str | None = None
+    indexed_candidates: int | None = None
+    eligible_passages: int | None = None
+
+
 def page_image(source: tuple | None) -> Response:
     if source is None:
         raise HTTPException(404, "Source region not found.")
@@ -120,7 +140,8 @@ def read_pdf(upload: UploadFile) -> bytes:
     return data
 
 
-def create_app(database_path: Path | None = None, ocr: OCRConfig | None = None) -> FastAPI:
+def create_app(database_path: Path | None = None, ocr: OCRConfig | None = None, *,
+               embedding_settings: EmbeddingSettings | None = None, embedding_transport=openai_transport) -> FastAPI:
     corpus = Corpus(database_path or Path(os.environ.get("RPN_DATABASE_PATH", ".rpn-data/corpus.sqlite3")))
     queue = IngestionQueue(corpus)
 
@@ -135,6 +156,15 @@ def create_app(database_path: Path | None = None, ocr: OCRConfig | None = None) 
             config.validate()
         app.state.ocr = config
         corpus.initialize()
+        app.state.retrieval = None
+        app.state.retrieval_error = None
+        try:
+            settings = embedding_settings or EmbeddingSettings.from_environment()
+        except ValueError as exc:
+            app.state.retrieval_error = str(exc)
+            settings = None
+        if settings is not None:
+            app.state.retrieval = RetrievalEngine(corpus, OpenAIEmbeddings(settings, corpus, embedding_transport))
         with queue.running(config):
             yield
 
@@ -267,6 +297,53 @@ def create_app(database_path: Path | None = None, ocr: OCRConfig | None = None) 
     def search(query: EvidenceQuery):
         matches = corpus.search(query.query, query.paper_ids, query.section, query.limit)
         return {"status": "matches" if matches else "insufficient_evidence", "matches": matches}
+
+    @app.get("/api/retrieval/status")
+    def retrieval_status():
+        engine = app.state.retrieval
+        if engine is None:
+            return {"embedding_status": "configuration_required", "detail": app.state.retrieval_error}
+        provider = engine.provider
+        return {"embedding_status": "configured", "provider": "openai", "model": provider.settings.model,
+                "revision": provider.settings.revision, "daily_usage": provider.usage()}
+
+    @app.post("/api/retrieval/index")
+    def index_embeddings(request: EmbeddingIndexRequest):
+        engine = app.state.retrieval
+        if engine is None:
+            raise HTTPException(503, "Configure the embedding API before indexing passages.")
+        if any(corpus.get_paper(paper_id) is None for paper_id in set(request.paper_ids)):
+            raise HTTPException(404, "A selected paper was not found.")
+        try:
+            return engine.index(request.paper_ids)
+        except ProviderBudgetExceeded as exc:
+            raise HTTPException(429, str(exc)) from exc
+        except ProviderFailure as exc:
+            raise HTTPException(503, str(exc)) from exc
+
+    @app.post("/api/retrieval/search", response_model=RetrievalResponse)
+    def retrieval_search(request: RetrievalRequest):
+        engine = app.state.retrieval
+        args = (request.query, request.paper_ids, request.section, request.limit)
+        mode = request.mode
+        reason = None
+        if mode in {"baseline", "lexical"}:
+            result = {"requested_mode": mode, "effective_mode": mode, "matches": corpus.search(*args)}
+        elif engine is None:
+            reason = "configuration_required"
+        elif not request.allow_external:
+            raise HTTPException(403, "Allow sending the search query to the configured embedding provider.")
+        else:
+            try:
+                result = engine.search(*args, mode)
+            except ProviderBudgetExceeded:
+                reason = "budget_exhausted"
+            except ProviderFailure:
+                reason = "provider_unavailable"
+        if reason:
+            result = {"requested_mode": mode, "effective_mode": "lexical" if mode == "hybrid" else None,
+                      "reason": reason, "matches": corpus.search(*args) if mode == "hybrid" else []}
+        return result | {"status": "matches" if result["matches"] else "insufficient_evidence"}
 
     @app.get("/api/evidence/{passage_id}", response_model=EvidencePassage)
     def evidence(passage_id: PassageID):

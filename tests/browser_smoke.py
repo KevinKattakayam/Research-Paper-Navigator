@@ -27,6 +27,16 @@ scanned_pdf = runpy.run_path('tests/test_ocr.py')['scanned_pdf']
 academic_pdf = runpy.run_path('tests/test_structure.py')['academic_pdf']
 (root / 'academic.pdf').write_bytes(academic_pdf())
 (root / 'background.pdf').write_bytes(paper_bytes('The background specimen uses 12 observations.'))
+(root / 'provider.pdf').write_bytes(paper_bytes('Carbon levels rose in a controlled chamber.'))
+"""
+
+MOCK_SERVER = """
+import sys
+import uvicorn
+sys.path.insert(0, 'tests')
+from test_retrieval import SETTINGS, FakeTransport
+from navigator.api import create_app
+uvicorn.run(create_app(embedding_settings=SETTINGS, embedding_transport=FakeTransport()), fd=int(sys.argv[1]))
 """
 
 
@@ -43,7 +53,7 @@ def wait_for_server(url, process):
     raise RuntimeError("Uvicorn failed readiness.")
 
 
-def check_browser(url, directory, executable, screenshot, ocr_enabled):
+def check_browser(url, directory, executable, screenshot, ocr_enabled, mock_provider):
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(executable_path=executable)
         page = browser.new_page(viewport={"width": 1440, "height": 930})
@@ -102,6 +112,24 @@ def check_browser(url, directory, executable, screenshot, ocr_enabled):
         jobs = page.get_by_role("region", name="Ingestion jobs")
         expect(jobs.get_by_text("partially completed · 1 attempt")).to_be_visible()
         expect(library.get_by_role("checkbox", name="Fixture paper (background.pdf)")).to_be_visible()
+        if mock_provider:
+            page.get_by_label("PDF files").set_input_files(directory / "provider.pdf")
+            page.get_by_role("button", name="Import PDFs").click()
+            library.get_by_role("checkbox", name="Fixture paper (provider.pdf)").check()
+            page.get_by_label("Search scope").select_option("selected")
+            page.get_by_label("Retrieval", exact=True).select_option("dense")
+            query.fill("atmosphere")
+            query.press("Enter")
+            expect(page.get_by_text("Allow sending the search query before using external embeddings.")).to_be_visible()
+            page.get_by_label("Allow sending selected passages or search queries to the configured provider").check()
+            page.get_by_role("button", name="Send selected passages for indexing").click()
+            expect(page.get_by_text("Indexed 4 passages.")).to_be_visible()
+            query.press("Enter")
+            expect(page.get_by_text("Carbon levels rose in a controlled chamber.")).to_be_visible()
+            page.get_by_role("link", name="provider.pdf · Page 1 · 1. Methods").click()
+            expect(page.get_by_role("img", name="Page 1, with the cited passage outlined")).to_be_visible()
+        else:
+            expect(page.get_by_text("Semantic search requires an embedding API configuration.")).to_be_visible()
         if ocr_enabled:
             page.get_by_label("PDF files").set_input_files(directory / "scan.pdf")
             page.get_by_role("button", name="Import PDFs").click()
@@ -120,6 +148,7 @@ def main():
     parser.add_argument("--browser-executable")
     parser.add_argument("--screenshot")
     parser.add_argument("--tessdata", help="Enable English OCR using the given Tesseract data folder")
+    parser.add_argument("--mock-provider", action="store_true", help="Use the offline fixture embedding transport")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="rpn-browser-") as root, socket.socket() as sock:
         directory = Path(root)
@@ -128,19 +157,24 @@ def main():
         sock.listen()
         port = sock.getsockname()[1]
         env = os.environ | {"RPN_DATABASE_PATH": str(directory / "corpus.sqlite3")}
+        env.pop("RPN_EMBEDDING_MODEL", None)
+        env.pop("RPN_OPENAI_API_KEY", None)
         if args.tessdata:
             env.update(RPN_OCR_LANGUAGE="eng", TESSDATA_PREFIX=args.tessdata)
         else:
             env.pop("RPN_OCR_LANGUAGE", None)
         log_path = directory / "uvicorn.log"
+        address = str(sock.fileno())
+        command = ["-c", MOCK_SERVER, address] if args.mock_provider else ["-m", "uvicorn", "navigator.api:app", "--fd", address]
         with log_path.open("wb") as log, subprocess.Popen(
-            [args.app_python, "-m", "uvicorn", "navigator.api:app", "--fd", str(sock.fileno())],
+            [args.app_python, *command],
             env=env, pass_fds=(sock.fileno(),), stdout=log, stderr=log,
         ) as server:
             try:
                 url = f"http://127.0.0.1:{port}"
                 wait_for_server(url, server)
-                check_browser(url, directory, args.browser_executable, args.screenshot, bool(args.tessdata))
+                check_browser(url, directory, args.browser_executable, args.screenshot,
+                              bool(args.tessdata), args.mock_provider)
                 print("Chromium workspace smoke passed.")
             except Exception:
                 print(log_path.read_text())

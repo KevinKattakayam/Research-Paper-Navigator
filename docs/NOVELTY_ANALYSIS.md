@@ -36,3 +36,9 @@ Use independent annotation and adjudication for critical labels. Split by paper 
 ## Experimental evidence and potential publication
 
 See the validation log for synthetic software acceptance evidence. No comparative product measurements, representative benchmark results or reviewer measurements exist yet. A reproducible annotation and evaluation study focused on comparability could support an empirical information retrieval or scholarly-document-processing submission after a larger related-work review and external validation.
+
+## Retrieval continuation
+
+SciFact's upstream task identifies scientific claim verification labels and evidence rationales. QASPER's upstream task concerns paragraph-level evidence for questions over NLP papers. These differ from PDF layout and OCR evaluation and should be reported as separate tracks. A representative retrieval run still needs a frozen split, adjudicated paragraph-to-passage mappings, document redistribution review, an authorized provider and an agreed spend limit. [SciFact project](https://github.com/allenai/scifact), [QASPER baseline project](https://github.com/allenai/qasper-led-baseline)
+
+The current A–D workflow comparison uses prescribed vectors on three original synthetic PDFs. It measures deterministic scope, ranking and citation handling under controlled inputs. It supplies no evidence of semantic model quality or scientific superiority. [Raw workflow results](HYBRID_FIXTURE_RESULTS.json)

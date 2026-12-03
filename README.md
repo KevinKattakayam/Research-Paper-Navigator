@@ -85,3 +85,14 @@ The existing Streamlit components, Chroma code and local model integration are p
 - [Feature matrix](docs/FEATURE_MATRIX.md)
 - [Implementation plan](docs/MASTER_IMPLEMENTATION_PLAN.md)
 - [Competitive analysis and research hypotheses](docs/NOVELTY_ANALYSIS.md)
+
+## Optional external embeddings
+
+Keyword search works without credentials. For semantic and hybrid retrieval, copy [.env.example](.env.example) to a private `.env` and configure a supported OpenAI embedding model, a cache revision label, the backend key, and all request and spending limits. Set the price and budgets as integer microdollars. Estimates are based on the configured rate and provider-reported usage where available. Consult your provider's actual rate before enabling requests. [OpenAI embedding contract](https://developers.openai.com/api/reference/resources/embeddings/methods/create), [OpenAI API pricing](https://openai.com/api/pricing/)
+
+For Compose, use `docker compose --env-file .env up --build --wait`. For the host runner, export the settings from your private environment before starting Uvicorn. Select papers, acknowledge external processing, and select **Send selected passages for indexing**. This sends existing source passages to the configured provider. After indexing, a semantic or hybrid search sends the approved query. The workspace shows when a hybrid request uses keyword fallback instead.
+
+- `GET /api/retrieval/status` returns configuration state and estimated daily usage.
+- `POST /api/retrieval/index` accepts selected `paper_ids` and `allow_external: true`.
+- `POST /api/retrieval/search` accepts the evidence search fields plus `mode` and `allow_external`.
+- `.venv/bin/python -m evaluation.hybrid_fixture` reproduces the A–D workflow fixture with prescribed vectors.

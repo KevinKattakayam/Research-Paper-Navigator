@@ -3,6 +3,15 @@ services:
     build: .
     mem_limit: 768m
     cpus: 2.0
+    environment:
+      - RPN_EMBEDDING_PROVIDER
+      - RPN_OPENAI_API_KEY
+      - RPN_EMBEDDING_MODEL
+      - RPN_EMBEDDING_REVISION
+      - RPN_EMBEDDING_PRICE_MICROUSD_PER_MILLION
+      - RPN_EMBEDDING_DAILY_MICROUSD
+      - RPN_EMBEDDING_WORKFLOW_MICROUSD
+      - RPN_EMBEDDING_DAILY_REQUESTS
     ports:
       - "127.0.0.1:8000:8000"
     volumes:

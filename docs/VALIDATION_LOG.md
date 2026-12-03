@@ -68,3 +68,16 @@ OCR execution skipped by instruction. Historical OCR compatibility remains suppo
 | `docker compose -p rpn-v2-smoke up --build --wait --wait-timeout 75` | Bounded non-root CPU service migrated the existing smoke volume and reached readiness. It was stopped after verification. |
 
 The restart test simulates a crash by persisting an already claimed job before starting a new coordinator. In-flight cancellation uses a controlled extractor double for race-free observation; subprocess wall-clock cleanup is exercised separately. OCR, provider calls and representative load tests remain outside this run.
+
+## API-based hybrid retrieval
+
+| Command | Observed result |
+| --- | --- |
+| `env -u RPN_TEST_TESSDATA -u RPN_OCR_LANGUAGE -u RPN_EMBEDDING_MODEL -u RPN_OPENAI_API_KEY PYTHONDONTWRITEBYTECODE=1 /tmp/rpn-api-first/bin/python -m pytest -q` | 26 passed, 2 OCR execution tests skipped, 1 existing warning. Exercises immutable source citations, scoped passage indexing, opt-in, persistent vectors, no-key fallback, request construction, deletion cleanup, provider rate-limit and cooldown, malformed vectors, and pre-request budget reservations with a mocked transport. |
+| `PYTHONDONTWRITEBYTECODE=1 python3 tests/browser_smoke.py --app-python /tmp/rpn-api-first/bin/python --browser-executable /usr/bin/google-chrome` | Passed credential-free native workflows, including the provider configuration-required state. |
+| `PYTHONDONTWRITEBYTECODE=1 python3 tests/browser_smoke.py --app-python /tmp/rpn-api-first/bin/python --browser-executable /usr/bin/google-chrome --mock-provider` | Passed explicit consent, selected-paper indexing, semantic query and native source highlight through mocked transport. |
+| `env -u RPN_EMBEDDING_MODEL -u RPN_OPENAI_API_KEY docker compose -p rpn-v2-smoke up --build --wait --wait-timeout 75` | Rebuilt, migrated the smoke volume to schema 5, returned healthy readiness and `configuration_required` from retrieval status, then stopped. |
+| `/tmp/rpn-v2-env/bin/pip-audit --disable-pip --no-deps -r requirements.lock` | No known Python advisory findings for the current reduced lock. Native libraries and container OS packages were outside scope. |
+| `PYTHONDONTWRITEBYTECODE=1 /usr/bin/time -f 'Peak RSS: %M KiB' /tmp/rpn-api-first/bin/python -m evaluation.hybrid_fixture` | A–D replayed the same 3 synthetic PDFs and 7 queries, peak process RSS 71,828 KiB. All profiles returned full Recall@5 and Recall@10 on five relevant cases. Baseline/lexical MRR 1.0 and nDCG@10 1.0, dense MRR 0.7667 and nDCG@10 0.8262, and hybrid MRR 0.9 and nDCG@10 0.9262. Baseline/lexical abstained on 2/2 negatives. Dense and hybrid each returned a match for one negative. Medians were 0.386/0.393/6.220/1.503 ms in order, with hybrid reusing query vectors from the dense run. These timings omit any real provider latency. See [raw results](HYBRID_FIXTURE_RESULTS.json). |
+
+OpenAI contract details came from the official embedding reference. No model was downloaded or executed locally. No external model was called. Reranking, section-aware expansion, representative evaluation, and evidence-grounded generation were not tested in this milestone. [Official embedding reference](https://developers.openai.com/api/reference/resources/embeddings/methods/create)

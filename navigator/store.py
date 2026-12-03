@@ -57,6 +57,19 @@ JOB_MIGRATION = (
        WHERE status IN ('queued', 'processing')""",
     "CREATE INDEX ingestion_jobs_status ON ingestion_jobs (status, created_at, id)",
 )
+RETRIEVAL_MIGRATION = (
+    """CREATE TABLE passage_embeddings (
+        passage_id TEXT NOT NULL REFERENCES passages(id) ON DELETE CASCADE,
+        profile TEXT NOT NULL, content_hash TEXT NOT NULL, vector BLOB NOT NULL,
+        PRIMARY KEY (profile, passage_id)
+    )""",
+    """CREATE TABLE provider_usage (
+        id INTEGER PRIMARY KEY, day TEXT NOT NULL DEFAULT (date('now')),
+        provider TEXT NOT NULL, profile TEXT NOT NULL, reserved_microusd INTEGER NOT NULL,
+        charged_microusd INTEGER, input_tokens INTEGER
+    )""",
+    "CREATE INDEX provider_usage_day ON provider_usage(day, provider)",
+)
 PAPER_FIELDS = """id, filename, title, authors, page_count, pages_without_text,
                   parser_version, created_at, ocr"""
 
@@ -107,7 +120,11 @@ class Corpus:
                 for statement in JOB_MIGRATION:
                     connection.execute(statement)
                 connection.execute("PRAGMA user_version = 4")
-            elif version != 4:
+            if version in {0, 1, 2, 3, 4}:
+                for statement in RETRIEVAL_MIGRATION:
+                    connection.execute(statement)
+                connection.execute("PRAGMA user_version = 5")
+            elif version != 5:
                 raise RuntimeError(f"Unsupported corpus schema version: {version}")
 
     def ready(self) -> None:

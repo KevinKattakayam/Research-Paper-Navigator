@@ -1,0 +1,585 @@
+{
+  "evaluation": "synthetic workflow comparison with prescribed mock vectors",
+  "synthetic_papers": 3,
+  "queries": 7,
+  "results": {
+    "baseline": {
+      "recall_at_5": 1.0,
+      "recall_at_10": 1.0,
+      "mrr": 1.0,
+      "ndcg_at_10": 1.0,
+      "empty_negatives": 2,
+      "median_ms": 0.386,
+      "cases": [
+        {
+          "query": "quartz",
+          "scope": null,
+          "ranked": [
+            "quartz"
+          ],
+          "gold": [
+            "quartz"
+          ],
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 1.0,
+          "ndcg_at_10": 1.0,
+          "citation_validity": {
+            "resolved": 1,
+            "returned": 1
+          },
+          "ms": 0.719
+        },
+        {
+          "query": "benchmark",
+          "scope": null,
+          "ranked": [
+            "amber",
+            "quartz"
+          ],
+          "gold": [
+            "amber",
+            "quartz"
+          ],
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 1.0,
+          "ndcg_at_10": 1.0,
+          "citation_validity": {
+            "resolved": 2,
+            "returned": 2
+          },
+          "ms": 0.441
+        },
+        {
+          "query": "cedar experiment",
+          "scope": null,
+          "ranked": [
+            "cedar"
+          ],
+          "gold": [
+            "cedar"
+          ],
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 1.0,
+          "ndcg_at_10": 1.0,
+          "citation_validity": {
+            "resolved": 1,
+            "returned": 1
+          },
+          "ms": 0.388
+        },
+        {
+          "query": "benchmark quartz",
+          "scope": null,
+          "ranked": [
+            "quartz",
+            "amber"
+          ],
+          "gold": [
+            "quartz"
+          ],
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 1.0,
+          "ndcg_at_10": 1.0,
+          "citation_validity": {
+            "resolved": 2,
+            "returned": 2
+          },
+          "ms": 0.381
+        },
+        {
+          "query": "benchmark",
+          "scope": [
+            "amber"
+          ],
+          "ranked": [
+            "amber"
+          ],
+          "gold": [
+            "amber"
+          ],
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 1.0,
+          "ndcg_at_10": 1.0,
+          "citation_validity": {
+            "resolved": 1,
+            "returned": 1
+          },
+          "ms": 0.386
+        },
+        {
+          "query": "oceanic",
+          "scope": null,
+          "ranked": [],
+          "gold": [],
+          "recall_at_5": null,
+          "recall_at_10": null,
+          "mrr": 0,
+          "ndcg_at_10": null,
+          "citation_validity": {
+            "resolved": 0,
+            "returned": 0
+          },
+          "ms": 0.345
+        },
+        {
+          "query": "quartz",
+          "scope": [
+            "cedar"
+          ],
+          "ranked": [],
+          "gold": [],
+          "recall_at_5": null,
+          "recall_at_10": null,
+          "mrr": 0,
+          "ndcg_at_10": null,
+          "citation_validity": {
+            "resolved": 0,
+            "returned": 0
+          },
+          "ms": 0.367
+        }
+      ]
+    },
+    "lexical": {
+      "recall_at_5": 1.0,
+      "recall_at_10": 1.0,
+      "mrr": 1.0,
+      "ndcg_at_10": 1.0,
+      "empty_negatives": 2,
+      "median_ms": 0.393,
+      "cases": [
+        {
+          "query": "quartz",
+          "scope": null,
+          "ranked": [
+            "quartz"
+          ],
+          "gold": [
+            "quartz"
+          ],
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 1.0,
+          "ndcg_at_10": 1.0,
+          "citation_validity": {
+            "resolved": 1,
+            "returned": 1
+          },
+          "ms": 0.403
+        },
+        {
+          "query": "benchmark",
+          "scope": null,
+          "ranked": [
+            "amber",
+            "quartz"
+          ],
+          "gold": [
+            "amber",
+            "quartz"
+          ],
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 1.0,
+          "ndcg_at_10": 1.0,
+          "citation_validity": {
+            "resolved": 2,
+            "returned": 2
+          },
+          "ms": 0.387
+        },
+        {
+          "query": "cedar experiment",
+          "scope": null,
+          "ranked": [
+            "cedar"
+          ],
+          "gold": [
+            "cedar"
+          ],
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 1.0,
+          "ndcg_at_10": 1.0,
+          "citation_validity": {
+            "resolved": 1,
+            "returned": 1
+          },
+          "ms": 0.447
+        },
+        {
+          "query": "benchmark quartz",
+          "scope": null,
+          "ranked": [
+            "quartz",
+            "amber"
+          ],
+          "gold": [
+            "quartz"
+          ],
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 1.0,
+          "ndcg_at_10": 1.0,
+          "citation_validity": {
+            "resolved": 2,
+            "returned": 2
+          },
+          "ms": 0.421
+        },
+        {
+          "query": "benchmark",
+          "scope": [
+            "amber"
+          ],
+          "ranked": [
+            "amber"
+          ],
+          "gold": [
+            "amber"
+          ],
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 1.0,
+          "ndcg_at_10": 1.0,
+          "citation_validity": {
+            "resolved": 1,
+            "returned": 1
+          },
+          "ms": 0.393
+        },
+        {
+          "query": "oceanic",
+          "scope": null,
+          "ranked": [],
+          "gold": [],
+          "recall_at_5": null,
+          "recall_at_10": null,
+          "mrr": 0,
+          "ndcg_at_10": null,
+          "citation_validity": {
+            "resolved": 0,
+            "returned": 0
+          },
+          "ms": 0.348
+        },
+        {
+          "query": "quartz",
+          "scope": [
+            "cedar"
+          ],
+          "ranked": [],
+          "gold": [],
+          "recall_at_5": null,
+          "recall_at_10": null,
+          "mrr": 0,
+          "ndcg_at_10": null,
+          "citation_validity": {
+            "resolved": 0,
+            "returned": 0
+          },
+          "ms": 0.365
+        }
+      ]
+    },
+    "dense": {
+      "recall_at_5": 1.0,
+      "recall_at_10": 1.0,
+      "mrr": 0.7667,
+      "ndcg_at_10": 0.8262,
+      "empty_negatives": 1,
+      "median_ms": 6.22,
+      "cases": [
+        {
+          "query": "quartz",
+          "scope": null,
+          "ranked": [
+            "quartz",
+            "amber"
+          ],
+          "gold": [
+            "quartz"
+          ],
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 1.0,
+          "ndcg_at_10": 1.0,
+          "citation_validity": {
+            "resolved": 2,
+            "returned": 2
+          },
+          "ms": 6.22
+        },
+        {
+          "query": "benchmark",
+          "scope": null,
+          "ranked": [
+            "amber",
+            "quartz"
+          ],
+          "gold": [
+            "amber",
+            "quartz"
+          ],
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 1.0,
+          "ndcg_at_10": 1.0,
+          "citation_validity": {
+            "resolved": 2,
+            "returned": 2
+          },
+          "ms": 5.955
+        },
+        {
+          "query": "cedar experiment",
+          "scope": null,
+          "ranked": [
+            "quartz",
+            "amber",
+            "cedar"
+          ],
+          "gold": [
+            "cedar"
+          ],
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 0.3333333333333333,
+          "ndcg_at_10": 0.5,
+          "citation_validity": {
+            "resolved": 3,
+            "returned": 3
+          },
+          "ms": 6.883
+        },
+        {
+          "query": "benchmark quartz",
+          "scope": null,
+          "ranked": [
+            "amber",
+            "quartz"
+          ],
+          "gold": [
+            "quartz"
+          ],
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 0.5,
+          "ndcg_at_10": 0.6309297535714575,
+          "citation_validity": {
+            "resolved": 2,
+            "returned": 2
+          },
+          "ms": 6.644
+        },
+        {
+          "query": "benchmark",
+          "scope": [
+            "amber"
+          ],
+          "ranked": [
+            "amber"
+          ],
+          "gold": [
+            "amber"
+          ],
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 1.0,
+          "ndcg_at_10": 1.0,
+          "citation_validity": {
+            "resolved": 1,
+            "returned": 1
+          },
+          "ms": 0.563
+        },
+        {
+          "query": "oceanic",
+          "scope": null,
+          "ranked": [
+            "cedar"
+          ],
+          "gold": [],
+          "recall_at_5": null,
+          "recall_at_10": null,
+          "mrr": 0,
+          "ndcg_at_10": null,
+          "citation_validity": {
+            "resolved": 1,
+            "returned": 1
+          },
+          "ms": 7.363
+        },
+        {
+          "query": "quartz",
+          "scope": [
+            "cedar"
+          ],
+          "ranked": [],
+          "gold": [],
+          "recall_at_5": null,
+          "recall_at_10": null,
+          "mrr": 0,
+          "ndcg_at_10": null,
+          "citation_validity": {
+            "resolved": 0,
+            "returned": 0
+          },
+          "ms": 0.673
+        }
+      ]
+    },
+    "hybrid": {
+      "recall_at_5": 1.0,
+      "recall_at_10": 1.0,
+      "mrr": 0.9,
+      "ndcg_at_10": 0.9262,
+      "empty_negatives": 1,
+      "median_ms": 1.503,
+      "cases": [
+        {
+          "query": "quartz",
+          "scope": null,
+          "ranked": [
+            "quartz",
+            "amber"
+          ],
+          "gold": [
+            "quartz"
+          ],
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 1.0,
+          "ndcg_at_10": 1.0,
+          "citation_validity": {
+            "resolved": 2,
+            "returned": 2
+          },
+          "ms": 1.679
+        },
+        {
+          "query": "benchmark",
+          "scope": null,
+          "ranked": [
+            "amber",
+            "quartz"
+          ],
+          "gold": [
+            "amber",
+            "quartz"
+          ],
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 1.0,
+          "ndcg_at_10": 1.0,
+          "citation_validity": {
+            "resolved": 2,
+            "returned": 2
+          },
+          "ms": 1.974
+        },
+        {
+          "query": "cedar experiment",
+          "scope": null,
+          "ranked": [
+            "cedar",
+            "quartz",
+            "amber"
+          ],
+          "gold": [
+            "cedar"
+          ],
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 1.0,
+          "ndcg_at_10": 1.0,
+          "citation_validity": {
+            "resolved": 3,
+            "returned": 3
+          },
+          "ms": 1.503
+        },
+        {
+          "query": "benchmark quartz",
+          "scope": null,
+          "ranked": [
+            "amber",
+            "quartz"
+          ],
+          "gold": [
+            "quartz"
+          ],
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 0.5,
+          "ndcg_at_10": 0.6309297535714575,
+          "citation_validity": {
+            "resolved": 2,
+            "returned": 2
+          },
+          "ms": 1.679
+        },
+        {
+          "query": "benchmark",
+          "scope": [
+            "amber"
+          ],
+          "ranked": [
+            "amber"
+          ],
+          "gold": [
+            "amber"
+          ],
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 1.0,
+          "ndcg_at_10": 1.0,
+          "citation_validity": {
+            "resolved": 1,
+            "returned": 1
+          },
+          "ms": 1.401
+        },
+        {
+          "query": "oceanic",
+          "scope": null,
+          "ranked": [
+            "cedar"
+          ],
+          "gold": [],
+          "recall_at_5": null,
+          "recall_at_10": null,
+          "mrr": 0,
+          "ndcg_at_10": null,
+          "citation_validity": {
+            "resolved": 1,
+            "returned": 1
+          },
+          "ms": 1.305
+        },
+        {
+          "query": "quartz",
+          "scope": [
+            "cedar"
+          ],
+          "ranked": [],
+          "gold": [],
+          "recall_at_5": null,
+          "recall_at_10": null,
+          "mrr": 0,
+          "ndcg_at_10": null,
+          "citation_validity": {
+            "resolved": 0,
+            "returned": 0
+          },
+          "ms": 1.353
+        }
+      ]
+    }
+  }
+}
