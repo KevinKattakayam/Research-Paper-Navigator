@@ -133,3 +133,11 @@ figcaption { margin-top: .75rem; overflow-wrap: anywhere; }
 .review-flow p { margin: .4rem 0; }
 .review-flow > section { flex: 1 1 9rem; border-inline-start: 2px solid var(--line); padding-inline-start: .55rem; }
 .review-flow > h4, .review-flow > ul { flex-basis: 100%; }
+
+#workflow-form { display: grid; gap: .55rem; }
+#workflow-form select, #workflow-form input { min-width: 0; }
+#workflow-objective, #workflow-input { width: 100%; }
+.workflow-limits:not([hidden]) { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(10rem, 100%), 1fr)); gap: .5rem; }
+.workflow-limits input { display: block; width: 100%; }
+#workflow-result, #workflow-history { overflow-wrap: anywhere; }
+#workflow-result article { margin-block: .6rem; padding: .65rem; border: 1px solid var(--line); border-radius: .4rem; }

@@ -12,7 +12,8 @@ from navigator.impact_schema import ARTIFACTS
 from navigator.store import fingerprint
 
 KINDS = (*tuple(artifact.kind for artifact in ARTIFACTS),
-         "literature_review", "literature_protocol", "literature_screening", "literature_extraction", "literature_synthesis")
+         "literature_review", "literature_protocol", "literature_screening", "literature_extraction", "literature_synthesis",
+         "workflow")
 NODE_BUDGET = 80
 EDGE_BUDGET = 240
 STATE_BUDGET = 128
@@ -199,7 +200,8 @@ def _navigation(db, node):
         ).fetchone()
         if row and row["page"]:
             return {"type": kind, "id": native, "paper_id": paper, "extraction": "native"} | dict(row)
-    if kind in {"paper", "claim", "comparison", "gap", "stress_test", "experiment", "reproducibility", "calculation"}:
+    if kind in {"paper", "claim", "comparison", "gap", "stress_test", "experiment", "reproducibility",
+                "calculation", "workflow"}:
         return {"type": kind, "id": native}
     return None
 

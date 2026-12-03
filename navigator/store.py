@@ -4,12 +4,13 @@ import hashlib
 import json
 import re
 import sqlite3
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, nullcontext
 from pathlib import Path
 
 from navigator.pdf import Paper
 from navigator.impact_schema import install as install_impact
 from navigator.literature_schema import SCHEMA as LITERATURE_MIGRATION
+from navigator.workflow_schema import SCHEMA as WORKFLOW_MIGRATION
 
 SCHEMA = (
     """CREATE TABLE papers (
@@ -392,7 +393,11 @@ class Corpus:
                 for statement in LITERATURE_MIGRATION:
                     connection.execute(statement)
                 connection.execute("PRAGMA user_version = 15")
-            elif version != 15:
+            if 0 <= version <= 15:
+                for statement in WORKFLOW_MIGRATION:
+                    connection.execute(statement)
+                connection.execute("PRAGMA user_version = 16")
+            elif version != 16:
                 raise RuntimeError(f"Unsupported corpus schema version: {version}")
 
     def ready(self) -> None:
@@ -499,7 +504,7 @@ class Corpus:
         return (row["pdf"], row["page"], tuple(json.loads(row["bbox"]))) if row else None
 
     def search(
-        self, query: str, paper_ids: list[str] | None, section: str | None, limit: int
+        self, query: str, paper_ids: list[str] | None, section: str | None, limit: int, *, connection=None
     ) -> list[dict]:
         # Tokenize user input before constructing an FTS expression.
         terms = list(dict.fromkeys(re.findall(r"[^\W_]+", query.lower())))[:32]
@@ -514,8 +519,8 @@ class Corpus:
             predicates.append("p.section = ? COLLATE NOCASE")
             values.append(section)
         values.append(limit)
-        with self.connect() as connection:
-            rows = connection.execute(
+        with (self.connect() if connection is None else nullcontext(connection)) as db:
+            rows = db.execute(
                 f"""SELECT p.*, papers.filename FROM passage_fts
                     JOIN passages p ON p.rowid = passage_fts.rowid
                     JOIN papers ON papers.id = p.paper_id

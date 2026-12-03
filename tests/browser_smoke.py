@@ -41,6 +41,8 @@ from navigator.api import create_app
 import json
 def mock_research(_key, request):
     data = json.loads(request['input'])
+    if request['text']['format']['name'] == 'query_refinement':
+        return envelope({'queries': ['benchmark drift']})
     extraction = request['text']['format']['name'] == 'scientific_claims'
     evidence = data['evidence'][0] if extraction else next(item for item in data['evidence'] if 'Carbon levels' in item['excerpt'])
     citation = {field: evidence[field] for field in ('paper_id', 'passage_id', 'page')}
@@ -226,6 +228,44 @@ def check_browser(url, directory, executable, screenshot, ocr_enabled, mock_prov
         with page.expect_download() as exported:
             experiment.get_by_role("button", name="Export experiment Markdown").click()
         assert exported.value.suggested_filename == "experimental-research-plan.md"
+        workflows = page.get_by_role("region", name="Research workflows")
+        workflow_status = workflows.get_by_role("status")
+        workflows.get_by_label("Workflow template").select_option("comparison")
+        workflows.get_by_label("Workflow objective").fill("Compare benchmark drift")
+        workflows.get_by_role("button", name="Create workflow draft").click()
+        expect(workflow_status).to_have_text("draft")
+        workflows.get_by_role("button", name="Start workflow").click()
+        expect(workflow_status).to_have_text("completed")
+        workflows.get_by_role("button", name="Open checkpointed evidence matrix").click()
+        expect(matrix.get_by_role("table", name="Multi-paper evidence matrix")).to_be_visible()
+        workflows.get_by_role("link", name="quartz.pdf · Page 1").click()
+        expect(page.locator("#source-caption")).to_have_text("quartz.pdf · Page 1")
+        workflows.get_by_role("button", name="Load workflow history").click()
+        workflows.get_by_role("button", name="Compare benchmark drift · completed").click()
+        workflows.get_by_text("Execution trace", exact=True).click()
+        expect(workflows.get_by_text("checkpoint · build matrix", exact=False)).to_be_visible()
+        workflows.get_by_role("button", name="Trace workflow dependencies").click()
+        expect(impact.get_by_role("heading", name="workflow", exact=True)).to_be_visible()
+        # Restore the original matrix root for the existing deletion scenario.
+        matrix.get_by_role("button", name="Trace matrix dependencies").click()
+        workflows.get_by_label("Workflow template").select_option("explore")
+        workflows.get_by_label("Workflow objective").fill("Investigate benchmark drift")
+        workflows.get_by_label("Request API-assisted query refinement").check()
+        if mock_provider:
+            workflows.get_by_text("Execution limits", exact=True).click()
+            workflows.get_by_label("Spending limit (millionths of USD)").fill("4000")
+        workflows.get_by_role("button", name="Create workflow draft").click()
+        workflows.get_by_role("button", name="Start workflow").click()
+        if mock_provider:
+            expect(workflow_status).to_have_text("awaiting approval")
+            workflows.get_by_role("button", name="Approve external refinement").click()
+            expect(workflow_status).to_have_text("completed")
+            expect(workflows.get_by_text("Provider request · input tokens", exact=False)).to_be_visible()
+        else:
+            expect(workflow_status).to_have_text("blocked configuration · research provider unavailable")
+            workflows.get_by_role("button", name="Cancel workflow").click()
+            expect(workflow_status).to_have_text("cancelled")
+        assert page.locator("body").evaluate("(el) => el.scrollWidth <= window.innerWidth")
         amber.uncheck()
         query.fill("unfindable")
         query.press("Enter")
@@ -236,6 +276,7 @@ def check_browser(url, directory, executable, screenshot, ocr_enabled, mock_prov
         expect(matrix.get_by_text("A source paper was removed. Rebuild the evidence matrix.")).to_be_visible()
         expect(stress.get_by_text("A source paper was removed. Choose the remaining papers and run a new assessment.")).to_be_visible()
         expect(experiment.get_by_text("A source paper was removed. Reopen an available plan.")).to_be_visible()
+        expect(workflow_status).to_have_text("A workflow source was removed.")
         affected_matrix = impact.locator("section").filter(has=page.get_by_role("heading", name="Selected artifact"))
         expect(affected_matrix.get_by_text("missing source", exact=True)).to_be_visible()
         expect(library.get_by_role("checkbox", name="Fixture paper")).to_have_count(1)

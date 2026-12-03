@@ -249,3 +249,19 @@ Verified clean `8a92ef5` on `development/research-intelligence-v2`. The clean HT
 Initial browser attempts exposed an ambiguous select label, an extraction-panel refresh race and an overbroad source caption selector. The interface now preserves open review panels during updates, controls have explicit accessible names, and source assertions target the actual inspector.
 
 The review counts represent saved local and mocked observations. No live inference, live academic-provider requests, local AI inference or local OCR ran. Formal PRISMA compliance and representative scientific accuracy are unmeasured.
+
+## Milestone J — durable research workflow execution
+
+Verified branch `development/research-intelligence-v2` and clean baseline `3957aab`. The existing Docker smoke fixture was at schema 15. Eight CPU cores and about 51 GiB free workspace disk were available.
+
+| Command | Observed result |
+| --- | --- |
+| `env -i PATH=/usr/bin:/bin PYTHONDONTWRITEBYTECODE=1 timeout 100 /tmp/rpn-dev-lock-q2rFZQ/bin/python -m pytest -q` | Baseline 91 passed, two intentional OCR skips, zero warnings in 30.64 s. |
+| `env -i PATH=/usr/bin:/bin PYTHONDONTWRITEBYTECODE=1 timeout 120 /tmp/rpn-dev-lock-q2rFZQ/bin/python -m pytest -q` | 97 passed, two intentional OCR skips, zero warnings in 32.98 s. Tests cover allowlists, scope and duplicate protection, real local artifacts, stale inputs, pause, cancellation, checkpoint recovery, approval, concurrent reservations, provider failure and budget exhaustion. |
+| `env -i PATH=/usr/bin:/bin PYTHONDONTWRITEBYTECODE=1 timeout 100 python3 tests/browser_smoke.py --app-python /tmp/rpn-dev-lock-q2rFZQ/bin/python --browser-executable /usr/bin/google-chrome` with and without `--mock-provider` | Both passed. The credential-free run exercised stored checkpoints, reopening a saved matrix, citation navigation, trace, unavailable configuration, cancellation and source deletion. The mocked run also verified explicit approval, query refinement and recorded usage. The first launcher attempt used the app virtualenv and exited because Playwright is installed under system Python. |
+| `env -i PATH=/usr/bin:/bin docker compose --env-file /dev/null -p rpn-v2-smoke up --build --wait --wait-timeout 75` | The existing fixture volume upgraded from schema 15 to 16. The service was ready, SQLite quick check returned `ok` and the foreign-key check returned zero violations. Service stopped after verification. |
+| `env -i PATH=/usr/bin:/bin docker compose --env-file /dev/null -p rpn-v2-workflow-fresh up --build --wait --wait-timeout 75` | Fresh fixture database reached schema 16 and readiness. Quick check returned `ok` and there were no foreign-key violations. Service stopped. |
+| `env -i PATH=/usr/bin:/bin timeout 100 /tmp/rpn-v2-env/bin/pip-audit --disable-pip --no-deps --progress-spinner off -r requirements-dev.lock` | No known Python package advisory findings. The auditor recommended hash-pinning. |
+| `node --check navigator/web/assets/workflows.js` and `git diff --check` | Passed. |
+
+No local inference, OCR, live inference or live academic-provider requests ran. The API path validates contract behavior using a mock. Representative research accuracy and live provider reliability remain unmeasured. Local persistence is intended for one trusted researcher. Report assembly, feature freeze, and authenticated authorization remain open.

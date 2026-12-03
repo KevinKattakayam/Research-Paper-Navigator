@@ -87,7 +87,7 @@ class ResearchProvider:
         total = input_tokens * self.settings.input_rate + output_tokens * self.settings.output_rate
         return (total + 999_999) // 1_000_000
 
-    def _reserve(self, estimate, budget, model):
+    def _reserve(self, estimate, budget, model, input_bound, max_output, meter):
         if budget.remaining_requests <= 0 or estimate > budget.remaining_microusd:
             raise ProviderBudgetExceeded("The research workflow budget was exhausted.")
         with self.corpus.connect() as db:
@@ -102,12 +102,15 @@ class ResearchProvider:
                 "INSERT INTO provider_usage(provider, profile, reserved_microusd) VALUES (?, ?, ?)",
                 (PROVIDER, fingerprint(model.encode()), estimate),
             ).lastrowid
+            if meter is not None:
+                meter.reserve(db, row_id, input_bound, max_output, estimate, model)
         budget.remaining_requests -= 1
         budget.remaining_microusd -= estimate
         return row_id
 
     def complete(self, task: str, instructions: str, data: dict, schema: type[ProviderSchema],
-                 budget: WorkflowBudget, max_output: int = 320, *, model: str | None = None) -> tuple[ProviderSchema, str]:
+                 budget: WorkflowBudget, max_output: int = 320, *, model: str | None = None,
+                 meter=None) -> tuple[ProviderSchema, str]:
         model = model or self.settings.model
         payload = {
             "model": model, "store": False, "max_output_tokens": max_output,
@@ -125,17 +128,17 @@ class ResearchProvider:
             if monotonic() < self.cooldown:
                 raise ProviderBusy("The research provider is in a cooldown period.")
             estimate = self._cost(input_bound, max_output)
-            row_id = self._reserve(estimate, budget, model)
+            row_id = self._reserve(estimate, budget, model, input_bound, max_output, meter)
             try:
                 response = self.transport(self.settings.key, payload)
             except ProviderBusy as exc:
                 self.cooldown = monotonic() + max(5, exc.retry_after)
                 raise
-            return self._validate(response, schema, row_id, budget, estimate, input_bound, max_output)
+            return self._validate(response, schema, row_id, budget, estimate, input_bound, max_output, meter)
         finally:
             self.lock.release()
 
-    def _validate(self, response, schema, row_id, budget, estimate, bound, max_output):
+    def _validate(self, response, schema, row_id, budget, estimate, bound, max_output, meter):
         try:
             used_in = response["usage"]["input_tokens"]
             used_out = response["usage"]["output_tokens"]
@@ -146,6 +149,8 @@ class ResearchProvider:
             with self.corpus.connect() as db:
                 db.execute("UPDATE provider_usage SET charged_microusd = ?, input_tokens = ? WHERE id = ?",
                            (cost, used_in, row_id))
+                if meter is not None:
+                    meter.settle(db, row_id, used_out)
             budget.remaining_microusd += estimate - cost
             if response["status"] != "completed":
                 raise ValueError("incomplete response")

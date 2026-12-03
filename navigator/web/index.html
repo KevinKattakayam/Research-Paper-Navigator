@@ -17,6 +17,7 @@
   <script src="/assets/experiment.js" defer></script>
   <script src="/assets/impact.js" defer></script>
   <script src="/assets/literature.js" defer></script>
+  <script src="/assets/workflows.js" defer></script>
 </head>
 <body>
   <header class="topbar"><a href="/">Research Paper Navigator</a><span>Local workspace</span></header>
@@ -317,6 +318,47 @@
             <form id="review-protocol-form"></form>
           </details>
           <div id="review-work"></div>
+        </section>
+        <section id="research-workflows" aria-labelledby="workflows-title">
+          <h2 id="workflows-title" tabindex="-1">Research workflows</h2>
+          <p>Choose one to five papers in the library. Workflow checkpoints are saved locally.</p>
+          <form id="workflow-form">
+            <label for="workflow-template">Workflow template</label>
+            <select id="workflow-template" required></select>
+            <label for="workflow-objective">Workflow objective</label>
+            <input id="workflow-objective" required minlength="6" maxlength="450">
+            <div id="workflow-input-field" hidden>
+              <button type="button" id="workflow-artifacts">Find compatible saved artifacts</button>
+              <label for="workflow-input">Saved artifact</label>
+              <select id="workflow-input"></select>
+            </div>
+            <p id="workflow-preview"></p>
+            <div id="workflow-refinement" hidden>
+              <label><input id="workflow-external" type="checkbox"> Request API-assisted query refinement</label>
+              <p id="workflow-provider"></p>
+            </div>
+            <details>
+              <summary>Execution limits</summary>
+              <div class="workflow-limits">
+                <label>Maximum steps <input id="workflow-steps" type="number" min="1" max="4" value="3" required></label>
+                <label>Deadline (seconds) <input id="workflow-seconds" type="number" min="5" max="180" value="60" required></label>
+                <label>Retries per step <input id="workflow-retries" type="number" min="0" max="2" value="1" required></label>
+              </div>
+              <div id="workflow-api-limits" class="workflow-limits" hidden>
+                <label>Maximum API requests <input id="workflow-requests" type="number" min="0" max="1" value="1" required></label>
+                <label>Input token limit <input id="workflow-in" type="number" min="0" max="4000" value="2000" required></label>
+                <label>Output token limit <input id="workflow-out" type="number" min="0" max="192" value="192" required></label>
+                <label>Spending limit (millionths of USD) <input id="workflow-cost" type="number" min="0" max="1000000" value="0" required></label>
+              </div>
+            </details>
+            <div class="paper-actions">
+              <button type="submit" id="workflow-create" disabled>Create workflow draft</button>
+              <button type="button" id="workflow-load">Load workflow history</button>
+            </div>
+          </form>
+          <p id="workflow-status" role="status"></p>
+          <div id="workflow-history"></div>
+          <div id="workflow-result"></div>
         </section>
       </section>
       <section class="panel inspector" aria-labelledby="inspector-title">

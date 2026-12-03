@@ -32,6 +32,8 @@ from navigator.research_provider import ResearchProvider, ResearchSettings, resp
 from navigator import experiment, impact, literature, numerical, reproducibility, stress, synthesis
 from navigator.store import Corpus, fingerprint
 from navigator.structure import build_structure
+from navigator.workflows import MissingWorkflow, WorkflowConflict, WorkflowQueue
+from navigator.workflows_api import router as workflow_router
 
 WEB = Path(__file__).with_name("web")
 MAX_BATCH_BYTES = 32 * 1024 * 1024
@@ -340,6 +342,7 @@ def create_app(database_path: Path | None = None, ocr: OCRConfig | None = None, 
                discovery_transport=None) -> FastAPI:
     corpus = Corpus(database_path or Path(os.environ.get("RPN_DATABASE_PATH", ".rpn-data/corpus.sqlite3")))
     queue = IngestionQueue(corpus)
+    workflows = WorkflowQueue(corpus)
 
     def discovery_service():
         if app.state.discovery is None:
@@ -383,7 +386,7 @@ def create_app(database_path: Path | None = None, ocr: OCRConfig | None = None, 
                                                        contact=os.environ.get("RPN_DISCOVERY_CONTACT", "").strip())
             except ValueError as exc:
                 app.state.discovery_error = str(exc)
-        with queue.running(config):
+        with queue.running(config), workflows.running(app.state.research):
             yield
 
     app = FastAPI(title="Research Paper Navigator", version="0.1.0", lifespan=lifespan,
@@ -391,6 +394,9 @@ def create_app(database_path: Path | None = None, ocr: OCRConfig | None = None, 
     app.add_exception_handler(literature.MissingReview, domain_error(404))
     app.add_exception_handler(literature.ReviewConflict, domain_error(409))
     app.include_router(literature_router(corpus, discovery_service))
+    app.add_exception_handler(MissingWorkflow, domain_error(404))
+    app.add_exception_handler(WorkflowConflict, domain_error(409))
+    app.include_router(workflow_router(workflows))
 
     @app.exception_handler(DiscoveryError)
     async def discovery_exception(_request, exc):

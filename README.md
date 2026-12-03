@@ -178,3 +178,9 @@ Create a review protocol with research questions, selection criteria, search ter
 Confirm screening decisions with a reason and inspect their protocol versions in history. For included studies, choose exact quotes from the attached PDF or record the field as unavailable. The review shows persisted selection counts, exclusions and source-linked extraction. Select up to five included full-text studies for the existing scientific synthesis and trace its dependencies. Export the review as JSON or the extraction matrix as CSV.
 
 The local API starts at `/api/research/literature`. Saved review details include the active protocol, observed selection counts, current extracted evidence and discovery coverage. Use the candidate `/history` endpoint for prior screening events.
+
+### Research workflows
+
+Select one to five papers and use **Research workflows** to save a draft, preview its operations and start a run. Choose a local evidence, reporting, comparison or conclusion template, or link a current saved research artifact. Open the checkpointed matrix, saved assessment or highlighted evidence from the execution trace. Load workflow history for the selected papers to return to a run later.
+
+Topic exploration can optionally refine its search using the configured research API. Enter a spending limit and approve the transfer of the objective to that provider. Use a non-confidential objective. The trace displays provider-reported token counts and estimated cost, and preserves reservations for requests whose outcome is unknown. Local workflows work without API credentials.

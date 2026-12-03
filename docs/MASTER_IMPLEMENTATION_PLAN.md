@@ -27,3 +27,5 @@ H3 implements evidence-preserving experiment design drafts and researcher review
 H4 establishes native artifact dependencies and scoped lifecycle inspection. I will publish literature review protocols, candidates and screening evidence into this registry before the workflow and report milestones. Paper selection remains a local data scope. Authenticated ownership and workspace separation are later release gates.
 
 I adds persistent protocol versions, verified human screening and exact review evidence. J must checkpoint real module outputs and respect provider approval, cost and scope controls. J2 will export evidence-backed reports built from current registered artifacts. The feature freeze follows both remaining milestones and their verification.
+
+Milestone J added bounded local workflows and an approval-gated, mock-verified research API refinement step. Local results and evidence dependencies commit with checkpoints. Remaining major functional scope is J2 report composition, lifecycle and cited export. Feature freeze follows that milestone's acceptance tests.

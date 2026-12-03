@@ -2,6 +2,7 @@
 
 import json
 import re
+from contextlib import nullcontext
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
@@ -172,11 +173,12 @@ def summarize(items, rubric):
     return scores
 
 
-def assess(corpus, paper_ids, rubric):
+def assess(corpus, paper_ids, rubric, *, connection=None):
     rubric = rubric_snapshot(rubric)
     papers = sorted(set(paper_ids))
-    with corpus.connect() as db:
-        db.execute("BEGIN IMMEDIATE")
+    with (corpus.connect() if connection is None else nullcontext(connection)) as db:
+        if connection is None:
+            db.execute("BEGIN IMMEDIATE")
         runs = []
         for identity in papers:
             paper = db.execute("SELECT id,page_count,parser_version FROM papers WHERE id=?", (identity,)).fetchone()

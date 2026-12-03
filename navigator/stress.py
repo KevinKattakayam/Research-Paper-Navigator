@@ -2,6 +2,7 @@
 
 import json
 import re
+from contextlib import nullcontext
 from time import monotonic
 from typing import Annotated, Literal
 
@@ -288,7 +289,7 @@ def _summary(db, snapshot, row):
                        "review_status": "requires_review" if altered else (reviews[0]["outcome"] if reviews else "unreviewed")}
 
 
-def run(corpus, request, engine=None, assistant=None):
+def run(corpus, request, engine=None, assistant=None, *, connection=None):
     scope = sorted(set(request.paper_ids))
     graph = get_graph(corpus, scope, None, 60, 0)["claims"]
     conclusion, origin, anchor_ids, anchor = _source(corpus, request, scope, graph)
@@ -300,8 +301,9 @@ def run(corpus, request, engine=None, assistant=None):
             if previous["paper_ids"] != scope:
                 raise ValueError("Conclusion revisions require the same paper scope.")
     trace, candidates = _retrieve(corpus, request, scope, conclusion, engine, assistant)
-    with corpus.connect() as db:
-        db.execute("BEGIN IMMEDIATE")
+    with (corpus.connect() if connection is None else nullcontext(connection)) as db:
+        if connection is None:
+            db.execute("BEGIN IMMEDIATE")
         if request.previous_id:
             _state(db, scope, request.previous_id)
         if any(not db.execute("SELECT 1 FROM papers WHERE id=?", (paper,)).fetchone() for paper in scope):

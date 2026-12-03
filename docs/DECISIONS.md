@@ -69,3 +69,9 @@
 - Version protocols independently of screening. Store the applied revision, decision reason, stage source and timestamp for every confirmed decision. Changing criteria requires explicit reassessment.
 - Use authorized discovery adapters and existing ingestion jobs. Keep independent candidates when identification is ambiguous. Track resolved duplicates and stage-specific source availability.
 - Require exact citations for extracted facts and expose unavailable fields. Publish extraction and synthesis provenance through H4. Report observed selection counts and provider coverage.
+
+## Run allowlisted research workflows with SQLite checkpoints
+
+The workflow runner uses a second corpus-local file lock and a single coordinator. Each local step shares the native module's SQLite write transaction so an interrupted step cannot leave an orphaned result. A non-replayable external step reserves its request, tokens and spending atomically with the shared daily provider ledger. Recovery preserves the reservation if the remote outcome is unknown.
+
+The first external template refines a researcher-entered objective after explicit approval of the configured model and bounded cost. It then runs another local retrieval. It conveys no source passages. The scope of local artifact templates remains the original selected papers. Superseded or unavailable artifacts require a fresh run. Workflows linked to deleted paper or passage content are erased and only their change tombstones remain.

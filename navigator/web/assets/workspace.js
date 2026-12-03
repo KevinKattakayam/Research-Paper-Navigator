@@ -112,6 +112,7 @@ function makePaper(paper) {
       forgetStressPaper(paper.id);
       forgetExperimentPaper(paper.id);
       refreshImpactAfterRemoval(paper.id);
+      forgetWorkflowPaper(paper.id);
       refreshLiteratureAfterRemoval(paper.id);
       searchVersion += 1;
       byId("matches").replaceChildren();
