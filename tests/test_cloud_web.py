@@ -196,6 +196,24 @@ def test_numerical_inspection_uses_current_verified_citation():
         assert client.get(route).status_code == 404
 
 
+def test_reviewed_staging_pdf_remains_attachment():
+    from hashlib import sha256
+    from pathlib import Path
+
+    pdfs = Pdfs()
+    data = b"%PDF-1.4"
+    hash_value = sha256(data).hexdigest()
+    pdfs.claim_ingestion = lambda: None
+    app = create_cloud_app(Auth(), Workspaces(), pdfs, origin=ORIGIN, ingestion_enabled=True,
+                           allowed_upload_hashes={hash_value}, inline_pdf_hashes={"a" * 64},
+                           preview_interpreter=Path("/reviewed/python"))
+    with TestClient(app, base_url=ORIGIN) as client:
+        sign_in(client)
+        result = client.get(f"/api/cloud/workspaces/{WORKSPACE}/pdfs/{PAPER}")
+        assert result.content == data
+        assert result.headers["content-disposition"].startswith("attachment")
+
+
 def test_cloud_discovery_requires_workspace_ownership_and_explicit_consent():
     queries = []
     discovery = SimpleNamespace(search=lambda *args: queries.append(args) or {"records": [], "providers": []})

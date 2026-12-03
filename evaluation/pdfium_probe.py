@@ -56,9 +56,15 @@ def source_line_box(pdfium, text, line, offset):
     if any(ord(char) > 0xffff or char in "\ufffd\x00" for char in line):
         raise ValueError("The fixture line contains an unmappable character.")
     indices = [pdfium.raw.FPDFText_GetCharIndexFromTextIndex(text, offset + index) for index in range(len(line))]
-    if any(index < 0 or pdfium.raw.FPDFText_GetUnicode(text, index) != ord(char)
-           for index, char in zip(indices, line, strict=True)):
-        raise ValueError("The fixture line could not be matched to exact glyph coordinates.")
+    for index, char in zip(indices, line, strict=True):
+        if index < 0:
+            raise ValueError("The fixture line could not be matched to exact glyph coordinates.")
+        glyph = pdfium.raw.FPDFText_GetUnicode(text, index)
+        # PDFium's text stream uses U+FFFE for the soft hyphen glyph it exposes as 0x02.
+        matched = (glyph == 2 and pdfium.raw.FPDFText_IsHyphen(text, index) == 1
+                   if char == "\ufffe" else glyph == ord(char))
+        if not matched:
+            raise ValueError("The fixture line could not be matched to exact glyph coordinates.")
     spans = [text.get_charbox(index) for index in indices]
     return (min(box[0] for box in spans), min(box[1] for box in spans),
             max(box[2] for box in spans), max(box[3] for box in spans))
@@ -90,6 +96,7 @@ def native_manifest(pdfium, document, source):
                     raise ValueError("The document exceeds the passage limit.")
                 box = source_line_box(pdfium, text, quote, match.start())
                 bbox = display_box(page.get_bbox(), page.get_rotation(), box)
+                quote = quote.replace("\ufffe", "\u00ad")
                 heading = quote.strip().casefold() in SECTION_NAMES
                 if heading:
                     section = quote.strip()

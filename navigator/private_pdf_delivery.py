@@ -216,7 +216,7 @@ def interval(raw, size):
 
 
 def private_pdf_router(repository, *, browser_session=None, uploads_enabled=True, catalogue_enabled=False,
-                       ingestion_enabled=False, allowed_upload_hashes=None):
+                       ingestion_enabled=False, allowed_upload_hashes=None, inline_pdf_hashes=None):
     """Mount only after the private PDF schema and isolated acceptance checks pass."""
     router = APIRouter(prefix="/api/cloud/workspaces/{workspace}/pdfs")
     slots = Semaphore(4)
@@ -321,7 +321,8 @@ def private_pdf_router(repository, *, browser_session=None, uploads_enabled=True
             return empty(404)
         start, end = 0, len(data) - 1
         headers = PDF_HEADERS.copy()
-        inline = allowed_upload_hashes is not None and hashlib.sha256(data).hexdigest() in allowed_upload_hashes
+        drawable_hashes = inline_pdf_hashes if inline_pdf_hashes is not None else allowed_upload_hashes
+        inline = bool(drawable_hashes and hashlib.sha256(data).hexdigest() in drawable_hashes)
         headers["Content-Disposition"] = f'{"inline" if inline else "attachment"}; filename="document.pdf"'
         status = 200
         if "range" in request.headers:

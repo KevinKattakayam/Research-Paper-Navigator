@@ -30,3 +30,17 @@ def test_second_source_line_uses_absolute_native_indices():
     assert source_line_box(pdfium, text, "Café", 9) == (9, 0, 13, 1)
     with pytest.raises(ValueError, match="exact glyph"):
         source_line_box(pdfium, text, "Cafe", 9)
+
+
+def test_pdfium_soft_hyphen_marker_requires_a_verified_hyphen_glyph():
+    raw = SimpleNamespace(
+        FPDFText_GetCharIndexFromTextIndex=lambda text, index: index,
+        FPDFText_GetUnicode=lambda text, index: ord("a\x02b"[index]),
+        FPDFText_IsHyphen=lambda text, index: int(index == 1),
+    )
+    pdfium = SimpleNamespace(raw=raw)
+    text = SimpleNamespace(get_charbox=lambda index: (index, 0, index + 1, 1))
+    assert source_line_box(pdfium, text, "a\ufffeb", 0) == (0, 0, 3, 1)
+    raw.FPDFText_IsHyphen = lambda text, index: 0
+    with pytest.raises(ValueError, match="exact glyph"):
+        source_line_box(pdfium, text, "a\ufffeb", 0)

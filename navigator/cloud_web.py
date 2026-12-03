@@ -89,7 +89,7 @@ class BrowserSession:
 
 def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None, lexical_enabled=False,
                      ingestion_enabled=False, allowed_upload_hashes=frozenset(), preview_interpreter=None,
-                     research_provider=None, saved_reports_enabled=False):
+                     research_provider=None, saved_reports_enabled=False, inline_pdf_hashes=None):
     address = urlsplit(origin)
     if address.scheme != "https" or not address.hostname or origin != f"https://{address.netloc}" or address.username:
         raise ValueError("Set the exact HTTPS application origin.")
@@ -452,6 +452,7 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
     app.include_router(private_pdf_router(
         pdf_repository, browser_session=token, uploads_enabled=ingestion_enabled and bool(allowed_upload_hashes),
         catalogue_enabled=True, ingestion_enabled=ingestion_enabled, allowed_upload_hashes=allowed_upload_hashes,
+        inline_pdf_hashes=inline_pdf_hashes,
     ))
     return app
 
@@ -462,8 +463,12 @@ def staging_app():
     ))
     discovery = CloudDiscovery() if os.environ.get("RPN_CLOUD_DISCOVERY_ENABLED") == "1" else None
     staging_hash = os.environ.get("RPN_STAGING_APPROVED_PDF_SHA256", "")
-    if staging_hash and not re.fullmatch(r"[0-9a-f]{64}", staging_hash):
-        raise ValueError("Configure the exact SHA-256 of the approved staging PDF.")
+    reviewed_hash = os.environ.get("RPN_STAGING_REVIEWED_PDF_SHA256", "")
+    allowed_hashes = frozenset(value for value in (staging_hash, reviewed_hash) if value)
+    if any(not re.fullmatch(r"[0-9a-f]{64}", value) for value in allowed_hashes):
+        raise ValueError("Configure exact SHA-256 hashes for approved staging PDFs.")
+    if reviewed_hash and not staging_hash:
+        raise ValueError("A reviewed staging PDF requires the primary synthetic fixture.")
     renderer = os.environ.get("RPN_STAGING_PDFIUM_INTERPRETER", "")
     pdfs = PrivatePdfRepository(origin, publishable, secret)
     research = None
@@ -473,6 +478,7 @@ def staging_app():
                             pdfs, origin=os.environ["RPN_CLOUD_WEB_ORIGIN"],
                             discovery=discovery, lexical_enabled=os.environ.get("RPN_CLOUD_LEXICAL_ENABLED") == "1",
                             ingestion_enabled=os.environ.get("RPN_CLOUD_INGESTION_STATUS_ENABLED") == "1",
-                            allowed_upload_hashes=frozenset({staging_hash}) if staging_hash else frozenset(),
+                            allowed_upload_hashes=allowed_hashes,
+                            inline_pdf_hashes=frozenset({staging_hash}) if staging_hash else frozenset(),
                             preview_interpreter=Path(renderer) if renderer else None, research_provider=research,
                             saved_reports_enabled=os.environ.get("RPN_CLOUD_SAVED_REPORTS_ENABLED") == "1")
