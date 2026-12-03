@@ -85,6 +85,10 @@ The path must be new. If it already exists, manage it in your credential store i
 
 ## Configure the two-account smoke test
 
+For a disposable end-to-end run on the existing staging project, use the locked Python environment and run `python -m evaluation.supabase_acceptance` in your own terminal. It uses the saved Management token for the schema preflight and generated evidence fixture. It prompts without echo for the project's publishable key and a temporary staging secret key. Create the temporary key under **Settings → API Keys**, and revoke it after the run. The key stays in process memory and is used only for Auth Admin operations. The runner creates two confirmed accounts without sending email, verifies workspace and evidence isolation, verifies private PDF upload, size and MIME denial, session renewal and deletion, and removes its fixtures. If object cleanup fails, it keeps the fixture account available for cleanup via Storage. [Auth Admin create-user documentation](https://supabase.com/docs/reference/javascript/auth-admin-createuser)
+
+### Use existing fixture accounts
+
 In **Authentication → Users**, provision two disposable, confirmed email/password test users with unique passwords. Keep public and anonymous signup disabled. Set these values in your **local staging shell**. The publishable key is the `sb_publishable_…` value from the staging project's **API Keys** page. Do not use the secret key or the service-role key. Never configure these values on the existing Render service during this stage.
 
 ```bash
