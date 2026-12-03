@@ -22,3 +22,7 @@ No PDFs or secret files were tracked. A limited pattern scan for private keys an
 - Intel Iris Xe detected by PCI, with no NVIDIA CLI or `/dev/dri` exposed. Tesseract lists `eng` and `osd`. Ollama CLI exists. User home directories inspected contained no Hugging Face hub or Ollama model cache at the expected locations. See the validation log for service checks.
 - Run `PYTHONDONTWRITEBYTECODE=1 python3 -m streamlit run app.py` failed at import because `google.protobuf` was missing. A repository inventory independently confirms `app.py` is absent. Pytest collected zero tests. Parser, retrieval and model scripts failed on missing dependencies. Compose rendered its configuration but daemon access was denied in the default sandbox.
 - Several legacy helpers can be inspected or tested in isolation. There was no demonstrated end-to-end baseline. The first new acceptance suite uses generated PDF fixtures and exact passage assertions.
+
+## API-first continuation dependency audit
+
+At `38ee1f0`, the historical manifest still contained Torch, Transformers, Sentence Transformers and local quantization dependencies. The V2 import path and Docker context were separate, but the V2 lock used PyMuPDF 2.2, which pulled `pymupdf-layout`, `pymupdf4llm` and `onnxruntime`. The continuation uses PyMuPDF 1.28.2 for native parsing and rendering. The old ML-oriented stack remains historical and is excluded from V2 deployment. [PyMuPDF release history](https://pypi.org/project/pymupdf/#history)

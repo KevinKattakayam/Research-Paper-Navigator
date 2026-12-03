@@ -4,15 +4,15 @@ The table tracks the new application. Legacy behavior is documented in the audit
 
 | Capability | Status | Acceptance criteria | Dependencies | Test evidence and known limitations |
 | --- | --- | --- | --- | --- |
-| Startup, migrations, CPU profile | Verified locally | Start clean, migrate and answer readiness checks | Python 3.12, FastAPI, SQLite | Fresh lock install, schema initialization/version rejection, Chromium startup and Compose readiness passed. Optional GPU configuration pending. |
+| Startup, migrations, CPU profile | Verified locally | Start clean, migrate and answer readiness checks | Python 3.12, FastAPI, SQLite | Fresh lock install, schema initialization/version rejection, Chromium startup and Compose readiness passed. Zero local inference is a deployment requirement. |
 | Single/batch PDF, fingerprints, deletion, restart | Verified locally | Stable IDs, atomic write, independent errors, persisted retrieval and cascading deletion | SQLite, PyMuPDF | API and browser tests pass. Request-bound imports, with four PDFs per batch. Deletion removes active logical records. |
 | Metadata, sections, provenance, captions | Partial | Exact 1-based page and region, visible missing extraction | PDF parser and fixtures | Tested page, quote, bbox, blank-page reporting, captions and simple two-column order. Metadata comes from the PDF. Section and ordering heuristics need broader gold fixtures. |
 | OCR for image-only pages | Verified on generated scans | Configured language, matched text and source boxes, visible OCR labels and partial status | PyMuPDF and local Tesseract language data | Both normal and rotated scan fixtures verified. Up to ten raster pages per paper. Mixed text/image OCR and representative accuracy pending. |
-| Structured tables, equations, complex layouts, references and cross-page extraction | Planned | Annotated layout and extraction fixtures with uncertainty | Parser and gold annotations | Basic column order and captions verified. |
+| Structured academic extraction | Partial | Ordered exact-source passages, section hierarchy, native ruled table cells, candidate continuations and references | PyMuPDF, annotated synthetic layouts | Cell values, page fragments, bounding boxes, and structure UI tested. Complex layouts, true paragraph stitching, vector figure association and broad equation recovery remain open. |
 | DOI, arXiv, URL ingestion, versions | Planned | Resolved sources, provenance, allowed egress and explicit revision grouping | Provider contracts, outbound controls | No coverage |
 | Ingestion orchestration | Planned | Progress, cancel, retries and recovery after termination | Durable job state, isolation | No coverage |
 | Lexical retrieval and evidence endpoints | Verified locally | Corpus and section filters, deterministic order and resolvable quotations | SQLite FTS5 | API, Chromium and synthetic benchmark passed. BM25 uses corpus-wide term statistics; representative recall unmeasured. |
-| Hybrid and advanced RAG | Planned | Dense/sparse and advanced ablations on same test split, query handling and context management measured | Embeddings, ranking and evaluation | No comparative evidence |
+| Hybrid and advanced RAG | Planned | Dense/sparse and advanced ablations on same test split, query handling and context management measured | External API embeddings, ranking and evaluation | No live or comparative evidence |
 | Scientific verification | Partial | Exact citations, unit/dataset compatibility, numerical checks, abstention, publication status | Evidence schema, provider metadata | Source quote and page resolution tested; empty search returns insufficient evidence. Entailment, arithmetic and bibliography checks pending. |
 | Claim/evidence graph, contradiction review | Planned | Traceable context, reviewed typed relationships and baseline comparison | Claim schema, retrieval, annotated pairs | No coverage |
 | Research gaps and reproducibility | Planned | Exact evidence, configurable rubric, scoped hypotheses and challenge searches | Evidence engine, provider discovery | No coverage |
@@ -38,7 +38,7 @@ Proposed targets remain 90% citation precision, 85% Recall@10, 80% contradiction
 | 7 | Single-paper QA | Pending. Single-paper lexical evidence search verified. |
 | 8 | Cross-paper QA | Pending. Corpus-wide lexical evidence search verified. |
 | 9 | Clickable citations | Passed keyboard navigation, matching source metadata and highlighted PDF rendering. |
-| 10 | Table-based numerical QA | Pending structured cells and numerical verification. |
+| 10 | Table-based numerical QA | Ruled-table cells and source highlights verified on fixtures. Numerical QA pending. |
 | 11 | Figure and caption analysis | Partial. Caption extraction verified. Figure interpretation pending. |
 | 12 | Equation explanation | Pending. |
 | 13 | Academic discovery | Pending. |
@@ -49,7 +49,7 @@ Proposed targets remain 90% citation precision, 85% Recall@10, 80% contradiction
 | 18 | Reproducibility assessment | Pending. |
 | 19 | Review screening | Pending. |
 | 20 | Research report export | Pending. |
-| 21 | Local models | Not executed. Ollama service unavailable. |
+| 21 | AI provider operation | V2 uses an API-only policy. Live provider calls require user authorization and a budget. |
 | 22 | Model/provider failures | Pending adapters. |
 | 23 | Background job cancellation and recovery | Pending. Storage rollback and restart verified independently. |
 | 24 | Authentication and workspace isolation | Pending multi-user mode. Local host and origin enforcement tested. |

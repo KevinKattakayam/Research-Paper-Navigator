@@ -6,7 +6,7 @@ Research Paper Navigator is a local research workspace for building a PDF corpus
 
 ## Run locally
 
-Python 3.12 and SQLite with FTS5 are required. The dependency lock was verified on Linux.
+Python 3.12 and SQLite with FTS5 are required. The dependency lock was verified on Linux. The V2 runtime has no local AI inference stack. The legacy `requirements.txt` is historical. Install `requirements.lock` for V2.
 
 ```bash
 python3.12 -m venv .venv
@@ -46,6 +46,8 @@ The schema is available at `/openapi.json`.
 | `GET /healthz`, `GET /readyz` | Liveness and database readiness |
 | `POST /api/papers` | Multipart upload using repeated `files` fields, returning each file’s result |
 | `GET /api/papers` | List paper metadata with `limit` and `offset` |
+| `GET /api/papers/{paper_id}/structure` | Versioned outline, source passages and native layout regions |
+| `GET /api/papers/{paper_id}/tables/{index}/page.png` | Render a one-based table fragment with its grid outlined |
 | `DELETE /api/papers/{paper_id}` | Remove the original and its indexed passages from the active corpus |
 | `POST /api/evidence/search` | Ranked source passages with optional `paper_ids`, `section`, and `limit` |
 | `GET /api/evidence/{passage_id}` | Resolve a citation to exact extracted text, page and bounding box |
@@ -71,7 +73,7 @@ The synthetic retrieval smoke benchmark resolved all 7 returned citation IDs to 
 
 The workspace is designed for one trusted local user. It stores original PDFs and extracted text locally and sends neither to an external service. Removing a paper clears its active corpus entry, citations and searchable content. Backups and physical storage retention are governed separately. Keep the service bound to loopback and use a private database directory.
 
-Search returns keyword-ranked quotations. Section and column ordering are heuristic. The current parser supports native text, captions, and optional image-only page OCR. OCR accuracy on varied commercial or archival scans is unmeasured. Structured table cells, generative answers, discovery providers, scientific reasoning modules, and multi-user deployments remain release work.
+Search returns keyword-ranked quotations. Section and column ordering are heuristic. The current parser supports native text, captions, and optional image-only page OCR. OCR accuracy on varied commercial or archival scans is unmeasured. The document inspector exposes detected ruled table cells with source highlights. Complex or borderless grids may be unresolved. Generative answers, discovery providers, scientific reasoning modules, and multi-user deployments remain release work.
 
 The existing Streamlit components, Chroma code and local model integration are preserved under `src/`, with `requirements.txt` retained for the legacy code. Their integrated launch was missing from the initial checkout. The supported runtime uses [FastAPI](https://fastapi.tiangolo.com/), [PyMuPDF](https://pymupdf.readthedocs.io/), [Uvicorn](https://www.uvicorn.org/) and [SQLite FTS5](https://www.sqlite.org/fts5.html). PyMuPDF is dual-licensed under AGPL or commercial terms, which must be reviewed for redistribution or a hosted release.
 

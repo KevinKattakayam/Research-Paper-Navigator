@@ -9,6 +9,8 @@ from typing import Literal
 
 import pymupdf
 
+from navigator.layout import Layout, extract_layout
+
 MAX_PDF_BYTES = 12 * 1024 * 1024
 MAX_PAGES = 250
 MAX_TEXT_CHARS = 2_000_000
@@ -71,6 +73,7 @@ class Paper:
     passages: list[Passage]
     ocr_pages: list[int]
     ocr_issues: dict[int, OCRIssue]
+    layout: Layout | None = None
 
     @property
     def parser_version(self) -> str:
@@ -81,7 +84,7 @@ def has_pdf_header(data: bytes) -> bool:
     return data.startswith(b"%PDF-")
 
 
-def parse_pdf(data: bytes, ocr: OCRConfig | None = None) -> Paper:
+def parse_pdf(data: bytes, ocr: OCRConfig | None = None, *, structured: bool = False) -> Paper:
     if len(data) > MAX_PDF_BYTES:
         raise InvalidPDF("The PDF exceeds the 12 MiB limit.")
     if not has_pdf_header(data):
@@ -95,12 +98,12 @@ def parse_pdf(data: bytes, ocr: OCRConfig | None = None) -> Paper:
                     raise InvalidPDF("The PDF is damaged and required repair.")
                 if not 1 <= document.page_count <= MAX_PAGES:
                     raise InvalidPDF(f"The PDF must contain between 1 and {MAX_PAGES} pages.")
-                return _extract(document, ocr)
+                return _extract(document, ocr, structured)
         except (pymupdf.FileDataError, RuntimeError, OverflowError) as exc:
             raise InvalidPDF("The PDF could not be parsed.") from exc
 
 
-def _extract(document: pymupdf.Document, ocr: OCRConfig | None) -> Paper:
+def _extract(document: pymupdf.Document, ocr: OCRConfig | None, structured: bool) -> Paper:
     metadata = document.metadata or {}
     passages = []
     empty_pages = []
@@ -149,6 +152,7 @@ def _extract(document: pymupdf.Document, ocr: OCRConfig | None) -> Paper:
         passages,
         ocr_pages,
         ocr_issues,
+        extract_layout(document) if structured else None,
     )
 
 

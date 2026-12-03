@@ -45,3 +45,16 @@ GitHub-hosted CI, branch coverage targets, automated accessibility auditing, rea
 | `PYTHONDONTWRITEBYTECODE=1 /tmp/rpn-v2-clean/bin/python -m evaluation.run` | Native retrieval regression reproduced the archived rank metrics and 7/7 citation integrity. Latencies varied as expected. |
 
 The OCR suite uses synthetic, clean scans. OCR accuracy on representative research PDFs, mixed native/image pages and complex orientations remains unmeasured. OCR processing is request-bound and uses a capped render, with parser process isolation and wall-clock cancellation pending. Hosted CI and OCR-enabled Docker remain unverified.
+
+## API-first continuation and academic structure
+
+| Command | Observed result |
+| --- | --- |
+| `env -u RPN_TEST_TESSDATA -u RPN_OCR_LANGUAGE PYTHONDONTWRITEBYTECODE=1 /tmp/rpn-v2-clean/bin/python -m pytest -q` on `38ee1f0` | 11 passed, 2 skipped (OCR execution), 1 existing TestClient backend warning. The existing benchmark resolved 7/7 citations. |
+| `/tmp/rpn-api-first/bin/python -m pip install --no-cache-dir --only-binary=:all: -r requirements-dev.lock` and `/tmp/rpn-api-first/bin/python -m pip check` | Fresh reduced Linux installation, no broken requirements. PyMuPDF 1.28.2 wheel 25.8 MB. Development environment 115 MiB versus 337 MiB for the previous retained environment. No inference runtimes or model artifacts in the V2 lock closure. |
+| `env -u RPN_TEST_TESSDATA -u RPN_OCR_LANGUAGE PYTHONDONTWRITEBYTECODE=1 /tmp/rpn-api-first/bin/python -m pytest -q` | 15 passed, 2 skipped (OCR execution), 1 existing warning. Annotated fixture checked five headings, the section parent, repeated margins, all six cells including an empty cell, DOI and citation offsets, native equation text, continuation candidates, and exact citation/page geometry. A second fixture checked separate page grid fragments, signed/zero values, image caption geometry and a mixed image-only page with OCR off. |
+| `PYTHONDONTWRITEBYTECODE=1 /usr/bin/time -f 'Peak RSS: %M KiB' /tmp/rpn-api-first/bin/python -m evaluation.run` | Same three synthetic papers and seven queries. Recall@3 1.0, Precision@3 0.4, MRR 1.0, nDCG@3 1.0 on positive cases, 7/7 exact citations, and 2/2 empty negatives. Median direct ingestion 4.506 ms and search 0.234 ms, peak whole-process RSS 70,132 KiB. [Raw fixture output](API_FIRST_BASELINE_RESULTS.json) |
+| `PYTHONDONTWRITEBYTECODE=1 python3 tests/browser_smoke.py --app-python /tmp/rpn-api-first/bin/python --browser-executable /usr/bin/google-chrome` | Passed prior native browser flows plus outline navigation and actual table cells with source outline. |
+| `docker compose -p rpn-v2-smoke up --build --wait --wait-timeout 75` | Pinned CPU image rebuilt, existing smoke volume migrated, readiness passed, UID 10001, service stopped afterward. |
+
+OCR execution skipped by instruction. Historical OCR compatibility remains supported in source and migration checks, and runtime OCR behavior with the reduced wheel requires an authorized rerun. Live AI calls and representative benchmarks were not run.

@@ -1,15 +1,16 @@
 # Continuation
 
-Phase 0 and the first local CPU foundation are complete. Phase 2 added opt-in image-page OCR with rotation-aware source boxes and schema 2 provenance. The workspace supports synchronous single/batch ingestion with isolated persistent storage, indexed text and captions, lexical evidence search, and clickable page-region citations. The original Streamlit components and checked-in artifacts remain available in the checkout, and V2 never uses the legacy index implicitly.
+The API-first policy is enforced by the reduced lockfile and ordinary CI. The local workspace supports synchronous ingestion, a native document inspector with hierarchical section links and ruled table grids, lexical search, and citations that preserve original page regions. Legacy files remain separate from V2.
 
-Resume Phase 2 with parser isolation and durable ingestion jobs. First reproduce the current acceptance suite:
+Reproduce the current baseline:
 
 ```bash
 python3.12 -m venv .venv
 .venv/bin/python -m pip install -r requirements-dev.lock
-RPN_TEST_TESSDATA=/usr/share/tesseract-ocr/5/tessdata .venv/bin/python -m pytest -q
+env -u RPN_TEST_TESSDATA -u RPN_OCR_LANGUAGE .venv/bin/python -m pytest -q
+.venv/bin/python -m evaluation.run
 ```
 
-The next reviewable task is moving PDF extraction to a bounded child process while preserving atomic writes and stable citation IDs. Verify that a parser timeout leaves the existing corpus intact and that a healthy import can follow a failed one. Then add durable job states with cancellation and interrupted-run recovery. Structured table cells, reindexing and broader layout fixtures remain separate Phase 2 slices.
+Resume Phase 2 by running untrusted parsing in resource-bounded child processes, then persist ingestion jobs with cancellation and restart recovery. Tests must verify that interrupted jobs and malformed documents cannot corrupt the corpus or change existing citation IDs. Continue with API-based embeddings only after the ingestion acceptance gate, using mocked transport first. The APIs require explicit configuration, document consent and bounded usage. Live calls require separate approval and a budget.
 
-See [acceptance coverage](FEATURE_MATRIX.md), [validation commands](VALIDATION_LOG.md), [decisions](DECISIONS.md) and the [implementation plan](MASTER_IMPLEMENTATION_PLAN.md) before extending into hybrid retrieval, scientific reasoning, discovery or multi-user deployment.
+See [acceptance coverage](FEATURE_MATRIX.md), [validation](VALIDATION_LOG.md) and [decisions](DECISIONS.md).

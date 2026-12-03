@@ -9,6 +9,7 @@ const pageSize = 12;
 let offset = 0;
 let previewVersion = 0;
 let searchVersion = 0;
+let structureVersion = 0;
 
 async function request(path, options) {
   const response = await fetch(path, options);
@@ -73,6 +74,8 @@ function makePaper(paper) {
       byId("matches").replaceChildren();
       searchStatus.textContent = "Library updated. Run a new search to refresh results.";
       clearSource();
+      structureVersion += 1;
+      byId("structure").hidden = true;
       libraryStatus.textContent = `Removed ${title}.`;
       await loadLibrary();
       byId("pdfs").focus();
@@ -81,7 +84,14 @@ function makePaper(paper) {
       remove.disabled = false;
     }
   });
-  row.append(label, metadata, remove);
+  const inspect = node("button", "Inspect");
+  inspect.type = "button";
+  inspect.setAttribute("aria-label", `Inspect ${displayName}`);
+  inspect.addEventListener("click", () => openStructure(paper.id));
+  const actions = node("div");
+  actions.className = "paper-actions";
+  actions.append(inspect, remove);
+  row.append(label, metadata, actions);
   return row;
 }
 
@@ -117,15 +127,88 @@ function makeMatch(result) {
   const excerpt = node("blockquote", result.quote);
   const extraction = result.extraction === "ocr" ? "OCR transcription" : null;
   const label = [result.filename, `Page ${result.page}`, result.section, extraction].filter(Boolean).join(" · ");
+  const link = sourceLink(label, result);
+  line.append(excerpt, link);
+  return line;
+}
+
+function sourceLink(label, result, url = `/api/evidence/${encodeURIComponent(result.id)}/page.png`) {
   const link = node("a", label);
-  link.href = `/api/evidence/${encodeURIComponent(result.id)}/page.png`;
+  link.href = url;
   link.addEventListener("click", (event) => {
     if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
     openSource(result, link.href);
   });
-  line.append(excerpt, link);
-  return line;
+  return link;
+}
+
+async function openStructure(paperId) {
+  const version = ++structureVersion;
+  const status = byId("structure-status");
+  const results = byId("structure-results");
+  const title = byId("structure-title");
+  byId("structure").hidden = false;
+  title.textContent = "Document structure";
+  title.focus();
+  status.textContent = "Loading document structure…";
+  results.replaceChildren();
+  try {
+    const data = await request(`/api/papers/${paperId}/structure`);
+    if (version !== structureVersion) return;
+    title.textContent = data.paper.title || data.paper.filename;
+    const evidence = new Map(data.elements.map((item) => [item.id, { ...item, filename: data.paper.filename }]));
+    const sections = node("ul");
+    const groups = new Map([[null, sections]]);
+    for (const section of data.sections) {
+      const line = node("li");
+      line.append(sourceLink(section.title, evidence.get(section.id)));
+      (groups.get(section.parent_id) ?? sections).append(line);
+      const children = node("ul");
+      line.append(children);
+      groups.set(section.id, children);
+    }
+    results.append(node("h3", "Sections"), data.sections.length ? sections : node("p", "No headings recognized."));
+    results.append(node("h3", "Tables"));
+    data.tables.forEach((item, index) => {
+      const caption = item.caption_id ? evidence.get(item.caption_id)?.quote : null;
+      const table = node("table");
+      const body = node("tbody");
+      let row;
+      for (const cell of item.cells) {
+        if (cell.column === 1) {
+          row = node("tr");
+          body.append(row);
+        }
+        const entry = node("td", cell.text ?? "Unavailable");
+        row.append(entry);
+      }
+      table.append(node("caption", caption || `Detected grid on page ${item.page}`), body);
+      const scroll = node("div");
+      scroll.className = "table-scroll";
+      scroll.append(table);
+      results.append(scroll, sourceLink(`Inspect table on page ${item.page}`,
+        { page: item.page, filename: data.paper.filename }, `/api/papers/${paperId}/tables/${index + 1}/page.png`));
+    });
+    if (!data.tables.length) results.append(node("p", "No ruled tables extracted."));
+    if (data.figures.length) {
+      const figures = node("ul");
+      for (const figure of data.figures) {
+        const caption = evidence.get(figure.caption_id);
+        const entry = node("li");
+        entry.append(sourceLink(caption.quote, caption));
+        figures.append(entry);
+      }
+      results.append(node("h3", "Figure captions"), figures);
+    }
+    const notes = [];
+    if (data.quality.native_layout === "not_recorded") notes.push("Native layout is unavailable for this import.");
+    if (data.quality.unresolved_table_caption_ids.length) notes.push("Some captions could not be linked to a ruled table.");
+    if (data.quality.grid_uninspected_pages.length || data.quality.grid_incomplete_pages.length) notes.push("Table extraction was incomplete.");
+    status.textContent = notes.join(" ");
+  } catch (error) {
+    if (version === structureVersion) status.textContent = error.message;
+  }
 }
 
 byId("upload-form").addEventListener("submit", async (event) => {

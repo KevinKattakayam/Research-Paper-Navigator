@@ -46,3 +46,12 @@ figcaption { margin-top: .75rem; overflow-wrap: anywhere; }
   .workspace { grid-template-columns: minmax(0, 1fr); }
 }
 #library-status { white-space: pre-line; overflow-wrap: anywhere; }
+
+.paper-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+#structure { border-top: 1px solid var(--line); padding-top: 1rem; margin-top: 1rem; }
+#structure a { overflow-wrap: anywhere; }
+#structure ul:empty { display: none; }
+.table-scroll { overflow-x: auto; margin-block: 0.5rem; }
+.table-scroll table { width: 100%; border-collapse: collapse; }
+.table-scroll caption { text-align: left; font-weight: 600; }
+.table-scroll td { border: 1px solid var(--line); padding: 0.35rem; white-space: pre-wrap; }

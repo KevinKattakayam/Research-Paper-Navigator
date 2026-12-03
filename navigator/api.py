@@ -17,6 +17,7 @@ from navigator.pdf import (
     render_passage,
 )
 from navigator.store import Corpus, fingerprint
+from navigator.structure import build_structure
 
 WEB = Path(__file__).with_name("web")
 MAX_BATCH_BYTES = 32 * 1024 * 1024
@@ -75,6 +76,16 @@ class EvidenceMatch(EvidencePassage):
 class EvidenceResponse(BaseModel):
     status: Literal["matches", "insufficient_evidence"]
     matches: list[EvidenceMatch]
+
+
+def page_image(source: tuple | None) -> Response:
+    if source is None:
+        raise HTTPException(404, "Source region not found.")
+    try:
+        png = render_passage(*source)
+    except (RuntimeError, ValueError, OverflowError) as exc:
+        raise HTTPException(422, "This page could not be rendered.") from exc
+    return Response(png, media_type="image/png")
 
 
 def create_app(database_path: Path | None = None, ocr: OCRConfig | None = None) -> FastAPI:
@@ -157,7 +168,7 @@ def create_app(database_path: Path | None = None, ocr: OCRConfig | None = None) 
                 if existing is not None:
                     results.append(ImportResult(filename=filename, status="duplicate", paper=existing))
                     continue
-                inserted = corpus.save(paper_id, filename, data, parse_pdf(data, app.state.ocr))
+                inserted = corpus.save(paper_id, filename, data, parse_pdf(data, app.state.ocr, structured=True))
                 stored = corpus.get_paper(paper_id)
                 if stored is None:
                     results.append(ImportResult(filename=filename, status="rejected",
@@ -168,6 +179,18 @@ def create_app(database_path: Path | None = None, ocr: OCRConfig | None = None) 
             except InvalidPDF as exc:
                 results.append(ImportResult(filename=filename, status="rejected", error=str(exc)))
         return results
+
+    @app.get("/api/papers/{paper_id}/structure")
+    def paper_structure(paper_id: PaperID):
+        inputs = corpus.structure_inputs(paper_id)
+        if inputs is None:
+            raise HTTPException(404, "Paper not found.")
+        return build_structure(*inputs)
+
+    @app.get("/api/papers/{paper_id}/tables/{index}/page.png", response_class=Response,
+             responses={200: {"content": {"image/png": {}}}})
+    def table_preview(paper_id: PaperID, index: Annotated[int, Field(ge=1, le=4000)]):
+        return page_image(corpus.table_source(paper_id, index))
 
     @app.delete("/api/papers/{paper_id}", status_code=204)
     def delete_paper(paper_id: PaperID):
@@ -189,14 +212,7 @@ def create_app(database_path: Path | None = None, ocr: OCRConfig | None = None) 
     @app.get("/api/evidence/{passage_id}/page.png", response_class=Response,
              responses={200: {"content": {"image/png": {}}}})
     def source_preview(passage_id: PassageID):
-        source = corpus.source_for_passage(passage_id)
-        if source is None:
-            raise HTTPException(404, "Passage not found.")
-        try:
-            png = render_passage(*source)
-        except (RuntimeError, ValueError, OverflowError) as exc:
-            raise HTTPException(422, "This page could not be rendered.") from exc
-        return Response(png, media_type="image/png")
+        return page_image(corpus.source_for_passage(passage_id))
 
     return app
 

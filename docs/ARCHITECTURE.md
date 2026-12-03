@@ -20,3 +20,13 @@ A paper ID derives from the SHA-256 digest of its exact upload bytes. A passage 
 Optional OCR runs only on image pages with no extracted native text. It recognizes the displayed page orientation, then maps boxes back to original page coordinates for citations. The database stores the extraction method per passage and records which pages exceeded the OCR budget, exceeded raster dimensions or failed recognition. Schema version 2 backfills born-digital passages as native while retaining their original citation IDs.
 
 The HTTP service is for a trusted local user. Network exposure and team deployments depend on identity, workspace isolation, audit and retention controls, abuse limits, and parser isolation. External fetching and model calls require opt-in adapters with their own boundaries. PostgreSQL becomes a candidate when concurrent multi-user workload warrants it. Dense retrieval should be evaluated as a separately configurable adapter before fusion is enabled by default.
+
+## API-first boundary
+
+V2 ships deterministic parsing, rendering, structured inspection and lexical retrieval on ordinary hardware. The legacy ML dependencies are confined to the historical installation manifest. PyMuPDF 1.28.2 provides native PDF primitives. OCR remains an explicitly enabled exception and runs outside routine tests.
+
+External adapters will be task-specific and explicitly configured. Send only the selected, authorized evidence to a provider, apply bounded budgets, and check returned references against local evidence. Keep provider identity, cache scope and failures visible. Use lexical retrieval by default until a configured provider and evaluated retrieval profile are selected.
+
+## Academic structure
+
+Schema 3 stores native layout separately from search passages in a transactional child table. The versioned document structure response groups exact passages by section anchors with parent IDs, flags repeated header and footer passages, and identifies candidate citation markers, DOI strings, references, footnotes, equations and cross-page continuations. Ruled grids keep page-local fragments and per-cell bounds and values. Placed image association is geometric and explicitly tentative. Layout and indicator budgets are included in the response. Older corpora have an explicit missing-layout state with their original evidence available.

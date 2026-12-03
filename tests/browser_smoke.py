@@ -24,6 +24,8 @@ root = Path(sys.argv[1])
 (root / 'corrupt.pdf').write_bytes(b'%PDF-broken')
 scanned_pdf = runpy.run_path('tests/test_ocr.py')['scanned_pdf']
 (root / 'scan.pdf').write_bytes(scanned_pdf())
+academic_pdf = runpy.run_path('tests/test_structure.py')['academic_pdf']
+(root / 'academic.pdf').write_bytes(academic_pdf())
 """
 
 
@@ -87,6 +89,13 @@ def check_browser(url, directory, executable, screenshot, ocr_enabled):
         expect(library.get_by_role("checkbox", name="Fixture paper")).to_have_count(1)
         page.reload()
         expect(library.get_by_role("checkbox", name="Fixture paper")).to_have_count(1)
+        page.get_by_label("PDF files").set_input_files(directory / "academic.pdf")
+        page.get_by_role("button", name="Import PDFs").click()
+        library.get_by_role("button", name="Inspect Annotated academic fixture (academic.pdf)").click()
+        expect(page.get_by_role("link", name="1.1 Instruments")).to_be_visible()
+        expect(page.get_by_role("cell", name="1.25", exact=True)).to_be_visible()
+        page.get_by_role("link", name="Inspect table on page 2").click()
+        expect(page.get_by_role("img", name="Page 2, with the cited passage outlined")).to_be_visible()
         if ocr_enabled:
             page.get_by_label("PDF files").set_input_files(directory / "scan.pdf")
             page.get_by_role("button", name="Import PDFs").click()

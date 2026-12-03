@@ -1,0 +1,146 @@
+"""Manually annotated, generated academic layout fixtures."""
+
+import pymupdf
+from fastapi.testclient import TestClient
+
+from navigator.api import create_app
+from navigator.pdf import parse_pdf
+from navigator.store import Corpus, fingerprint
+from navigator.structure import build_structure
+
+
+def draw_grid(page, top, texts):
+    for x in (60, 180, 300):
+        page.draw_line((x, top), (x, top + 72))
+    for y in (top, top + 24, top + 48, top + 72):
+        page.draw_line((60, y), (300, y))
+    for index, row in enumerate(texts):
+        for x, value in zip((70, 190), row, strict=True):
+            if value:
+                page.insert_text((x, top + 16 + index * 24), value)
+
+
+def academic_pdf():
+    with pymupdf.open() as doc:
+        doc.set_metadata({"title": "Annotated academic fixture", "author": "Example Author"})
+        one = doc.new_page(width=480, height=640)
+        for position, quote in [
+            ((48, 20), "Fixture Journal"),
+            ((48, 70), "Abstract"),
+            ((48, 104), "We measured an optical response [1, 3]."),
+            ((48, 144), "1. Methods"),
+            ((48, 176), "1.1 Instruments"),
+            ((48, 210), "Measurements used the calibration method."),
+            ((48, 242), "y = x + 2 (1)"),
+            ((48, 555), "The temperature was adjusted"),
+            ((48, 622), "Page 1"),
+        ]:
+            one.insert_text(position, quote)
+        two = doc.new_page(width=480, height=640)
+        for position, quote in [
+            ((48, 20), "Fixture Journal"),
+            ((48, 75), "until the optical response stabilized."),
+            ((48, 120), "2. Results"),
+            ((60, 162), "Table 1. Optical response"),
+            ((48, 420), "References"),
+            ((48, 455), "[1] Example author. doi:10.5555/example."),
+            ((48, 622), "Page 2"),
+        ]:
+            two.insert_text(position, quote)
+        draw_grid(two, 180, [("Metric", "Reading"), ("Signal", "1.25"), ("Noise", "")])
+        return doc.tobytes(no_new_id=True)
+
+
+def test_structured_document_matches_annotation_and_preserves_citations(tmp_path):
+    path = tmp_path / "corpus.sqlite3"
+    pdf = academic_pdf()
+    paper_id = fingerprint(pdf)
+    original = parse_pdf(pdf)
+    with TestClient(create_app(path), base_url="http://localhost") as client:
+        assert client.post("/api/papers", files={"files": ("fixture.pdf", pdf, "application/pdf")}).status_code == 200
+        response = client.get(f"/api/papers/{paper_id}/structure")
+        assert response.status_code == 200, response.text
+        result = response.json()
+        assert result["schema_version"] == 1
+        assert result["quality"]["native_layout"] == "available"
+        abstract, methods, instruments, results, references = result["sections"]
+        assert [(item["title"], item["role"]) for item in result["sections"]] == [
+            ("Abstract", "abstract"), ("1. Methods", "methods"), ("1.1 Instruments", "section"),
+            ("2. Results", "results"), ("References", "references"),
+        ]
+        assert instruments["parent_id"] == methods["id"]
+        assert all(item["parent_id"] is None for item in (abstract, methods, results, references))
+        by_quote = {item["quote"]: item for item in result["elements"]}
+        assert [(item["page"], item["quote"], item["bbox"]) for item in result["elements"]] == [
+            (item.page, item.quote, list(item.bbox)) for item in original.passages
+        ]
+        assert [item["role"] for item in result["elements"] if item["quote"].startswith("Fixture Journal")] == ["header"] * 2
+        assert by_quote["Page 2"]["role"] == "footer"
+        assert by_quote["y = x + 2 (1)"]["role"] == "equation_candidate"
+        assert result["continuations"] == [{
+            "from_id": by_quote["The temperature was adjusted"]["id"],
+            "to_id": by_quote["until the optical response stabilized."]["id"], "status": "candidate",
+        }]
+        assert result["doi_candidates"][0]["value"] == "10.5555/example"
+        assert result["doi_candidates"][0]["in_references"] is True
+        marker, = result["citation_markers"]
+        assert marker["text"] == "[1, 3]"
+        exact = client.get(f"/api/evidence/{marker['evidence_id']}").json()
+        assert exact["quote"][marker["offset"]:] == "[1, 3]."
+        table, = result["tables"]
+        assert table["caption_id"] == by_quote["Table 1. Optical response"]["id"]
+        assert [(cell["row"], cell["column"], cell["text"]) for cell in table["cells"]] == [
+            (1, 1, "Metric"), (1, 2, "Reading"), (2, 1, "Signal"), (2, 2, "1.25"), (3, 1, "Noise"), (3, 2, ""),
+        ]
+        assert table["cells"][3]["bbox"] == [180, 204, 300, 228]
+        assert client.get(f"/api/papers/{paper_id}/tables/1/page.png").content.startswith(b"\x89PNG")
+        assert client.get(f"/api/papers/{paper_id}/tables/2/page.png").status_code == 404
+        assert client.get(f"/api/papers/{paper_id}/tables/0/page.png").status_code == 422
+        assert client.delete(f"/api/papers/{paper_id}").status_code == 204
+        assert client.get(f"/api/papers/{paper_id}/structure").status_code == 404
+        assert client.get(f"/api/papers/{paper_id}/tables/1/page.png").status_code == 404
+
+
+def test_structure_handles_existing_index_without_native_layout(tmp_path):
+    corpus = Corpus(tmp_path / "corpus.sqlite3")
+    corpus.initialize()
+    pdf = academic_pdf()
+    paper_id = fingerprint(pdf)
+    corpus.save(paper_id, "fixture.pdf", pdf, parse_pdf(pdf))
+    with TestClient(create_app(corpus.path), base_url="http://localhost") as client:
+        data = client.get(f"/api/papers/{paper_id}/structure").json()
+        assert data["quality"]["native_layout"] == "not_recorded"
+        assert [section["id"] for section in data["sections"]][:1] == [f"{paper_id}.1.2"]
+        assert not data["tables"]
+        assert data["quality"]["unresolved_table_caption_ids"]
+
+
+def test_page_grid_fragments_and_raster_caption_with_partial_scan():
+    with pymupdf.open() as drawing, pymupdf.open() as doc:
+        figure = drawing.new_page(width=160, height=80)
+        figure.draw_line((10, 60), (110, 18), color=(0, 0, 1), width=2)
+        image = figure.get_pixmap()
+        page = doc.new_page(width=480, height=640)
+        page.insert_image(pymupdf.Rect(60, 48, 220, 128), pixmap=image)
+        page.insert_text((60, 150), "Figure 1. Example measured response")
+        page.insert_text((60, 205), "Table 2. Fragmented observations")
+        draw_grid(page, 224, [("Method", "Signal"), ("A", "-1.00"), ("B", "2.25")])
+        page = doc.new_page(width=480, height=640)
+        page.insert_text((60, 80), "Table 2. Continued")
+        draw_grid(page, 96, [("Method", "Signal"), ("C", "3.50"), ("D", "0.00")])
+        page = doc.new_page(width=480, height=640)
+        page.insert_image(pymupdf.Rect(60, 48, 220, 128), pixmap=image)
+        pdf = doc.tobytes(no_new_id=True)
+    paper = parse_pdf(pdf, structured=True)
+    assert paper.pages_without_text == [3]
+    paper_id = fingerprint(pdf)
+    passages = [{"id": f"{paper_id}.1.{index}", "paper_id": paper_id, "quote": item.quote,
+                 "page": item.page, "bbox": item.bbox, "kind": item.kind, "extraction": item.extraction}
+                for index, item in enumerate(paper.passages, 1)]
+    data = build_structure({"id": paper_id}, passages, paper.layout.model_dump_json())
+    figure, = data["figures"]
+    assert figure["status"] == "candidate"
+    assert figure["image"]["bbox"] == (60, 48, 220, 128)
+    assert [table["page"] for table in data["tables"]] == [1, 2]
+    assert [table["cells"][-1]["text"] for table in data["tables"]] == ["2.25", "0.00"]
+    assert data["tables"][0]["caption_id"] != data["tables"][1]["caption_id"]

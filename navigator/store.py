@@ -35,6 +35,10 @@ OCR_MIGRATION = (
     """ALTER TABLE passages ADD COLUMN extraction TEXT NOT NULL DEFAULT 'native'
        CHECK (extraction IN ('native', 'ocr'))""",
 )
+LAYOUT_MIGRATION = """CREATE TABLE paper_layouts (
+    paper_id TEXT PRIMARY KEY REFERENCES papers(id) ON DELETE CASCADE,
+    layout TEXT NOT NULL
+)"""
 PAPER_FIELDS = """id, filename, title, authors, page_count, pages_without_text,
                   parser_version, created_at, ocr"""
 
@@ -78,7 +82,10 @@ class Corpus:
                 for statement in OCR_MIGRATION:
                     connection.execute(statement)
                 connection.execute("PRAGMA user_version = 2")
-            elif version != 2:
+            if version in {0, 1, 2}:
+                connection.execute(LAYOUT_MIGRATION)
+                connection.execute("PRAGMA user_version = 3")
+            elif version != 3:
                 raise RuntimeError(f"Unsupported corpus schema version: {version}")
 
     def ready(self) -> None:
@@ -110,6 +117,9 @@ class Corpus:
                  json.dumps(paper.pages_without_text), paper.parser_version, data,
                  json.dumps({"pages": paper.ocr_pages, "issues": paper.ocr_issues})),
             ).rowcount
+            if inserted and paper.layout is not None:
+                connection.execute("INSERT INTO paper_layouts VALUES (?, ?)",
+                                   (paper_id, paper.layout.model_dump_json()))
             if inserted:
                 connection.executemany(
                     """INSERT INTO passages (id, paper_id, ordinal, page, bbox, section, kind, quote, extraction)
@@ -121,6 +131,34 @@ class Corpus:
                     ),
                 )
             return bool(inserted)
+
+    def structure_inputs(self, paper_id: str) -> tuple[dict, list[dict], str | None] | None:
+        with self.connect() as connection:
+            connection.execute("BEGIN")
+            paper = connection.execute(
+                f"SELECT {PAPER_FIELDS} FROM papers WHERE id = ?", (paper_id,)
+            ).fetchone()
+            if paper is None:
+                return None
+            layout = connection.execute(
+                "SELECT layout FROM paper_layouts WHERE paper_id = ?", (paper_id,)
+            ).fetchone()
+            passages = connection.execute(
+                "SELECT * FROM passages WHERE paper_id = ? ORDER BY ordinal", (paper_id,)
+            ).fetchall()
+            return _paper(paper), [_passage(row) for row in passages], layout[0] if layout else None
+
+    def table_source(self, paper_id: str, index: int) -> tuple[bytes, int, tuple] | None:
+        with self.connect() as connection:
+            row = connection.execute(
+                """SELECT p.pdf, json_extract(l.layout, ?) AS grid FROM papers p
+                   JOIN paper_layouts l ON l.paper_id = p.id WHERE p.id = ?""",
+                (f"$.grids[{index - 1}]", paper_id),
+            ).fetchone()
+        if row is None or row["grid"] is None:
+            return None
+        grid = json.loads(row["grid"])
+        return row["pdf"], grid["page"], tuple(grid["bbox"])
 
     def delete(self, paper_id: str) -> bool:
         with self.connect() as connection:
