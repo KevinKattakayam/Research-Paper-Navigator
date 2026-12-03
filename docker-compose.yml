@@ -1,6 +1,8 @@
 services:
   navigator:
     build: .
+    mem_limit: 768m
+    cpus: 2.0
     ports:
       - "127.0.0.1:8000:8000"
     volumes:

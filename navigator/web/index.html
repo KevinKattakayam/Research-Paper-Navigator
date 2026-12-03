@@ -18,7 +18,10 @@
           <label for="pdfs">PDF files</label>
           <input id="pdfs" name="files" type="file" accept=".pdf,application/pdf" multiple required>
           <small>Up to 4 files and 32 MiB per batch. Each PDF can be up to 12 MiB.</small>
-          <button type="submit">Import PDFs</button>
+          <div class="paper-actions">
+            <button type="submit" value="synchronous">Import PDFs</button>
+            <button type="submit" value="background">Queue PDFs</button>
+          </div>
         </form>
         <p role="status" id="library-status"></p>
         <ul id="library" class="library"></ul>
@@ -26,6 +29,12 @@
           <button id="previous" type="button">Previous</button>
           <button id="next" type="button">Next</button>
         </nav>
+        <section id="ingestion" aria-labelledby="ingestion-title">
+          <h3 id="ingestion-title">Ingestion jobs</h3>
+          <button type="button" id="refresh-jobs">Refresh jobs</button>
+          <p role="status" id="job-status"></p>
+          <ul id="jobs" class="library"></ul>
+        </section>
       </aside>
       <section class="panel" aria-labelledby="search-title">
         <h2 id="search-title">Find evidence</h2>

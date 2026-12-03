@@ -5,12 +5,12 @@ The table tracks the new application. Legacy behavior is documented in the audit
 | Capability | Status | Acceptance criteria | Dependencies | Test evidence and known limitations |
 | --- | --- | --- | --- | --- |
 | Startup, migrations, CPU profile | Verified locally | Start clean, migrate and answer readiness checks | Python 3.12, FastAPI, SQLite | Fresh lock install, schema initialization/version rejection, Chromium startup and Compose readiness passed. Zero local inference is a deployment requirement. |
-| Single/batch PDF, fingerprints, deletion, restart | Verified locally | Stable IDs, atomic write, independent errors, persisted retrieval and cascading deletion | SQLite, PyMuPDF | API and browser tests pass. Request-bound imports, with four PDFs per batch. Deletion removes active logical records. |
+| Single/batch PDF, fingerprints, deletion, restart | Verified locally | Stable IDs, atomic write, independent errors, persisted retrieval and cascading deletion | SQLite, PyMuPDF | API and browser tests pass. Synchronous and queued imports, four PDFs per batch. Deletion removes active logical records. |
 | Metadata, sections, provenance, captions | Partial | Exact 1-based page and region, visible missing extraction | PDF parser and fixtures | Tested page, quote, bbox, blank-page reporting, captions and simple two-column order. Metadata comes from the PDF. Section and ordering heuristics need broader gold fixtures. |
 | OCR for image-only pages | Verified on generated scans | Configured language, matched text and source boxes, visible OCR labels and partial status | PyMuPDF and local Tesseract language data | Both normal and rotated scan fixtures verified. Up to ten raster pages per paper. Mixed text/image OCR and representative accuracy pending. |
 | Structured academic extraction | Partial | Ordered exact-source passages, section hierarchy, native ruled table cells, candidate continuations and references | PyMuPDF, annotated synthetic layouts | Cell values, page fragments, bounding boxes, and structure UI tested. Complex layouts, true paragraph stitching, vector figure association and broad equation recovery remain open. |
 | DOI, arXiv, URL ingestion, versions | Planned | Resolved sources, provenance, allowed egress and explicit revision grouping | Provider contracts, outbound controls | No coverage |
-| Ingestion orchestration | Planned | Progress, cancel, retries and recovery after termination | Durable job state, isolation | No coverage |
+| Ingestion orchestration | Verified locally | Observable stages, cancel, retry and recover after interruption | SQLite and Linux PDF workers | Native timeout, corrupt file handling, persistent restart recovery, payload cleanup, and cancellation contract tested. Stage progress is available. Per-page percentages and a full security sandbox remain open. |
 | Lexical retrieval and evidence endpoints | Verified locally | Corpus and section filters, deterministic order and resolvable quotations | SQLite FTS5 | API, Chromium and synthetic benchmark passed. BM25 uses corpus-wide term statistics; representative recall unmeasured. |
 | Hybrid and advanced RAG | Planned | Dense/sparse and advanced ablations on same test split, query handling and context management measured | External API embeddings, ranking and evaluation | No live or comparative evidence |
 | Scientific verification | Partial | Exact citations, unit/dataset compatibility, numerical checks, abstention, publication status | Evidence schema, provider metadata | Source quote and page resolution tested; empty search returns insufficient evidence. Entailment, arithmetic and bibliography checks pending. |
@@ -51,9 +51,9 @@ Proposed targets remain 90% citation precision, 85% Recall@10, 80% contradiction
 | 20 | Research report export | Pending. |
 | 21 | AI provider operation | V2 uses an API-only policy. Live provider calls require user authorization and a budget. |
 | 22 | Model/provider failures | Pending adapters. |
-| 23 | Background job cancellation and recovery | Pending. Storage rollback and restart verified independently. |
+| 23 | Background job cancellation and recovery | Passed restart recovery and idempotency against a persisted processing record, real child timeout recovery and mocked in-flight cancellation. Browser queue completion verified. |
 | 24 | Authentication and workspace isolation | Pending multi-user mode. Local host and origin enforcement tested. |
-| 25 | Malicious input and prompt injection resistance | Partial. Invalid/encrypted PDFs and unsafe query syntax exercised. Native parser isolation and model-level prompt injection cases pending. |
+| 25 | Malicious input and prompt injection resistance | Partial. Invalid/encrypted PDFs and unsafe query syntax exercised. PDF runs in resource-bounded child processes. A hardened security sandbox and model-level prompt injection cases remain pending. |
 | 26 | Restart preserves data | Passed API restart using the same database file. |
 | 27 | Delete and clean index | Passed citation invalidation, FTS integrity check and browser library refresh. |
 | 28 | Docker deployment | Passed CPU-only image build, readiness and non-root runtime checks. |

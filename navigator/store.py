@@ -39,6 +39,24 @@ LAYOUT_MIGRATION = """CREATE TABLE paper_layouts (
     paper_id TEXT PRIMARY KEY REFERENCES papers(id) ON DELETE CASCADE,
     layout TEXT NOT NULL
 )"""
+JOB_MIGRATION = (
+    """CREATE TABLE ingestion_jobs (
+        id TEXT PRIMARY KEY,
+        paper_id TEXT NOT NULL,
+        filename TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN (
+            'queued', 'processing', 'completed', 'partially_completed', 'failed', 'cancelled'
+        )),
+        attempts INTEGER NOT NULL DEFAULT 0,
+        error TEXT,
+        pdf BLOB,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+    )""",
+    """CREATE UNIQUE INDEX one_active_ingestion_per_paper ON ingestion_jobs (paper_id)
+       WHERE status IN ('queued', 'processing')""",
+    "CREATE INDEX ingestion_jobs_status ON ingestion_jobs (status, created_at, id)",
+)
 PAPER_FIELDS = """id, filename, title, authors, page_count, pages_without_text,
                   parser_version, created_at, ocr"""
 
@@ -85,7 +103,11 @@ class Corpus:
             if version in {0, 1, 2}:
                 connection.execute(LAYOUT_MIGRATION)
                 connection.execute("PRAGMA user_version = 3")
-            elif version != 3:
+            if version in {0, 1, 2, 3}:
+                for statement in JOB_MIGRATION:
+                    connection.execute(statement)
+                connection.execute("PRAGMA user_version = 4")
+            elif version != 4:
                 raise RuntimeError(f"Unsupported corpus schema version: {version}")
 
     def ready(self) -> None:
@@ -109,28 +131,32 @@ class Corpus:
 
     def save(self, paper_id: str, filename: str, data: bytes, paper: Paper) -> bool:
         with self.connect() as connection:
-            inserted = connection.execute(
-                """INSERT INTO papers (id, filename, title, authors, page_count, pages_without_text,
-                                        parser_version, pdf, ocr)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING""",
-                (paper_id, filename, paper.title, paper.authors, paper.page_count,
-                 json.dumps(paper.pages_without_text), paper.parser_version, data,
-                 json.dumps({"pages": paper.ocr_pages, "issues": paper.ocr_issues})),
-            ).rowcount
-            if inserted and paper.layout is not None:
-                connection.execute("INSERT INTO paper_layouts VALUES (?, ?)",
-                                   (paper_id, paper.layout.model_dump_json()))
-            if inserted:
-                connection.executemany(
-                    """INSERT INTO passages (id, paper_id, ordinal, page, bbox, section, kind, quote, extraction)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                    (
-                        (f"{paper_id}.{paper.parser_version}.{ordinal}", paper_id, ordinal, passage.page,
-                         json.dumps(passage.bbox), passage.section, passage.kind, passage.quote, passage.extraction)
-                        for ordinal, passage in enumerate(paper.passages, 1)
-                    ),
-                )
-            return bool(inserted)
+            return self.persist(connection, paper_id, filename, data, paper)
+
+    @staticmethod
+    def persist(connection: sqlite3.Connection, paper_id: str, filename: str, data: bytes, paper: Paper) -> bool:
+        inserted = connection.execute(
+            """INSERT INTO papers (id, filename, title, authors, page_count, pages_without_text,
+                                    parser_version, pdf, ocr)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING""",
+            (paper_id, filename, paper.title, paper.authors, paper.page_count,
+             json.dumps(paper.pages_without_text), paper.parser_version, data,
+             json.dumps({"pages": paper.ocr_pages, "issues": paper.ocr_issues})),
+        ).rowcount
+        if inserted and paper.layout is not None:
+            connection.execute("INSERT INTO paper_layouts VALUES (?, ?)",
+                               (paper_id, paper.layout.model_dump_json()))
+        if inserted:
+            connection.executemany(
+                """INSERT INTO passages (id, paper_id, ordinal, page, bbox, section, kind, quote, extraction)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    (f"{paper_id}.{paper.parser_version}.{ordinal}", paper_id, ordinal, passage.page,
+                     json.dumps(passage.bbox), passage.section, passage.kind, passage.quote, passage.extraction)
+                    for ordinal, passage in enumerate(paper.passages, 1)
+                ),
+            )
+        return bool(inserted)
 
     def structure_inputs(self, paper_id: str) -> tuple[dict, list[dict], str | None] | None:
         with self.connect() as connection:
@@ -162,7 +188,14 @@ class Corpus:
 
     def delete(self, paper_id: str) -> bool:
         with self.connect() as connection:
-            return bool(connection.execute("DELETE FROM papers WHERE id = ?", (paper_id,)).rowcount)
+            deleted = connection.execute("DELETE FROM papers WHERE id = ?", (paper_id,)).rowcount
+            if deleted:
+                connection.execute(
+                    """UPDATE ingestion_jobs SET status = 'cancelled', pdf = NULL,
+                          updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+                       WHERE paper_id = ? AND status IN ('queued', 'processing')""", (paper_id,),
+                )
+            return bool(deleted)
 
     def get_passage(self, passage_id: str) -> dict | None:
         with self.connect() as connection:

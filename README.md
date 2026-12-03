@@ -14,7 +14,7 @@ python3.12 -m venv .venv
 .venv/bin/python -m uvicorn navigator.api:app --host 127.0.0.1 --port 8000 --no-access-log --limit-concurrency 24
 ```
 
-Open [the local workspace](http://127.0.0.1:8000). Import up to four PDFs per batch, choose all or selected papers, and search for keywords. Open a result to view the cited passage outlined on the PDF page. Files with identical bytes share one paper record. The workspace displays pages without extractable text and reports individual failures within a batch.
+Open [the local workspace](http://127.0.0.1:8000). Import up to four PDFs per batch, choose all or selected papers, and search for keywords. Open a result to view the cited passage outlined on the PDF page. Files with identical bytes share one paper record. The workspace displays pages without extractable text and reports individual failures within a batch. Choose **Queue PDFs** to track work in the ingestion panel, cancel active jobs, and retain job state across restarts.
 
 The database defaults to `.rpn-data/corpus.sqlite3`. Set `RPN_DATABASE_PATH` before startup to use a different private path. To back up the local corpus, stop the service and copy the database to a private location. To restore, start the service with `RPN_DATABASE_PATH` pointing to a copy of that backup. To troubleshoot startup, check write permissions to the database directory and run `.venv/bin/python -m pip check`. Check `/readyz` for database readiness.
 
@@ -45,6 +45,9 @@ The schema is available at `/openapi.json`.
 | --- | --- |
 | `GET /healthz`, `GET /readyz` | Liveness and database readiness |
 | `POST /api/papers` | Multipart upload using repeated `files` fields, returning each file’s result |
+| `POST /api/ingestion/jobs` | Queue multipart uploads and return persistent job IDs |
+| `GET /api/ingestion/jobs`, `GET /api/ingestion/jobs/{job_id}` | Monitor stages and attempt counts |
+| `DELETE /api/ingestion/jobs/{job_id}` | Cancel active ingestion |
 | `GET /api/papers` | List paper metadata with `limit` and `offset` |
 | `GET /api/papers/{paper_id}/structure` | Versioned outline, source passages and native layout regions |
 | `GET /api/papers/{paper_id}/tables/{index}/page.png` | Render a one-based table fragment with its grid outlined |
@@ -71,7 +74,7 @@ The synthetic retrieval smoke benchmark resolved all 7 returned citation IDs to 
 
 ## Scope and privacy
 
-The workspace is designed for one trusted local user. It stores original PDFs and extracted text locally and sends neither to an external service. Removing a paper clears its active corpus entry, citations and searchable content. Backups and physical storage retention are governed separately. Keep the service bound to loopback and use a private database directory.
+The workspace is designed for one trusted local user. It stores original PDFs and extracted text locally and sends neither to an external service. Removing a paper clears its active corpus entry, citations and searchable content. Jobs retain filenames and status history after the paper is deleted. Terminal jobs discard their payload. Backups and physical storage retention are governed separately. Keep the service bound to loopback and use a private database directory.
 
 Search returns keyword-ranked quotations. Section and column ordering are heuristic. The current parser supports native text, captions, and optional image-only page OCR. OCR accuracy on varied commercial or archival scans is unmeasured. The document inspector exposes detected ruled table cells with source highlights. Complex or borderless grids may be unresolved. Generative answers, discovery providers, scientific reasoning modules, and multi-user deployments remain release work.
 

@@ -30,3 +30,9 @@ External adapters will be task-specific and explicitly configured. Send only the
 ## Academic structure
 
 Schema 3 stores native layout separately from search passages in a transactional child table. The versioned document structure response groups exact passages by section anchors with parent IDs, flags repeated header and footer passages, and identifies candidate citation markers, DOI strings, references, footnotes, equations and cross-page continuations. Ruled grids keep page-local fragments and per-cell bounds and values. Placed image association is geometric and explicitly tentative. Layout and indicator budgets are included in the response. Older corpora have an explicit missing-layout state with their original evidence available.
+
+## Ingestion lifecycle and PDF workers
+
+Schema 4 adds a SQLite job queue with one coordinator per corpus, protected by an advisory lock. Queued or processing jobs retain their bounded PDF payload. Job completion publishes the paper, layout, citations and search index in the same database transaction as the final job status. Failed and cancelled jobs clear their payloads. Interrupted attempts are requeued within a two-attempt budget or terminated. The synchronous upload endpoint remains compatible.
+
+HTTP extraction and source rendering use dedicated child processes with 320 MiB address space, 20 CPU seconds, 30 wall-clock seconds and a 16 MiB output cap per child. A two-slot process limit covers both extraction and rendering. Worker environment variables are minimal and do not inherit application secrets. These limits provide crash and resource isolation. Workers still share host UID and filesystem access, so hostile multi-tenant use requires a stricter operating-system boundary.

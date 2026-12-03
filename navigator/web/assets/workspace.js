@@ -10,6 +10,10 @@ let offset = 0;
 let previewVersion = 0;
 let searchVersion = 0;
 let structureVersion = 0;
+let jobTimer;
+let jobsVersion = 0;
+const seenCompletions = new Set();
+const activeJob = (job) => job.status === "queued" || job.status === "processing";
 
 async function request(path, options) {
   const response = await fetch(path, options);
@@ -132,6 +136,53 @@ function makeMatch(result) {
   return line;
 }
 
+async function loadJobs() {
+  clearTimeout(jobTimer);
+  const version = ++jobsVersion;
+  const status = byId("job-status");
+  try {
+    const jobs = await request("/api/ingestion/jobs");
+    if (version !== jobsVersion) return;
+    byId("jobs").replaceChildren(...jobs.map(makeJob));
+    status.textContent = jobs.length ? "" : "No background jobs yet.";
+    if (jobs.some(activeJob)) jobTimer = setTimeout(loadJobs, 800);
+    const completed = jobs.filter((job) => ["completed", "partially_completed"].includes(job.status)
+      && !seenCompletions.has(job.id));
+    if (completed.length) {
+      await loadLibrary();
+      completed.forEach((job) => seenCompletions.add(job.id));
+    }
+  } catch (error) {
+    if (version === jobsVersion) status.textContent = error.message;
+  }
+}
+
+function makeJob(job) {
+  const line = node("li");
+  const state = job.status.replaceAll("_", " ");
+  const attempts = `${job.attempts} ${job.attempts === 1 ? "attempt" : "attempts"}`;
+  line.append(node("strong", job.filename), node("small", `${state} · ${attempts}`));
+  if (job.error) line.append(node("small", job.error));
+  if (activeJob(job)) {
+    const cancel = node("button", "Cancel");
+    cancel.type = "button";
+    cancel.setAttribute("aria-label", `Cancel ${job.filename}`);
+    cancel.addEventListener("click", async () => {
+      cancel.disabled = true;
+      try {
+        await request(`/api/ingestion/jobs/${job.id}`, { method: "DELETE" });
+        await loadJobs();
+        byId("refresh-jobs").focus();
+      } catch (error) {
+        byId("job-status").textContent = error.message;
+        cancel.disabled = false;
+      }
+    });
+    line.append(cancel);
+  }
+  return line;
+}
+
 function sourceLink(label, result, url = `/api/evidence/${encodeURIComponent(result.id)}/page.png`) {
   const link = node("a", label);
   link.href = url;
@@ -214,26 +265,29 @@ async function openStructure(paperId) {
 byId("upload-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const form = event.currentTarget;
-  const button = form.querySelector("button");
+  const background = event.submitter?.value === "background";
+  const buttons = [...form.querySelectorAll("button")];
   const files = Array.from(byId("pdfs").files);
   if (files.length > 4 || files.some((file) => file.size > 12 * 1024 * 1024)) {
     libraryStatus.textContent = "Select at most four PDFs, with up to 12 MiB per file.";
     return;
   }
-  button.disabled = true;
-  libraryStatus.textContent = "Importing PDFs…";
+  buttons.forEach((button) => { button.disabled = true; });
+  libraryStatus.textContent = background ? "Submitting PDFs…" : "Importing PDFs…";
   try {
-    const results = await request("/api/papers", { method: "POST", body: new FormData(form) });
+    const path = background ? "/api/ingestion/jobs" : "/api/papers";
+    const results = await request(path, { method: "POST", body: new FormData(form) });
     libraryStatus.textContent = results.map((result) =>
-      `${result.filename} · ${result.error || result.status}`
+      `${result.filename} · ${result.error || (background ? "submitted" : result.status)}`
     ).join("\n");
     form.reset();
     offset = 0;
-    await loadLibrary();
+    if (background) await loadJobs();
+    else await loadLibrary();
   } catch (error) {
     libraryStatus.textContent = error.message;
   } finally {
-    button.disabled = false;
+    buttons.forEach((button) => { button.disabled = false; });
   }
 });
 
@@ -281,3 +335,5 @@ for (const [id, direction] of [["previous", -1], ["next", 1]]) {
   });
 }
 loadLibrary().catch((error) => { libraryStatus.textContent = error.message; });
+byId("refresh-jobs").addEventListener("click", loadJobs);
+loadJobs();

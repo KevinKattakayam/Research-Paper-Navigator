@@ -12,10 +12,11 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, StringConstraints
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from navigator.jobs import IngestionQueue, QueueFull
 from navigator.pdf import (
-    MAX_PDF_BYTES, BBox, ElementKind, ExtractionMethod, InvalidPDF, OCRConfig, OCRIssue, parse_pdf,
-    render_passage,
+    MAX_PDF_BYTES, BBox, ElementKind, ExtractionMethod, InvalidPDF, OCRConfig, OCRIssue, has_pdf_header,
 )
+from navigator.pdf_process import WorkerFailure, extract_in_worker, render_in_worker
 from navigator.store import Corpus, fingerprint
 from navigator.structure import build_structure
 
@@ -24,6 +25,7 @@ MAX_BATCH_BYTES = 32 * 1024 * 1024
 MAX_BATCH_FILES = 4
 PaperID = Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{64}$")]
 PassageID = Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{64}\.[0-9]{1,6}\.[1-9][0-9]{0,5}$")]
+JobID = Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{32}$")]
 
 
 class OCRStatus(BaseModel):
@@ -47,6 +49,23 @@ class ImportResult(BaseModel):
     filename: str
     status: Literal["imported", "duplicate", "rejected"]
     paper: PaperMetadata | None = None
+    error: str | None = None
+
+
+class JobStatus(BaseModel):
+    id: JobID
+    paper_id: PaperID
+    filename: str
+    status: Literal["queued", "processing", "completed", "partially_completed", "failed", "cancelled"]
+    attempts: int
+    error: str | None
+    created_at: str
+    updated_at: str
+
+
+class JobSubmission(BaseModel):
+    filename: str
+    job: JobStatus | None = None
     error: str | None = None
 
 
@@ -82,14 +101,28 @@ def page_image(source: tuple | None) -> Response:
     if source is None:
         raise HTTPException(404, "Source region not found.")
     try:
-        png = render_passage(*source)
+        png = render_in_worker(*source)
     except (RuntimeError, ValueError, OverflowError) as exc:
         raise HTTPException(422, "This page could not be rendered.") from exc
     return Response(png, media_type="image/png")
 
 
+def upload_name(upload: UploadFile) -> str:
+    return (upload.filename or "").replace("\\", "/").rsplit("/", 1)[-1][:255] or "Untitled.pdf"
+
+
+def read_pdf(upload: UploadFile) -> bytes:
+    data = upload.file.read(MAX_PDF_BYTES + 1)
+    if len(data) > MAX_PDF_BYTES:
+        raise InvalidPDF("The PDF exceeds the 12 MiB limit.")
+    if not has_pdf_header(data):
+        raise InvalidPDF("Expected a PDF file.")
+    return data
+
+
 def create_app(database_path: Path | None = None, ocr: OCRConfig | None = None) -> FastAPI:
     corpus = Corpus(database_path or Path(os.environ.get("RPN_DATABASE_PATH", ".rpn-data/corpus.sqlite3")))
+    queue = IngestionQueue(corpus)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -102,7 +135,8 @@ def create_app(database_path: Path | None = None, ocr: OCRConfig | None = None) 
             config.validate()
         app.state.ocr = config
         corpus.initialize()
-        yield
+        with queue.running(config):
+            yield
 
     app = FastAPI(title="Research Paper Navigator", version="0.1.0", lifespan=lifespan,
                   docs_url=None, redoc_url=None)
@@ -116,7 +150,7 @@ def create_app(database_path: Path | None = None, ocr: OCRConfig | None = None) 
             length = request.headers.get("content-length")
             if request.headers.get("transfer-encoding") or not length or not length.isascii() or not length.isdecimal():
                 return JSONResponse({"detail": "Content-Length is required."}, status_code=411)
-            limit = MAX_BATCH_BYTES if request.url.path == "/api/papers" else 64 * 1024
+            limit = MAX_BATCH_BYTES if request.url.path in {"/api/papers", "/api/ingestion/jobs"} else 64 * 1024
             if len(length) > 10 or int(length) > limit:
                 return JSONResponse({"detail": "Request body exceeds the size limit."}, status_code=413)
         response = await call_next(request)
@@ -158,17 +192,15 @@ def create_app(database_path: Path | None = None, ocr: OCRConfig | None = None) 
             raise HTTPException(422, f"Upload between 1 and {MAX_BATCH_FILES} PDFs per batch.")
         results = []
         for upload in files:
-            filename = (upload.filename or "").replace("\\", "/").rsplit("/", 1)[-1][:255] or "Untitled.pdf"
+            filename = upload_name(upload)
             try:
-                data = upload.file.read(MAX_PDF_BYTES + 1)
-                if len(data) > MAX_PDF_BYTES:
-                    raise InvalidPDF("The PDF exceeds the 12 MiB limit.")
+                data = read_pdf(upload)
                 paper_id = fingerprint(data)
                 existing = corpus.get_paper(paper_id)
                 if existing is not None:
                     results.append(ImportResult(filename=filename, status="duplicate", paper=existing))
                     continue
-                inserted = corpus.save(paper_id, filename, data, parse_pdf(data, app.state.ocr, structured=True))
+                inserted = corpus.save(paper_id, filename, data, extract_in_worker(data, app.state.ocr))
                 stored = corpus.get_paper(paper_id)
                 if stored is None:
                     results.append(ImportResult(filename=filename, status="rejected",
@@ -176,9 +208,43 @@ def create_app(database_path: Path | None = None, ocr: OCRConfig | None = None) 
                     continue
                 results.append(ImportResult(filename=filename, status="imported" if inserted else "duplicate",
                                             paper=stored))
-            except InvalidPDF as exc:
+            except (InvalidPDF, WorkerFailure) as exc:
                 results.append(ImportResult(filename=filename, status="rejected", error=str(exc)))
         return results
+
+    @app.post("/api/ingestion/jobs", response_model=list[JobSubmission], status_code=202)
+    def submit_jobs(files: Annotated[list[UploadFile], File()]):
+        if not 1 <= len(files) <= MAX_BATCH_FILES:
+            raise HTTPException(422, f"Upload between 1 and {MAX_BATCH_FILES} PDFs per batch.")
+        results = []
+        for upload in files:
+            filename = upload_name(upload)
+            try:
+                results.append(JobSubmission(filename=filename, job=queue.submit(filename, read_pdf(upload))))
+            except (InvalidPDF, QueueFull) as exc:
+                results.append(JobSubmission(filename=filename, error=str(exc)))
+        return results
+
+    @app.get("/api/ingestion/jobs", response_model=list[JobStatus])
+    def list_jobs(limit: Annotated[int, Query(ge=1, le=100)] = 20,
+                  offset: Annotated[int, Query(ge=0, le=1_000_000)] = 0):
+        return queue.list(limit, offset)
+
+    @app.get("/api/ingestion/jobs/{job_id}", response_model=JobStatus)
+    def job_status(job_id: JobID):
+        job = queue.get(job_id)
+        if job is None:
+            raise HTTPException(404, "Ingestion job not found.")
+        return job
+
+    @app.delete("/api/ingestion/jobs/{job_id}", response_model=JobStatus)
+    def cancel_job(job_id: JobID):
+        job = queue.cancel(job_id)
+        if job is None:
+            raise HTTPException(404, "Ingestion job not found.")
+        if job["status"] != "cancelled":
+            raise HTTPException(409, "This ingestion job has already finished.")
+        return job
 
     @app.get("/api/papers/{paper_id}/structure")
     def paper_structure(paper_id: PaperID):

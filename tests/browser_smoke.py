@@ -26,6 +26,7 @@ scanned_pdf = runpy.run_path('tests/test_ocr.py')['scanned_pdf']
 (root / 'scan.pdf').write_bytes(scanned_pdf())
 academic_pdf = runpy.run_path('tests/test_structure.py')['academic_pdf']
 (root / 'academic.pdf').write_bytes(academic_pdf())
+(root / 'background.pdf').write_bytes(paper_bytes('The background specimen uses 12 observations.'))
 """
 
 
@@ -96,6 +97,11 @@ def check_browser(url, directory, executable, screenshot, ocr_enabled):
         expect(page.get_by_role("cell", name="1.25", exact=True)).to_be_visible()
         page.get_by_role("link", name="Inspect table on page 2").click()
         expect(page.get_by_role("img", name="Page 2, with the cited passage outlined")).to_be_visible()
+        page.get_by_label("PDF files").set_input_files(directory / "background.pdf")
+        page.get_by_role("button", name="Queue PDFs").click()
+        jobs = page.get_by_role("region", name="Ingestion jobs")
+        expect(jobs.get_by_text("partially completed · 1 attempt")).to_be_visible()
+        expect(library.get_by_role("checkbox", name="Fixture paper (background.pdf)")).to_be_visible()
         if ocr_enabled:
             page.get_by_label("PDF files").set_input_files(directory / "scan.pdf")
             page.get_by_role("button", name="Import PDFs").click()

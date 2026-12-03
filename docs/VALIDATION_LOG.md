@@ -58,3 +58,13 @@ The OCR suite uses synthetic, clean scans. OCR accuracy on representative resear
 | `docker compose -p rpn-v2-smoke up --build --wait --wait-timeout 75` | Pinned CPU image rebuilt, existing smoke volume migrated, readiness passed, UID 10001, service stopped afterward. |
 
 OCR execution skipped by instruction. Historical OCR compatibility remains supported in source and migration checks, and runtime OCR behavior with the reduced wheel requires an authorized rerun. Live AI calls and representative benchmarks were not run.
+
+## Durable ingestion and bounded PDF workers
+
+| Command | Observed result |
+| --- | --- |
+| `env -u RPN_TEST_TESSDATA -u RPN_OCR_LANGUAGE PYTHONDONTWRITEBYTECODE=1 /tmp/rpn-api-first/bin/python -m pytest -q` | 20 passed in 5.87 s, 2 OCR execution tests skipped, 1 existing warning. Tested a real child timeout followed by a successful native extraction, persisted restart recovery and retry exhaustion, corrupt upload recovery, queue resource caps, coordinator ownership, and a mocked in-flight cancellation. |
+| `PYTHONDONTWRITEBYTECODE=1 python3 tests/browser_smoke.py --app-python /tmp/rpn-api-first/bin/python --browser-executable /usr/bin/google-chrome` | Passed existing citation, rendering, deletion and table workflows. The new browser queue completed an upload and exposed the resulting paper in the library. |
+| `docker compose -p rpn-v2-smoke up --build --wait --wait-timeout 75` | Bounded non-root CPU service migrated the existing smoke volume and reached readiness. It was stopped after verification. |
+
+The restart test simulates a crash by persisting an already claimed job before starting a new coordinator. In-flight cancellation uses a controlled extractor double for race-free observation; subprocess wall-clock cleanup is exercised separately. OCR, provider calls and representative load tests remain outside this run.
