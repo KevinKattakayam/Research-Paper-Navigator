@@ -2,6 +2,7 @@
 
 import json
 from http.client import HTTPException
+from secrets import token_hex
 from time import monotonic
 from urllib.error import HTTPError, URLError
 from urllib.request import Request
@@ -12,6 +13,7 @@ from navigator.cloud_workspaces import SupabaseProject, WorkspaceSessionRequired
 
 BUCKET = "rpn-staging-pdfs"
 MAX_PDF_BYTES = 2 * 1024 * 1024
+CACHE_STATES = {"HIT", "MISS", "BYPASS", "DYNAMIC", "EXPIRED", "STALE", "REVALIDATED", "UPDATING"}
 
 
 class PdfStorageError(RuntimeError):
@@ -29,10 +31,12 @@ class SupabaseStagingPdfs(SupabaseProject):
             raise ValueError("Use a workspace ID and a PDF slot from 1 through 4.")
         return f"{workspace_id}/slot-{slot}.pdf"
 
-    def _send(self, token, route, *, method="GET", body=None, content_type=None, limit=16_384):
+    def _send(self, token, route, *, method="GET", body=None, content_type=None, limit=16_384, observe=None):
         if not _user_jwt(token):
             raise WorkspaceSessionRequired("Sign in to use private staging storage.")
-        headers = {"apikey": self._key, "Authorization": f"Bearer {token}"}
+        headers = {"apikey": self._key, "Authorization": f"Bearer {token}", "Cache-Control": "no-store"}
+        if method == "GET":
+            headers["Cache-Control"] = "no-cache, no-store"
         if content_type:
             headers["Content-Type"] = content_type
         if method == "POST":
@@ -47,6 +51,9 @@ class SupabaseStagingPdfs(SupabaseProject):
                         raise PdfStorageError()
                     chunk = response.read1(min(65536, limit + 1 - len(result)))
                     if not chunk:
+                        if observe is not None:
+                            cache = response.headers.get("cf-cache-status")
+                            observe(response.status, cache if cache in CACHE_STATES else None)
                         return bytes(result)
                     result.extend(chunk)
         except HTTPError as error:
@@ -63,20 +70,28 @@ class SupabaseStagingPdfs(SupabaseProject):
         # The signature is admission validation. It does not make the opaque bytes trusted.
         self._send(token, f"{BUCKET}/{name}", method="POST", body=data, content_type="application/pdf")
 
-    def download(self, token, workspace_id: UUID, slot: int):
+    def download(self, token, workspace_id: UUID, slot: int, *, fresh=False, observe=None):
         name = self._key_for(workspace_id, slot)
-        result = self._send(token, f"authenticated/{BUCKET}/{name}", limit=MAX_PDF_BYTES)
+        route = f"authenticated/{BUCKET}/{name}"
+        if fresh:
+            route += f"?cacheNonce={token_hex(16)}"
+        result = self._send(token, route, limit=MAX_PDF_BYTES, observe=observe)
         if not result.startswith(b"%PDF-"):
             raise PdfStorageError()
         return result
 
-    def delete(self, token, workspace_id: UUID, slot: int):
+    def delete(self, token, workspace_id: UUID, slot: int, *, missing_ok=False, observe=None):
+        """Return whether the API reported removing the exact key. Empty results prove no removal."""
         name = self._key_for(workspace_id, slot)
         response = self._send(token, BUCKET, method="DELETE", body=json.dumps({"prefixes": [name]}).encode(),
-                              content_type="application/json")
+                              content_type="application/json", observe=observe)
         try:
             removed = json.loads(response)
         except ValueError:
             raise PdfStorageError() from None
-        if not isinstance(removed, list) or not any(isinstance(item, dict) and item.get("name") == name for item in removed):
+        if missing_ok and removed == []:
+            return False
+        if (not isinstance(removed, list) or len(removed) != 1
+                or not isinstance(removed[0], dict) or removed[0].get("name") != name):
             raise PdfStorageError()
+        return True

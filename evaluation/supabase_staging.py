@@ -4,6 +4,7 @@ import argparse
 import getpass
 import os
 import sys
+from contextlib import ExitStack
 from urllib.error import HTTPError
 from urllib.request import Request
 
@@ -54,50 +55,90 @@ def synthetic_pdf():
     return bytes(data)
 
 
-def expect_storage_denial(label, action):
+def expect_storage_denial(label, action, *, statuses=(400, 401, 403, 404)):
     with operation(label):
         try:
             action()
         except PdfStorageError as error:
-            # Storage may mask an absent/private key behind a 400 or 404.
-            if error.status in (400, 401, 403, 404):
+            if error.status in statuses:
                 return
             raise
         raise AcceptanceFailure(label, "Storage unexpectedly allowed the request.")
 
 
-def verify_storage(store, a, b, workspace_id):
+def verify_public_denial(store, workspace_id, slot, *, phase):
+    public_url = f"{store._origin}/storage/v1/object/public/{BUCKET}/{workspace_id}/slot-{slot}.pdf"
+    for audience, headers in (
+        ("no key", {}),
+        ("publishable key", {"apikey": store._key}),
+    ):
+        label = f"Storage public URL {phase} ({audience})"
+        with operation(label):
+            request = Request(public_url, headers={**headers, "Cache-Control": "no-cache, no-store"})
+            try:
+                with store._open(request, timeout=5) as response:
+                    raise AcceptanceFailure(label, "Public object URL returned a successful response.",
+                                            status=response.status)
+            except HTTPError as error:
+                status, code = http_diagnostic(error)
+                if status not in (400, 401, 403, 404):
+                    raise AcceptanceFailure(label, "Could not establish anonymous denial.",
+                                            status=status, provider_code=code) from error
+
+
+def owner_read_after_deletion(store, token, workspace_id, slot, *, fresh):
+    label = f"Storage owner read after deletion ({'fresh URL' if fresh else 'previously read URL'})"
+    observed = []
+
+    def probe():
+        store.download(token, workspace_id, slot, fresh=fresh, observe=lambda *info: observed.append(info))
+        status, cache = observed[0]
+        detail = f"Deleted PDF bytes were served. CDN status: {cache or 'unavailable'}."
+        raise AcceptanceFailure(label, detail, status=status)
+
+    expect_storage_denial(label, probe, statuses=(400, 404))
+
+
+def verify_post_delete(store, a, b, workspace_id, slot, *, check_object=None):
+    # Run the fresh, canonical, cross-account and public probes even if one fails.
+    # ExitStack preserves previous failures in the exception chain.
+    with ExitStack() as checks:
+        if check_object is not None:
+            checks.callback(check_object, workspace_id, slot, present=False)
+        checks.callback(verify_public_denial, store, workspace_id, slot, phase="after deletion")
+        checks.callback(expect_storage_denial, "Storage cross-account read after deletion",
+                        lambda: store.download(b, workspace_id, slot))
+        for fresh in (True, False):
+            checks.callback(owner_read_after_deletion, store, a, workspace_id, slot, fresh=fresh)
+    with operation("Storage repeated deletion"):
+        if store.delete(a, workspace_id, slot, missing_ok=True) is not False:
+            raise AcceptanceFailure("Storage repeated deletion", "The API reported removing the key twice.")
+        if check_object is not None:
+            check_object(workspace_id, slot, present=False)
+
+
+def verify_storage(store, a, b, workspace_id, *, check_object=None):
     fixture = synthetic_pdf()
     slot = 4
     expect_storage_denial("Storage initial owner read", lambda: store.download(a, workspace_id, slot))
-    # Upload does not upsert. A collision leaves any existing object alone.
     with operation("Storage owner upload"):
         store.upload(a, workspace_id, slot, fixture)
     try:
+        if check_object is not None:
+            check_object(workspace_id, slot, present=True)
         with operation("Storage exact owner download"):
             if store.download(a, workspace_id, slot) != fixture:
                 raise AcceptanceFailure("Storage exact owner download", "Downloaded bytes differ from the fixture.")
         expect_storage_denial("Storage cross-account download", lambda: store.download(b, workspace_id, slot))
         expect_storage_denial("Storage cross-account upload", lambda: store.upload(b, workspace_id, 3, fixture))
-        public_url = f"{store._origin}/storage/v1/object/public/{BUCKET}/{workspace_id}/slot-{slot}.pdf"
-        for label, headers in (
-            ("Storage public URL without a key", {}),
-            ("Storage public URL with an anonymous key", {"apikey": store._key}),
-        ):
-            with operation(label):
-                try:
-                    with store._open(Request(public_url, headers=headers), timeout=5) as response:
-                        raise AcceptanceFailure(label, "The public object URL returned a successful response.",
-                                                status=response.status)
-                except HTTPError as error:
-                    status, code = http_diagnostic(error)
-                    if status not in (400, 401, 403, 404):
-                        raise AcceptanceFailure(label, "Could not establish anonymous denial.",
-                                                status=status, provider_code=code) from error
+        verify_public_denial(store, workspace_id, slot, phase="before deletion")
     finally:
         with operation("Storage owner deletion"):
-            store.delete(a, workspace_id, slot)
-    expect_storage_denial("Storage read after deletion", lambda: store.download(a, workspace_id, slot))
+            receipt = []
+            store.delete(a, workspace_id, slot, observe=lambda status, _: receipt.append(status))
+            if check_object is not None:
+                print(f"Storage delete HTTP {receipt[0]}: exact requested object matched in the affected list.")
+    verify_post_delete(store, a, b, workspace_id, slot, check_object=check_object)
 
 
 def main():

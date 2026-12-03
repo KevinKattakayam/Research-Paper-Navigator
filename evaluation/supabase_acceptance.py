@@ -5,6 +5,7 @@ import json
 import re
 import secrets
 import sys
+from functools import partial
 from contextlib import ExitStack
 from datetime import datetime, timezone
 from http.client import HTTPException
@@ -80,6 +81,20 @@ insert into rpn_cloud.pdf_staging_enrollments (workspace_id, enrollment_slot, up
 values ('{workspace}', 1, true);
 commit;
 """, read_only=False)
+
+
+def check_storage_object(sql, workspace, slot, *, present):
+    with operation("Management API exact Storage metadata check"):
+        name = SupabaseStagingPdfs._key_for(workspace, slot)
+        rows = sql(f"""
+select exists (
+    select 1 from storage.objects where bucket_id = '{BUCKET}' and name = '{name}'
+) as object_present;
+""", read_only=True)
+        if rows != [{"object_present": present}]:
+            detail = "Uploaded metadata was not confirmed." if present else "Deleted metadata was not confirmed absent."
+            raise AcceptanceFailure("Management API exact Storage metadata check", detail)
+        print(f"Storage metadata: exact object {'present after upload' if present else 'absent after deletion'}.")
 
 
 def cleanup_fixture(sql, workspace):
@@ -202,7 +217,7 @@ def accept(admin, auth, store, storage, sql):
                 seed_fixture(sql, workspace)
             with operation("Evidence catalogue and citation RPCs"):
                 verify_evidence(store, a, b, workspace)
-            verify_storage(storage, a, b, workspace)
+            verify_storage(storage, a, b, workspace, check_object=partial(check_storage_object, sql))
             with operation("Storage MIME and size checks"):
                 verify_storage_limits(storage, a, workspace)
             with operation("Auth session renewal"):

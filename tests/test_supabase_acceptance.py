@@ -81,13 +81,13 @@ def test_storage_reports_public_probe_status_and_retains_cleanup_failure():
                                 io.BytesIO(b'{"error":"DatabaseError","message":"sensitive text"}'))
             raise HTTPError(request.full_url, 404, "missing", {}, io.BytesIO(b"{}"))
 
-        def delete(self, token, workspace, slot):
+        def delete(self, token, workspace, slot, **kwargs):
             raise PdfStorageError(500)
 
     with pytest.raises(AcceptanceFailure) as failure:
         verify_storage(Storage(), "owner", "other", UUID(int=2))
     assert failure_reports(failure.value) == [
-        "Storage public URL with an anonymous key / HTTP 503 / DatabaseError: Could not establish anonymous denial.",
+        "Storage public URL before deletion (publishable key) / HTTP 503 / DatabaseError: Could not establish anonymous denial.",
         "Storage owner deletion / HTTP 500: PdfStorageError",
     ]
 
@@ -117,3 +117,68 @@ def test_auth_admin_never_displays_unrecognized_provider_code_or_message():
     with pytest.raises(AcceptanceFailure) as failure:
         admin.create("fixture@example.com", "synthetic password")
     assert failure.value.report() == "Auth Admin fixture creation / HTTP 401: Supabase rejected the request."
+
+
+@pytest.mark.parametrize("serve_stale", [False, True])
+def test_post_delete_distinguishes_cache_hit_from_absent_metadata(serve_stale):
+    from urllib.error import HTTPError
+
+    from evaluation.staging_diagnostics import AcceptanceFailure, failure_reports
+    from evaluation.supabase_staging import verify_post_delete
+
+    calls = []
+
+    class Storage:
+        _origin = ORIGIN
+        _key = "sb_publishable_synthetic_fixture"
+
+        def download(self, token, workspace, slot, *, fresh=False, observe=None):
+            calls.append(("download", token, fresh))
+            if serve_stale and token == "owner" and not fresh:
+                observe(200, "HIT")
+                return b"%PDF-1.4"
+            raise PdfStorageError(404)
+
+        def _open(self, request, *, timeout):
+            calls.append(("public", bool(request.get_header("Apikey"))))
+            raise HTTPError(request.full_url, 404, "not found", {}, io.BytesIO(b"{}"))
+
+        def delete(self, token, workspace, slot, *, missing_ok=False):
+            calls.append(("delete", missing_ok))
+            return False
+
+    def check_object(workspace, slot, *, present):
+        calls.append(("metadata", present))
+
+    def run():
+        verify_post_delete(Storage(), "owner", "other", UUID(int=2), 4, check_object=check_object)
+
+    expected = [
+        ("download", "owner", False), ("download", "owner", True), ("download", "other", False),
+        ("public", False), ("public", True), ("metadata", False),
+    ]
+    if serve_stale:
+        with pytest.raises(AcceptanceFailure) as failure:
+            run()
+        assert failure_reports(failure.value) == [
+            "Storage owner read after deletion (previously read URL) / HTTP 200: "
+            "Deleted PDF bytes were served. CDN status: HIT."
+        ]
+    else:
+        run()
+        expected += [("delete", True), ("metadata", False)]
+    assert calls == expected
+
+
+def test_management_check_queries_the_exact_bucket_and_key():
+    from evaluation.supabase_acceptance import check_storage_object
+
+    workspace = UUID(int=2)
+
+    def query(sql, *, read_only):
+        assert read_only
+        assert "bucket_id = 'rpn-staging-pdfs'" in sql
+        assert f"name = '{workspace}/slot-4.pdf'" in sql
+        return [{"object_present": False}]
+
+    check_storage_object(query, workspace, 4, present=False)

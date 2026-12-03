@@ -29,11 +29,14 @@ def test_storage_uses_private_routes_and_never_upserts():
     store = SupabaseStagingPdfs(ORIGIN, KEY, open_response=send)
     store.upload(TOKEN, WORKSPACE, 2, FIXTURE)
     assert store.download(TOKEN, WORKSPACE, 2) == FIXTURE
-    store.delete(TOKEN, WORKSPACE, 2)
+    assert store.delete(TOKEN, WORKSPACE, 2) is True
     upload, read, remove = seen
     assert upload.full_url == f"{ORIGIN}/storage/v1/object/{BUCKET}/{WORKSPACE}/slot-2.pdf"
     assert upload.get_header("X-upsert") == "false"
+    assert upload.get_header("Cache-control") == "no-store"
     assert read.full_url == f"{ORIGIN}/storage/v1/object/authenticated/{BUCKET}/{WORKSPACE}/slot-2.pdf"
+    assert read.get_header("Cache-control") == "no-cache, no-store"
+    assert remove.full_url == f"{ORIGIN}/storage/v1/object/{BUCKET}"
     assert remove.method == "DELETE"
     assert json.loads(remove.data) == {"prefixes": [f"{WORKSPACE}/slot-2.pdf"]}
 
@@ -72,3 +75,32 @@ def test_storage_requires_confirmation_that_exact_object_was_deleted():
     store = SupabaseStagingPdfs(ORIGIN, KEY, open_response=lambda *a, **kw: io.BytesIO(b"[]"))
     with pytest.raises(PdfStorageError):
         store.delete(TOKEN, WORKSPACE, 1)
+    assert store.delete(TOKEN, WORKSPACE, 1, missing_ok=True) is False
+
+
+@pytest.mark.parametrize("affected", [
+    [{"name": f"{WORKSPACE}/slot-2.pdf"}],
+    [{"name": f"{WORKSPACE}/slot-1.pdf"}, {"name": f"{WORKSPACE}/slot-2.pdf"}],
+    {},
+])
+def test_storage_rejects_unexpected_affected_list_on_repeated_delete(affected):
+    store = SupabaseStagingPdfs(ORIGIN, KEY, open_response=lambda *a, **kw: io.BytesIO(json.dumps(affected).encode()))
+    with pytest.raises(PdfStorageError):
+        store.delete(TOKEN, WORKSPACE, 1, missing_ok=True)
+
+
+def test_fresh_reads_keep_the_object_key_and_vary_only_the_cache_query():
+    from urllib.parse import parse_qs, urlsplit
+
+    paths = []
+
+    def send(request, *, timeout):
+        assert request.get_header("Authorization") == f"Bearer {TOKEN}"
+        paths.append(urlsplit(request.full_url))
+        return io.BytesIO(FIXTURE)
+
+    store = SupabaseStagingPdfs(ORIGIN, KEY, open_response=send)
+    for _ in range(2):
+        assert store.download(TOKEN, WORKSPACE, 4, fresh=True) == FIXTURE
+    assert paths[0].path == paths[1].path == f"/storage/v1/object/authenticated/{BUCKET}/{WORKSPACE}/slot-4.pdf"
+    assert parse_qs(paths[0].query)["cacheNonce"] != parse_qs(paths[1].query)["cacheNonce"]
