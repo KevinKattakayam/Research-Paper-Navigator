@@ -56,12 +56,13 @@ This probe accepts an upright, uncropped ASCII fixture. It establishes local fea
 
 The fixture-only confinement probe passed on Render Free in Singapore and was removed. The separate authenticated candidate packages the cloud workspace and starts only after extracting the exact authored fixture quote through the confined worker. It keeps the approved upload hash tied to that generated fixture. Build with `bash scripts/build_render_cloud_staging.sh <reviewed-wheel-directory>` from a reviewed source export. Use the audited candidate digest on the existing private GHCR registry and preserve the production rollback digest.
 
-The disposable Render **Free** service `rpn-cloud-staging-34730be` is pinned to image digest `sha256:46982ce5962ad6060681266a4f7cd9ecc17537d45b0fb8f074802471bdcc496c`. Its health check is `/readyz`. The exact origin and staging project URL are configured. Add the remaining keys in the service's protected [Environment panel](https://dashboard.render.com/web/srv-dc8qpj2vcj2c73absnlg/env).
+The disposable Render **Free** service `rpn-cloud-staging-34730be` is pinned to image digest `sha256:64339e4787e43a103329f7afe7c1f709333362ee10e751c19c76ba691ed42afe`. Its health check is `/readyz`. The operator configured the exact origin, staging project URL and staging keys in the service's protected [Environment panel](https://dashboard.render.com/web/srv-dc8qpj2vcj2c73absnlg/env).
 
 - `RPN_CLOUD_WEB_ORIGIN` is the service's exact HTTPS origin without a trailing slash.
 - `RPN_STAGING_SUPABASE_URL` is the existing staging project URL.
 - `RPN_STAGING_SUPABASE_PUBLISHABLE_KEY` is its publishable API key.
 - `RPN_STAGING_SUPABASE_SECRET_KEY` is a dedicated temporary key from Supabase **Settings → API Keys**. Keep it in the disposable service only.
+- `RPN_STAGING_REVIEWED_PDF_SHA256` optionally adds one exact digest of a reviewed public PDF. The synthetic fixture remains pinned by the staging entry point and is the only PDF served inline. Other approved original files are attachments and their verified citation highlights render through the confined worker.
 
 Run `python -m evaluation.private_pdf_delivery_acceptance --render-origin https://rpn-cloud-staging-<suffix>.onrender.com` from the locked development environment. The runner verifies TLS and refuses redirects. It uses the saved scoped Management API token for read-only preflight and cleanup checks. It prompts without echo for the staging keys, provisions and cleans up two disposable accounts, and verifies the worker queue, exact PDF range and citation, cross-account and anonymous denial, deletion and previously issued application URLs. Delete the disposable service and revoke its temporary key when testing is over. Previously cached legacy Storage CDN URLs remain unverified. Measure hosted restart, browser behavior and resource use separately before releasing.
 
