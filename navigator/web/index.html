@@ -6,6 +6,7 @@
   <title>Research Paper Navigator</title>
   <link rel="stylesheet" href="/assets/workspace.css">
   <script src="/assets/workspace.js" defer></script>
+  <script src="/assets/claim-graph.js" defer></script>
 </head>
 <body>
   <header class="topbar"><a href="/">Research Paper Navigator</a><span>Local workspace</span></header>
@@ -84,6 +85,21 @@
           </form>
           <p id="answer-status" role="status"></p>
           <div id="answer-result"></div>
+        </section>
+        <section id="claim-workspace" aria-labelledby="claims-title">
+          <h2 id="claims-title">Scientific claim graph</h2>
+          <form id="claim-extraction-form">
+            <fieldset id="claim-inputs"><legend>Candidate passages from the last search</legend></fieldset>
+            <label><input id="claim-consent" type="checkbox"> Allow sending the checked passages from one paper for claim extraction</label>
+            <button type="submit">Extract claim candidates</button>
+          </form>
+          <button type="button" id="load-graph">Load graph for selected papers</button>
+          <p id="graph-status" role="status"></p>
+          <div id="claim-graph"></div>
+          <div class="paper-actions" id="graph-pages" hidden>
+            <button type="button" id="graph-prev">Previous claims</button>
+            <button type="button" id="graph-next">Next claims</button>
+          </div>
         </section>
       </section>
       <section class="panel inspector" aria-labelledby="inspector-title">

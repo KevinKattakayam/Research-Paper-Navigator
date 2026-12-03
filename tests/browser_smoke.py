@@ -43,7 +43,10 @@ def mock_research(_key, request):
     evidence = next(item for item in data['evidence'] if 'Carbon levels' in item['excerpt'])
     citation = {field: evidence[field] for field in ('paper_id', 'passage_id', 'page')}
     citation['quotation'] = evidence['excerpt']
-    return envelope({'claims': [{'statement': evidence['excerpt'], 'supporting': [citation], 'contradictory': []}]})
+    claim = {'statement': evidence['excerpt'], 'supporting': [citation], 'contradictory': []}
+    if request['text']['format']['name'] == 'scientific_claims':
+        claim['context'] = [{'kind': 'setting', 'exact_value': 'controlled chamber', 'passage_id': evidence['passage_id']}]
+    return envelope({'claims': [claim]})
 uvicorn.run(create_app(embedding_settings=SETTINGS, embedding_transport=FakeTransport(),
                        research_settings=RESEARCH_SETTINGS, research_transport=mock_research), fd=int(sys.argv[1]))
 """
@@ -141,7 +144,7 @@ def check_browser(url, directory, executable, screenshot, ocr_enabled, mock_prov
             page.get_by_role("button", name="Send selected passages for indexing").click()
             expect(page.get_by_text("Indexed 4 passages.")).to_be_visible()
             query.press("Enter")
-            expect(page.get_by_text("Carbon levels rose in a controlled chamber.")).to_be_visible()
+            expect(page.locator("#matches").get_by_text("Carbon levels rose in a controlled chamber.", exact=True)).to_be_visible()
             page.get_by_role("link", name="provider.pdf · Page 1 · 1. Methods").click()
             expect(page.get_by_role("img", name="Page 1, with the cited passage outlined")).to_be_visible()
             page.get_by_label("Question", exact=True).fill("How were carbon levels measured?")
@@ -149,6 +152,16 @@ def check_browser(url, directory, executable, screenshot, ocr_enabled, mock_prov
             page.get_by_role("button", name="Check evidence", exact=True).click()
             expect(page.get_by_text("Answer ready. Review the cited sources.")).to_be_visible()
             page.get_by_role("link", name="Supporting source · provider.pdf · Page 1").click()
+            expect(page.get_by_text("provider.pdf · Page 1", exact=True)).to_be_visible()
+            graph = page.get_by_role("region", name="Scientific claim graph")
+            graph.get_by_role("checkbox", name="provider.pdf · Page 1 · Carbon levels rose in a controlled chamber.").check()
+            graph.get_by_label("Allow sending the checked passages from one paper for claim extraction").check()
+            graph.get_by_role("button", name="Extract claim candidates").click()
+            expect(graph.get_by_text("Saved 1 new claim candidates.", exact=False)).to_be_visible()
+            graph.get_by_label("Review decision for claim 1").select_option("confirmed")
+            graph.get_by_role("button", name="Save review").click()
+            expect(graph.get_by_text("Candidate with validated citations · confirmed", exact=False)).to_be_visible()
+            graph.get_by_role("link", name="Page 1 · supporting candidate").click()
             expect(page.get_by_text("provider.pdf · Page 1", exact=True)).to_be_visible()
         else:
             expect(page.get_by_text("Semantic search requires an embedding API configuration.")).to_be_visible()

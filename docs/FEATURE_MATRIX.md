@@ -14,7 +14,8 @@ The table tracks the new application. Legacy behavior is documented in the audit
 | Lexical retrieval and evidence endpoints | Verified locally | Corpus and section filters, deterministic order and resolvable quotations | SQLite FTS5 | API, Chromium and synthetic benchmark passed. BM25 uses corpus-wide term statistics; representative recall unmeasured. |
 | Hybrid and advanced RAG | Partial | Dense, lexical and fused ranking with scoped persisted vectors, explicit consent, and held-out evaluation | External OpenAI embeddings, SQLite, RRF | A–F exercise prescribed embeddings and reranking. Section expansion, topical routing, rank traces and budget behavior verified locally. Reranking and decomposition are mock-provider verified. Live API and representative research accuracy are unmeasured. Table-aware ranking uses captions; direct table-cell ranking remains open. |
 | Scientific verification | Partial | Exact citations, evidence support, numerical checks, abstention | Evidence schema and optional separate Responses model | IDs, pages, quotations and numeric tokens checked locally. Semantic support classifications are mock-provider verified. Unit normalization, arithmetic, context compatibility and live accuracy remain open. |
-| Claim/evidence graph, contradiction review | Planned | Traceable context, reviewed typed relationships and baseline comparison | Claim schema, retrieval, annotated pairs | No coverage |
+| Claim/evidence graph | Deterministic persistence and mock-provider extraction verified | Versioned claim nodes, exact evidentiary links, structured context and append-only human review | Claim schema, SQLite, optional research API | Tested ingestion-to-graph flow, scope, migration, deletion, context integrity and browser source navigation. Live extraction accuracy unmeasured. |
+| Context-aware contradiction detection | Planned | Compatibility checks, explicit uncertainty, review and comparison with a simpler baseline | Claim graph, referred context and annotated pairs | Manual typed relationships are available. Automated comparisons are pending. |
 | Research gaps and reproducibility | Planned | Exact evidence, configurable rubric, scoped hypotheses and challenge searches | Evidence engine, provider discovery | No coverage |
 | Academic discovery | Planned | Contract-checked adapters, rate limits, cache, filtering, deduplication and citation traversal | Provider access and terms | No live calls |
 | Workspace and exports | Planned | Projects, collections, comparisons, annotations, bookmarks, reading status and evidence exports | Storage, evidence engine, frontend | No coverage |
@@ -43,7 +44,7 @@ Proposed targets remain 90% citation precision, 85% Recall@10, 80% contradiction
 | 12 | Equation explanation | Pending. |
 | 13 | Academic discovery | Pending. |
 | 14 | Multi-paper comparison | Pending. Scoped retrieval available. |
-| 15 | Claim-evidence graph | Pending. |
+| 15 | Claim-evidence graph | Mock-provider extraction and deterministic persistence, review and browser source navigation passed. |
 | 16 | Contradiction detection | Pending. |
 | 17 | Research gap discovery | Pending. |
 | 18 | Reproducibility assessment | Pending. |

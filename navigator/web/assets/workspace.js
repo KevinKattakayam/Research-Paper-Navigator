@@ -106,6 +106,7 @@ function makePaper(paper) {
     try {
       await request(`/api/papers/${paper.id}`, { method: "DELETE" });
       selected.delete(paper.id);
+      forgetGraphPaper(paper.id);
       searchVersion += 1;
       byId("matches").replaceChildren();
       searchStatus.textContent = "Library updated. Run a new search to refresh results.";
@@ -356,6 +357,7 @@ byId("search-form").addEventListener("submit", async (event) => {
   byId("matches").replaceChildren();
   byId("context-details").hidden = true;
   byId("context-matches").replaceChildren();
+  setGraphCandidates([]);
   clearSource();
   try {
     const path = advanced ? "/api/retrieval/orchestrate" : mode === "lexical" ? "/api/evidence/search" : "/api/retrieval/search";
@@ -367,6 +369,7 @@ byId("search-form").addEventListener("submit", async (event) => {
     });
     if (version !== searchVersion) return;
     byId("matches").replaceChildren(...data.matches.map(makeMatch));
+    setGraphCandidates(data.matches);
     if (data.context?.length) {
       byId("context-matches").replaceChildren(...data.context.map(makeMatch));
       byId("context-details").hidden = false;

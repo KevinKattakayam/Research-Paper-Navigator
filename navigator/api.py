@@ -12,6 +12,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, StringConstraints
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from navigator.answers import Support, answer_question
+from navigator.claims import Relationship, ReviewDecision, extract_claims, get_graph, relate_claims, review_claim
 from navigator.jobs import IngestionQueue, QueueFull
 from navigator.pdf import (
     MAX_PDF_BYTES, BBox, ElementKind, ExtractionMethod, InvalidPDF, OCRConfig, OCRIssue, has_pdf_header,
@@ -19,7 +21,6 @@ from navigator.pdf import (
 from navigator.pdf_process import WorkerFailure, extract_in_worker, render_in_worker
 from navigator.providers import EmbeddingSettings, OpenAIEmbeddings, ProviderBudgetExceeded, ProviderFailure, openai_transport
 from navigator.retrieval import RetrievalEngine
-from navigator.answers import Support, answer_question
 from navigator.orchestration import RetrievalOptions, orchestrate
 from navigator.research_provider import ResearchProvider, ResearchSettings, responses_transport
 from navigator.store import Corpus, fingerprint
@@ -190,6 +191,34 @@ class AnswerResponse(BaseModel):
     uncertainty: str
     limitations: list[str]
     provenance: dict[str, str | None]
+
+
+class ClaimExtractionRequest(BaseModel):
+    paper_id: PaperID
+    passage_ids: list[PassageID] = Field(min_length=1, max_length=8)
+    allow_external: Literal[True]
+
+
+class GraphScope(BaseModel):
+    paper_ids: list[PaperID] = Field(min_length=1, max_length=20)
+
+
+class GraphQuery(GraphScope):
+    match: str | None = Field(default=None, max_length=150)
+    limit: int = Field(default=20, ge=1, le=50)
+    offset: int = Field(default=0, ge=0, le=10000)
+
+
+class ClaimReviewRequest(GraphScope):
+    decision: ReviewDecision
+    note: str = Field(default="", max_length=800)
+
+
+class ClaimRelationshipRequest(GraphScope):
+    source_id: PaperID
+    target_id: PaperID
+    relationship: Relationship
+    rationale: str = Field(min_length=1, max_length=800)
 
 
 def page_image(source: tuple | None) -> Response:
@@ -458,6 +487,41 @@ def create_app(database_path: Path | None = None, ocr: OCRConfig | None = None, 
     def research_answer(request: AnswerRequest):
         return answer_question(corpus, app.state.research, request.question, request.paper_ids,
                                request.allow_external)
+
+    @app.post("/api/research/claims/extract")
+    def scientific_extraction(request: ClaimExtractionRequest):
+        provider = app.state.research
+        if provider is None:
+            raise HTTPException(503, "Configure the research API before extracting claims.")
+        try:
+            return extract_claims(corpus, provider, request.paper_id, request.passage_ids)
+        except ProviderBudgetExceeded as exc:
+            raise HTTPException(429, str(exc)) from exc
+        except ProviderFailure as exc:
+            raise HTTPException(503, str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+
+    @app.post("/api/research/graph")
+    def scientific_graph(request: GraphQuery):
+        return get_graph(corpus, request.paper_ids, request.match, request.limit, request.offset)
+
+    @app.post("/api/research/claims/{claim_id}/reviews", status_code=201)
+    def scientific_claim_review(claim_id: PaperID, request: ClaimReviewRequest):
+        review = review_claim(corpus, claim_id, request.paper_ids, request.decision, request.note)
+        if review is None:
+            raise HTTPException(404, "The claim was not found in the selected papers.")
+        return {"review_id": review}
+
+    @app.post("/api/research/relationships", status_code=201)
+    def scientific_relationship(request: ClaimRelationshipRequest):
+        if request.source_id == request.target_id or not request.rationale.strip():
+            raise HTTPException(422, "Select two distinct claims and give a rationale.")
+        relation = relate_claims(corpus, request.source_id, request.target_id, request.paper_ids,
+                                 request.relationship, request.rationale.strip())
+        if relation is None:
+            raise HTTPException(404, "Both claims must belong to the selected papers.")
+        return {"relationship_id": relation}
 
     @app.get("/api/evidence/{passage_id}/page.png", response_class=Response,
              responses={200: {"content": {"image/png": {}}}})

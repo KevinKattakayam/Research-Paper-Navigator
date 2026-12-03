@@ -104,3 +104,14 @@ Official [Scale and licensing documentation for QASPER](https://huggingface.co/d
 | `env -u RPN_RESEARCH_MODEL -u RPN_RESEARCH_VERIFIER_MODEL -u RPN_RESEARCH_OPENAI_API_KEY -u RPN_EMBEDDING_MODEL -u RPN_OPENAI_API_KEY docker compose -p rpn-v2-smoke up --build --wait --wait-timeout 75` | CPU service healthy. Research status returned `configuration_required`. Smoke instance stopped. |
 
 Tests use synthetic sources and mocked API contracts. OCR, live model quality, independent scientific entailment evaluation, arithmetic, and representative accuracy are unmeasured.
+
+## Milestone C — claim-evidence graph
+
+| Command | Observed result |
+| --- | --- |
+| `env -u RPN_OCR_LANGUAGE -u RPN_TEST_TESSDATA -u RPN_RESEARCH_MODEL -u RPN_RESEARCH_OPENAI_API_KEY -u RPN_EMBEDDING_MODEL -u RPN_OPENAI_API_KEY PYTHONDONTWRITEBYTECODE=1 /tmp/rpn-api-first/bin/python -m pytest -q` | 46 passed in 9.32 s, 2 OCR skips, 1 existing warning. Mocked extraction, exact context validation, idempotent candidate IDs, scoped graph queries, separate review history, relation ownership, deletion and version 5 to 6 migration verified. |
+| `PYTHONDONTWRITEBYTECODE=1 python3 tests/browser_smoke.py --app-python /tmp/rpn-api-first/bin/python --browser-executable /usr/bin/google-chrome --mock-provider` | First run exposed an ambiguous test locator when a passage appeared both as a ranked excerpt and an extraction selection. After scoping the locator, passed extraction from uploaded PDF evidence, review, exact source click-through, and existing browser flows. |
+| `PYTHONDONTWRITEBYTECODE=1 python3 tests/browser_smoke.py --app-python /tmp/rpn-api-first/bin/python --browser-executable /usr/bin/google-chrome` | Passed credential-free evidence and existing workflow regression. |
+| `env -u RPN_RESEARCH_MODEL -u RPN_RESEARCH_OPENAI_API_KEY -u RPN_EMBEDDING_MODEL -u RPN_OPENAI_API_KEY docker compose -p rpn-v2-smoke up --build --wait --wait-timeout 75` | CPU smoke deployment migrated the previous volume to schema 6 and reached readiness. Smoke instance stopped. |
+
+Provider tests are synthetic and use no credentials or live inference. The graph preserves extraction provenance and supports researcher-authored relationships. Live extraction, automatic context-aware contradiction classification, representative scientific accuracy and multi-tenant security are still open.

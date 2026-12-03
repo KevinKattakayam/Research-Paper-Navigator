@@ -70,6 +70,41 @@ RETRIEVAL_MIGRATION = (
     )""",
     "CREATE INDEX provider_usage_day ON provider_usage(day, provider)",
 )
+CLAIM_MIGRATION = (
+    """CREATE TABLE scientific_claims (
+        id TEXT PRIMARY KEY, schema_version INTEGER NOT NULL,
+        paper_id TEXT NOT NULL REFERENCES papers(id) ON DELETE CASCADE,
+        statement TEXT NOT NULL, original_wording TEXT NOT NULL,
+        extraction_model TEXT NOT NULL, verification_status TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+    )""",
+    "CREATE INDEX scientific_claims_paper ON scientific_claims(paper_id, id)",
+    """CREATE TABLE claim_evidence (
+        claim_id TEXT NOT NULL REFERENCES scientific_claims(id) ON DELETE CASCADE,
+        passage_id TEXT NOT NULL REFERENCES passages(id) ON DELETE CASCADE,
+        role TEXT NOT NULL CHECK (role IN ('supporting_candidate', 'conflicting_candidate')),
+        quotation TEXT NOT NULL, PRIMARY KEY (claim_id, passage_id, role)
+    )""",
+    """CREATE TABLE claim_context (
+        claim_id TEXT NOT NULL REFERENCES scientific_claims(id) ON DELETE CASCADE,
+        passage_id TEXT NOT NULL REFERENCES passages(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL, exact_value TEXT NOT NULL,
+        PRIMARY KEY (claim_id, passage_id, kind, exact_value)
+    )""",
+    """CREATE TABLE claim_reviews (
+        id INTEGER PRIMARY KEY, claim_id TEXT NOT NULL REFERENCES scientific_claims(id) ON DELETE CASCADE,
+        decision TEXT NOT NULL, note TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+    )""",
+    "CREATE INDEX claim_reviews_history ON claim_reviews(claim_id, id)",
+    """CREATE TABLE claim_relationships (
+        id INTEGER PRIMARY KEY, source_id TEXT NOT NULL REFERENCES scientific_claims(id) ON DELETE CASCADE,
+        target_id TEXT NOT NULL REFERENCES scientific_claims(id) ON DELETE CASCADE,
+        relationship TEXT NOT NULL, rationale TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        CHECK (source_id <> target_id)
+    )""",
+    "CREATE INDEX claim_relationships_source ON claim_relationships(source_id, target_id, id)",
+)
 PAPER_FIELDS = """id, filename, title, authors, page_count, pages_without_text,
                   parser_version, created_at, ocr"""
 
@@ -124,7 +159,11 @@ class Corpus:
                 for statement in RETRIEVAL_MIGRATION:
                     connection.execute(statement)
                 connection.execute("PRAGMA user_version = 5")
-            elif version != 5:
+            if version in {0, 1, 2, 3, 4, 5}:
+                for statement in CLAIM_MIGRATION:
+                    connection.execute(statement)
+                connection.execute("PRAGMA user_version = 6")
+            elif version != 6:
                 raise RuntimeError(f"Unsupported corpus schema version: {version}")
 
     def ready(self) -> None:

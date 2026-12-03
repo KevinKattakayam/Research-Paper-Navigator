@@ -108,3 +108,9 @@ Run `.venv/bin/python -m evaluation.research_retrieval` for the six-profile synt
 Use **Research question** to inspect evidence even without credentials. For API drafting, select the papers you want to use and explicitly allow sending the question and excerpts. The answer is assembled from claims with resolved source citations. Optional `RPN_RESEARCH_VERIFIER_MODEL` enables a second semantic support assessment using the same research API configuration. Set research prices conservatively for both models. Without a verifier the answer can display exact source quotations, and the workspace identifies them as quotations.
 
 `POST /api/research/answers` accepts `question`, optional `paper_ids`, and `allow_external`. It returns answer text when supported, individual claim support states and citations, warnings, provider provenance, and an abstention reason where applicable.
+
+### Scientific claim graph
+
+Select evidence passages from one paper in the **Scientific claim graph** panel and explicitly allow sending them to the configured research API. The workspace persists claim candidates, verified quote links and context values that occur in cited source text. Load the graph for selected papers to inspect source pages, save review decisions, and record relationships between visible claims. Automated contradiction decisions and live extraction accuracy are still pending.
+
+The graph API provides `POST /api/research/claims/extract`, scoped `POST /api/research/graph`, `POST /api/research/claims/{claim_id}/reviews`, and `POST /api/research/relationships`. Extraction requires explicit `allow_external: true`. Graph reads and human reviews work without provider credentials.

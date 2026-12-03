@@ -62,3 +62,9 @@ figcaption { margin-top: .75rem; overflow-wrap: anywhere; }
 #research-answers { margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--line); }
 #answer-result .answer-text { white-space: pre-wrap; }
 #answer-result blockquote { margin: 0.35rem 0 0.65rem; overflow-wrap: anywhere; }
+#claim-workspace { margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--line); }
+#claim-inputs { min-width: 0; }
+#claim-inputs label { display: block; overflow-wrap: anywhere; margin-block: 0.35rem; }
+#claim-graph .matches > li { border-left: 2px solid var(--line); padding-left: 0.75rem; }
+#claim-graph blockquote { margin: 0.4rem 0; }
+#load-graph { margin-top: 0.75rem; }
