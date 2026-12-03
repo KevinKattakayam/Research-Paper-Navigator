@@ -127,3 +127,13 @@ Provider tests are synthetic and use no credentials or live inference. The graph
 | `env -u RPN_RESEARCH_MODEL -u RPN_RESEARCH_OPENAI_API_KEY -u RPN_EMBEDDING_MODEL -u RPN_OPENAI_API_KEY docker compose -p rpn-v2-smoke up --build --wait --wait-timeout 75` | CPU deployment migrated the existing smoke volume and returned healthy readiness. Smoke service stopped. |
 
 No live inference or local OCR ran. The deterministic comparison gate uses literal disclosed context and does not establish significance. Live semantic performance and research accuracy remain unmeasured.
+
+## Milestone E — academic discovery
+
+| Command | Observed result |
+| --- | --- |
+| `env -u RPN_DISCOVERY_ENABLED -u RPN_DISCOVERY_CONTACT -u RPN_OCR_LANGUAGE -u RPN_TEST_TESSDATA -u RPN_RESEARCH_MODEL -u RPN_RESEARCH_OPENAI_API_KEY -u RPN_EMBEDDING_MODEL -u RPN_OPENAI_API_KEY PYTHONDONTWRITEBYTECODE=1 /tmp/rpn-api-first/bin/python -m pytest -q` | 68 passed in 11.54 s, 2 OCR skips, 1 existing TestClient warning. Includes mocked provider pagination and metadata, conservative title matching, DOI merge, cache, consent, rate-limited partial responses, response limits, redirect and private-network rejection, and imported-byte deduplication. |
+| `PYTHONDONTWRITEBYTECODE=1 python3 tests/browser_smoke.py --app-python /tmp/rpn-api-first/bin/python --browser-executable /usr/bin/google-chrome` with and without `--mock-provider` | Both passed after disambiguating a test locator for the new discovery form. Mocked workflow searched, saved a strategy, and queued a public preprint. Credential-free browser showed the disabled discovery state. |
+| `env -u RPN_DISCOVERY_ENABLED -u RPN_RESEARCH_MODEL -u RPN_RESEARCH_OPENAI_API_KEY -u RPN_EMBEDDING_MODEL -u RPN_OPENAI_API_KEY docker compose -p rpn-v2-smoke up --build --wait --wait-timeout 75` | CPU deployment migrated the existing smoke volume to schema 8, returned readiness and a disabled discovery configuration, and stopped. |
+
+Discovery providers were verified against official contracts and local transport fixtures. Public-provider app requests and real PDF downloads were not executed in this milestone. Legacy arXiv identifiers, explicit open-license resolution, forward-citing-paper enumeration, and additional providers remain open.

@@ -15,6 +15,9 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from navigator.answers import Support, answer_question
 from navigator.claims import Relationship, ReviewDecision, extract_claims, get_graph, relate_claims, review_claim
 from navigator.comparisons import Classification, ComparisonDecision, PairMissing, candidates, compare, get_comparison, history, review
+from navigator.discovery import SearchFilters
+from navigator.discovery_http import DiscoveryError
+from navigator.discovery_service import DiscoveryService
 from navigator.jobs import IngestionQueue, QueueFull
 from navigator.pdf import (
     MAX_PDF_BYTES, BBox, ElementKind, ExtractionMethod, InvalidPDF, OCRConfig, OCRIssue, has_pdf_header,
@@ -239,6 +242,24 @@ class ComparisonReviewRequest(GraphScope):
     note: str = Field(default="", max_length=800)
 
 
+class DiscoverySearchRequest(SearchFilters):
+    allow_external: Literal[True]
+
+
+class DoiRequest(BaseModel):
+    doi: str = Field(min_length=1, max_length=500)
+    allow_external: Literal[True]
+
+
+class PreprintImportRequest(BaseModel):
+    arxiv_id: str = Field(min_length=1, max_length=24)
+    confirm_authorized_download: Literal[True]
+
+
+class SaveStrategyRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+
+
 def page_image(source: tuple | None) -> Response:
     if source is None:
         raise HTTPException(404, "Source region not found.")
@@ -262,11 +283,29 @@ def read_pdf(upload: UploadFile) -> bytes:
     return data
 
 
+def discovery_failure(exc: DiscoveryError):
+    if exc.code in {"record_not_found", "preprint_not_recently_discovered"}:
+        status = 404
+    elif exc.code in {"invalid_arxiv_identifier", "invalid_pdf_response", "unexpected_content_type", "redirect_refused"}:
+        status = 422
+    elif exc.code in {"rate_limited", "daily_request_limit", "saved_strategy_limit"}:
+        status = 429
+    else:
+        status = 503
+    return HTTPException(status, exc.code)
+
+
 def create_app(database_path: Path | None = None, ocr: OCRConfig | None = None, *,
                embedding_settings: EmbeddingSettings | None = None, embedding_transport=openai_transport,
-               research_settings: ResearchSettings | None = None, research_transport=responses_transport) -> FastAPI:
+               research_settings: ResearchSettings | None = None, research_transport=responses_transport,
+               discovery_transport=None) -> FastAPI:
     corpus = Corpus(database_path or Path(os.environ.get("RPN_DATABASE_PATH", ".rpn-data/corpus.sqlite3")))
     queue = IngestionQueue(corpus)
+
+    def discovery_service():
+        if app.state.discovery is None:
+            raise HTTPException(503, "Academic discovery is disabled. Enable it in server configuration.")
+        return app.state.discovery
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -297,6 +336,14 @@ def create_app(database_path: Path | None = None, ocr: OCRConfig | None = None, 
             research_config = None
         if research_config is not None:
             app.state.research = ResearchProvider(corpus, research_config, research_transport)
+        app.state.discovery = None
+        app.state.discovery_error = None
+        if discovery_transport is not None or os.environ.get("RPN_DISCOVERY_ENABLED") == "1":
+            try:
+                app.state.discovery = DiscoveryService(corpus, queue, fetch=discovery_transport,
+                                                       contact=os.environ.get("RPN_DISCOVERY_CONTACT", "").strip())
+            except ValueError as exc:
+                app.state.discovery_error = str(exc)
         with queue.running(config):
             yield
 
@@ -578,6 +625,65 @@ def create_app(database_path: Path | None = None, ocr: OCRConfig | None = None, 
                           request.relationship, request.note.strip())
         except PairMissing as exc:
             raise HTTPException(404, str(exc)) from exc
+
+    @app.get("/api/discovery/status")
+    def discovery_status():
+        return {"enabled": app.state.discovery is not None, "detail": app.state.discovery_error,
+                "providers": ["crossref", "arxiv"] if app.state.discovery else []}
+
+    @app.post("/api/discovery/search")
+    def discovery_search(request: DiscoverySearchRequest):
+        return discovery_service().search(SearchFilters.model_validate(request.model_dump(exclude={"allow_external"})))
+
+    @app.post("/api/discovery/doi")
+    def discovery_doi(request: DoiRequest):
+        try:
+            return discovery_service().resolve(request.doi)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        except DiscoveryError as exc:
+            raise discovery_failure(exc) from exc
+
+    @app.post("/api/discovery/related")
+    def discovery_related(request: DoiRequest):
+        try:
+            return discovery_service().related(request.doi)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        except DiscoveryError as exc:
+            raise discovery_failure(exc) from exc
+
+    @app.post("/api/discovery/import", status_code=202, response_model=JobStatus)
+    def discovery_import(request: PreprintImportRequest):
+        try:
+            return discovery_service().queue_preprint(request.arxiv_id)
+        except QueueFull as exc:
+            raise HTTPException(429, "The ingestion queue is full.") from exc
+        except DiscoveryError as exc:
+            raise discovery_failure(exc) from exc
+
+    @app.get("/api/discovery/history")
+    def discovery_history(limit: Annotated[int, Query(ge=1, le=30)] = 10, saved: bool = False):
+        return DiscoveryService(corpus, queue).history(limit, saved)
+
+    @app.get("/api/discovery/history/{history_id}")
+    def discovery_history_entry(history_id: int):
+        rows = DiscoveryService(corpus, queue).history(1, history_id=history_id)
+        if not rows:
+            raise HTTPException(404, "Discovery run not found.")
+        return rows[0]
+
+    @app.post("/api/discovery/history/{history_id}/save")
+    def discovery_save(history_id: int, request: SaveStrategyRequest):
+        if not request.name.strip():
+            raise HTTPException(422, "Give the strategy a name.")
+        try:
+            saved = DiscoveryService(corpus, queue).save_strategy(history_id, request.name.strip())
+        except DiscoveryError as exc:
+            raise discovery_failure(exc) from exc
+        if not saved:
+            raise HTTPException(404, "Search run not found.")
+        return {"history_id": history_id, "strategy": request.name.strip()}
 
     @app.get("/api/evidence/{passage_id}/page.png", response_class=Response,
              responses={200: {"content": {"image/png": {}}}})

@@ -120,3 +120,11 @@ The graph API provides `POST /api/research/claims/extract`, scoped `POST /api/re
 Load graph claims from selected papers, then choose two claims or request bounded candidate suggestions. The explorer displays side-by-side excerpts and cited context, distinguishes missing disclosures from incompatible findings, and calculates any eligible point-value difference. Optional semantic checking uses the configured research API after the compatibility gate. Save a review or correction without changing the original claims or comparison.
 
 The API provides scoped `POST /api/research/comparisons/candidates`, `POST /api/research/comparisons`, `POST /api/research/comparisons/history`, and scoped `/inspect` and `/reviews` under each comparison ID. Run `.venv/bin/python -m evaluation.comparison_fixture` for the offline synthetic replay. A JSON Lines file of reviewed pairs is accepted with `--manifest`.
+
+### Academic literature discovery
+
+Set `RPN_DISCOVERY_ENABLED=1` to enable Crossref and arXiv metadata search. Optionally set `RPN_DISCOVERY_CONTACT` to a contact address for polite requests. The workspace requires explicit consent before sending search terms or a DOI, displays metadata and abstracts separately from full text, and supports saved search strategies. Crossref reference links are deposited metadata. Forward citation counts do not enumerate citing papers.
+
+Choose **Queue public preprint PDF** on a recently discovered arXiv record if you are authorized to retrieve and use it. The backend downloads only a validated arXiv ID from the fixed arXiv PDF endpoint, refuses redirects, and submits the file to the existing ingestion queue. It ignores publisher-supplied PDF URLs.
+
+The API includes `GET /api/discovery/status`, `POST /api/discovery/search`, `POST /api/discovery/doi`, `POST /api/discovery/related`, `POST /api/discovery/import`, and `GET /api/discovery/history`. Discovery is disabled in the default deployment.

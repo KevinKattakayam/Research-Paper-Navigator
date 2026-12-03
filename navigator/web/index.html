@@ -8,6 +8,7 @@
   <script src="/assets/workspace.js" defer></script>
   <script src="/assets/claim-graph.js" defer></script>
   <script src="/assets/claim-comparison.js" defer></script>
+  <script src="/assets/discovery.js" defer></script>
 </head>
 <body>
   <header class="topbar"><a href="/">Research Paper Navigator</a><span>Local workspace</span></header>
@@ -40,6 +41,46 @@
       </aside>
       <section class="panel" aria-labelledby="search-title">
         <h2 id="search-title">Find evidence</h2>
+        <details id="literature-discovery">
+          <summary>Academic literature discovery</summary>
+          <p id="discovery-status" role="status"></p>
+          <div id="discovery-actions" hidden>
+            <form id="discovery-search">
+              <label for="discovery-query">Academic keywords</label><input id="discovery-query" maxlength="300">
+              <label for="discovery-title">Publication title</label><input id="discovery-title" maxlength="160">
+              <label for="discovery-author">Publication author</label><input id="discovery-author" maxlength="120">
+              <label for="discovery-venue">Publication venue</label><input id="discovery-venue" maxlength="120">
+              <label for="discovery-topic">Topic or arXiv category</label><input id="discovery-topic" maxlength="120">
+              <label for="discovery-start">From year</label><input id="discovery-start" type="number" min="1600" max="2100">
+              <label for="discovery-end">To year</label><input id="discovery-end" type="number" min="1600" max="2100">
+              <label><input id="discovery-open" type="checkbox"> Public preprints only</label>
+              <fieldset id="discovery-providers"><legend>Metadata providers</legend>
+                <label><input type="checkbox" value="crossref" checked> Crossref</label>
+                <label><input type="checkbox" value="arxiv" checked> arXiv</label>
+              </fieldset>
+              <label><input id="discovery-consent" type="checkbox"> Allow sending my search or DOI to the selected metadata providers</label>
+              <button type="submit">Search literature</button>
+            </form>
+            <form id="discovery-resolve">
+              <label for="discovery-doi">Look up DOI</label><input id="discovery-doi" maxlength="500" required>
+              <button type="submit">Resolve DOI</button>
+            </form>
+            <div class="paper-actions">
+              <button type="button" id="discovery-history">Load search history</button>
+              <button type="button" id="discovery-saved">Load saved strategies</button>
+            </div>
+          </div>
+          <ol class="matches" id="discovery-results"></ol>
+          <div class="paper-actions" id="discovery-pagination" hidden>
+            <button type="button" id="discovery-prev">Previous literature page</button>
+            <button type="button" id="discovery-next">Next literature page</button>
+          </div>
+          <form id="discovery-save" hidden>
+            <label for="discovery-name">Search strategy name</label>
+            <input id="discovery-name" maxlength="100" required>
+            <button type="submit">Save strategy</button>
+          </form>
+        </details>
         <form id="search-form">
           <label for="query">Keywords</label>
           <input id="query" name="query" type="search" maxlength="500" placeholder="e.g. evaluation benchmark" required>

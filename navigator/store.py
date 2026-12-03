@@ -127,6 +127,23 @@ COMPARISON_MIGRATION = (
     )""",
     "CREATE INDEX comparison_review_history ON comparison_reviews(comparison_id, id)",
 )
+DISCOVERY_MIGRATION = (
+    """CREATE TABLE discovery_cache (
+        cache_key TEXT PRIMARY KEY, response TEXT NOT NULL, fetched_at INTEGER NOT NULL
+    )""",
+    """CREATE TABLE discovery_history (
+        id INTEGER PRIMARY KEY, operation TEXT NOT NULL, filters TEXT NOT NULL, results TEXT NOT NULL,
+        strategy TEXT, created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+    )""",
+    """CREATE TABLE discovery_preprints (
+        arxiv_id TEXT PRIMARY KEY, observed_at INTEGER NOT NULL
+    )""",
+    """CREATE TABLE discovery_imports (
+        job_id TEXT NOT NULL REFERENCES ingestion_jobs(id) ON DELETE CASCADE, arxiv_id TEXT NOT NULL,
+        imported_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        PRIMARY KEY (job_id, arxiv_id)
+    )""",
+)
 PAPER_FIELDS = """id, filename, title, authors, page_count, pages_without_text,
                   parser_version, created_at, ocr"""
 
@@ -189,7 +206,11 @@ class Corpus:
                 for statement in COMPARISON_MIGRATION:
                     connection.execute(statement)
                 connection.execute("PRAGMA user_version = 7")
-            elif version != 7:
+            if version in {0, 1, 2, 3, 4, 5, 6, 7}:
+                for statement in DISCOVERY_MIGRATION:
+                    connection.execute(statement)
+                connection.execute("PRAGMA user_version = 8")
+            elif version != 8:
                 raise RuntimeError(f"Unsupported corpus schema version: {version}")
 
     def ready(self) -> None:

@@ -36,6 +36,7 @@ import uvicorn
 sys.path.insert(0, 'tests')
 from test_retrieval import SETTINGS, FakeTransport
 from test_orchestration import SETTINGS as RESEARCH_SETTINGS, envelope
+from test_discovery import SampleTransport
 from navigator.api import create_app
 import json
 def mock_research(_key, request):
@@ -50,7 +51,8 @@ def mock_research(_key, request):
                             if 'controlled chamber' in evidence['excerpt'] else [])
     return envelope({'claims': [claim]})
 uvicorn.run(create_app(embedding_settings=SETTINGS, embedding_transport=FakeTransport(),
-                       research_settings=RESEARCH_SETTINGS, research_transport=mock_research), fd=int(sys.argv[1]))
+                       research_settings=RESEARCH_SETTINGS, research_transport=mock_research,
+                       discovery_transport=SampleTransport()), fd=int(sys.argv[1]))
 """
 
 
@@ -85,7 +87,7 @@ def check_browser(url, directory, executable, screenshot, ocr_enabled, mock_prov
         page.get_by_role("button", name="Import PDFs").click()
         expect(page.get_by_text("quartz.pdf · duplicate")).to_be_visible()
 
-        query = page.get_by_label("Keywords")
+        query = page.get_by_role("searchbox", name="Keywords", exact=True)
         query.fill("benchmark")
         query.press("Enter")
         expect(page.get_by_text("2 matching passages")).to_be_visible()
@@ -183,12 +185,26 @@ def check_browser(url, directory, executable, screenshot, ocr_enabled, mock_prov
             explorer.get_by_role("button", name="Load comparison history").click()
             explorer.get_by_role("button", name="Open comparison 1").click()
             expect(explorer.get_by_text("Review: confirmed.", exact=False)).to_be_visible()
+            page.get_by_text("Academic literature discovery", exact=True).click()
+            discovery = page.locator("#literature-discovery")
+            discovery.get_by_label("Academic keywords").fill("optical trees")
+            discovery.get_by_label("Allow sending my search or DOI to the selected metadata providers").check()
+            discovery.get_by_role("button", name="Search literature", exact=True).click()
+            expect(discovery.get_by_role("link", name="Corpus study of optical trees")).to_be_visible()
+            discovery.get_by_label("Search strategy name").fill("Optical study search")
+            discovery.get_by_role("button", name="Save strategy").click()
+            expect(discovery.get_by_text("Saved strategy: Optical study search")).to_be_visible()
+            page.once("dialog", lambda dialog: dialog.accept())
+            discovery.get_by_role("button", name="Queue public preprint PDF").click()
+            expect(discovery.get_by_text("Follow it in the paper library.", exact=False)).to_be_visible()
         else:
             expect(page.get_by_text("Semantic search requires an embedding API configuration.")).to_be_visible()
             page.get_by_label("Question", exact=True).fill("What does the benchmark report?")
             page.get_by_role("button", name="Check evidence", exact=True).click()
             expect(page.get_by_text("Answer generation requires a research API configuration.", exact=False)).to_be_visible()
             expect(page.get_by_text("Candidate evidence", exact=True)).to_be_visible()
+            page.get_by_text("Academic literature discovery", exact=True).click()
+            expect(page.get_by_text("Academic discovery is disabled in server configuration.")).to_be_visible()
         if ocr_enabled:
             page.get_by_label("PDF files").set_input_files(directory / "scan.pdf")
             page.get_by_role("button", name="Import PDFs").click()
@@ -221,6 +237,8 @@ def main():
         env.pop("RPN_RESEARCH_MODEL", None)
         env.pop("RPN_RESEARCH_VERIFIER_MODEL", None)
         env.pop("RPN_RESEARCH_OPENAI_API_KEY", None)
+        env.pop("RPN_DISCOVERY_ENABLED", None)
+        env.pop("RPN_DISCOVERY_CONTACT", None)
         if args.tessdata:
             env.update(RPN_OCR_LANGUAGE="eng", TESSDATA_PREFIX=args.tessdata)
         else:
