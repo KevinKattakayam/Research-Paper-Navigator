@@ -170,6 +170,10 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
     async def index():
         return FileResponse(STATIC / "cloud.html")
 
+    @app.get("/readyz")
+    async def ready():
+        return {"status": "ready"}
+
     @app.post("/api/cloud/sign-in")
     async def sign_in(request: Request, credentials: Credentials):
         try:

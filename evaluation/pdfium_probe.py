@@ -113,6 +113,9 @@ def citation_preview(document, page_number, box, draw):
 
 
 def run():
+    mode = sys.argv[1] if len(sys.argv) > 1 else ""
+    if mode not in ("manifest", "extract", "preview", "citation-preview"):
+        raise ValueError("Choose extract, preview, citation-preview or manifest.")
     memory = 160 * 1024 * 1024
     resource.setrlimit(resource.RLIMIT_AS, (memory, memory))
     resource.setrlimit(resource.RLIMIT_CPU, (3, 3))
@@ -121,15 +124,17 @@ def run():
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
 
     import pypdfium2 as pdfium
-    from PIL import Image, ImageDraw
 
     codecs.lookup("utf-16-le")
     hashlib.sha256(b"").digest()
     re.compile(r"[^\r\n]+")
-    # Load the built-in RGB drawing and PNG paths before filesystem access is blocked.
-    image = Image.new("RGB", (8, 8))
-    ImageDraw.Draw(image).rectangle((1, 1, 5, 5), outline="red")
-    image.save(io.BytesIO(), format="PNG")
+    if mode in ("preview", "citation-preview"):
+        from PIL import Image, ImageDraw
+
+        # Load PNG dependencies before the filesystem is blocked.
+        image = Image.new("RGB", (8, 8))
+        ImageDraw.Draw(image).rectangle((1, 1, 5, 5), outline="red")
+        image.save(io.BytesIO(), format="PNG")
     confine()
     if not denied(lambda: open("/etc/hosts", "rb").close()) or not denied(lambda: socket.socket().close()):
         raise RuntimeError("PDFium confinement checks failed.")
@@ -140,16 +145,16 @@ def run():
     with pdfium.PdfDocument(source) as document:
         if not 1 <= len(document) <= MAX_PAGES:
             raise ValueError("The fixture exceeds the page limit.")
-        if sys.argv[1] == "manifest":
+        if mode == "manifest":
             manifest = json.dumps(native_manifest(pdfium, document, source), allow_nan=False)
             if len(manifest) > MAX_MANIFEST_BYTES:
                 raise ValueError("The evidence manifest exceeds its size limit.")
             print(manifest)
             return
-        if sys.argv[1] == "citation-preview" and len(sys.argv) == 7:
+        if mode == "citation-preview" and len(sys.argv) == 7:
             citation_preview(document, int(sys.argv[2]), tuple(map(float, sys.argv[3:])), ImageDraw)
             return
-        if sys.argv[1] not in ("extract", "preview"):
+        if mode == "citation-preview":
             raise ValueError("Choose extract, preview or manifest.")
         with closing(document[0]) as page:
             width, height = dimensions(page)
@@ -166,7 +171,7 @@ def run():
             x1, y1, x2, y2 = bbox
             if not (0 <= x1 < x2 <= width and 0 <= y1 < y2 <= height):
                 raise ValueError("The fixture requires unsupported page coordinate normalization.")
-            if sys.argv[1] == "extract":
+            if mode == "extract":
                 print(json.dumps({"page": 1, "pages": len(document), "quote": line, "bbox": bbox,
                                   "size": [width, height], "peak_rss_kib": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
                                   "filesystem_denied": True, "network_denied": True}))

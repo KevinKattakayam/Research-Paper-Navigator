@@ -8,6 +8,30 @@ let libraryRequest = 0;
 let discoveryRequest = 0;
 let evidenceRequest = 0;
 let capabilities = {};
+const toolLinks = [...byId("workspace-tools").querySelectorAll("a")];
+const compactLayout = matchMedia("(max-width: 43rem)");
+
+function closeCompactWorkspaceSelector() {
+  if (!compactLayout.matches) return;
+  byId("workspace-selector").open = false;
+  byId("workspace-title").focus();
+}
+
+function showTool(focus = false) {
+  const active = toolLinks.find((link) => !link.hidden && link.hash === location.hash) || toolLinks[0];
+  for (const link of toolLinks) {
+    const activePanel = link === active;
+    if (activePanel) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+    const panel = byId(link.hash.slice(1));
+    panel.hidden = !activePanel;
+    if (activePanel && focus && selected) panel.querySelector("h2").focus();
+  }
+}
+
+window.addEventListener("hashchange", () => {
+  if (location.hash !== "#main") showTool(true);
+});
 
 function clearPreview() {
   byId("citation-preview").hidden = true;
@@ -27,6 +51,7 @@ function showSession(signedIn) {
     clearPreview();
     byId("evidence-results").replaceChildren();
     selected = null;
+    byId("workspace-selector").open = true;
     document.documentElement.removeAttribute("data-theme");
     byId("papers").replaceChildren();
     byId("workspaces").replaceChildren();
@@ -75,9 +100,11 @@ async function loadLibrary(id) {
   const sequence = ++libraryRequest;
   byId("papers").replaceChildren();
   byId("empty-library").hidden = true;
+  byId("document-count").textContent = "—";
   try {
     const {documents} = await api(`/workspaces/${id}/pdfs`);
     if (sequence !== libraryRequest || selected !== id) return;
+    byId("document-count").textContent = documents.length;
     byId("empty-library").hidden = documents.length > 0;
     documents.filter((documentId) => uuid.test(documentId)).forEach((documentId, index) => {
       const row = document.createElement("li");
@@ -112,6 +139,7 @@ async function selectWorkspace(workspace) {
   byId("discovery-results").replaceChildren();
   byId("discovery-status").textContent = "";
   selected = workspace.id;
+  byId("pending-count").textContent = "—";
   byId("workspace-title").textContent = workspace.title;
   byId("workspace-detail").hidden = false;
   byId("empty-workspaces").hidden = true;
@@ -131,6 +159,7 @@ async function loadJobs(workspace) {
   list.replaceChildren();
   const result = await api(`/workspaces/${workspace}/pdfs/ingestion`);
   if (workspace !== selected) return;
+  byId("pending-count").textContent = result.jobs.filter(({state}) => state === "queued" || state === "processing").length;
   for (const job of result.jobs) {
     const item = document.createElement("li");
     const states = {queued: "Queued", processing: "Processing", ready: "Ready", failed: "Failed"};
@@ -149,7 +178,10 @@ async function dashboard() {
     button.type = "button";
     button.textContent = item.title;
     button.dataset.id = item.id;
-    button.addEventListener("click", run(button, () => selectWorkspace(item)));
+    button.addEventListener("click", run(button, async () => {
+      await selectWorkspace(item);
+      closeCompactWorkspaceSelector();
+    }));
     nav.append(button);
   });
   const item = workspaces.find(({id}) => id === selected) || workspaces[0];
@@ -183,6 +215,7 @@ submit(byId("create-workspace"), async (data) => {
   selected = workspace.id;
   byId("create-workspace").reset();
   await dashboard();
+  closeCompactWorkspaceSelector();
   status.textContent = "Workspace created.";
 });
 submit(settings, async (data) => {
@@ -323,12 +356,14 @@ try {
   ({csrf} = await api("/session"));
   showSession(Boolean(csrf));
   capabilities = await api("/capabilities");
-  byId("academic-discovery").hidden = !capabilities.discovery;
-  byId("evidence-search").hidden = !capabilities.lexical;
+  toolLinks.find((link) => link.hash === "#academic-discovery").hidden = !capabilities.discovery;
+  toolLinks.find((link) => link.hash === "#evidence-search").hidden = !capabilities.lexical;
   byId("external-research").hidden = !capabilities.gemini;
   byId("research-mode").hidden = !capabilities.gemini;
   byId("ingestion-status").hidden = !capabilities.ingestion;
   byId("fixture-upload").hidden = !capabilities.fixture_uploads;
+  byId("processing-metric").hidden = !capabilities.ingestion;
+  showTool();
   if (csrf) await dashboard();
 } catch (error) {
   if (!csrf) showSession(false);

@@ -8,39 +8,61 @@
   <script type="module" src="/cloud-assets/workspace.js"></script>
 </head>
 <body>
+  <a href="#main" class="skip-link">Skip to content</a>
   <header>
     <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">R</span> Research Paper Navigator</a>
     <button id="sign-out" type="button" hidden>Sign out</button>
   </header>
-  <main>
+  <main id="main" tabindex="-1">
     <section id="sign-in" class="login" aria-labelledby="login-title" hidden>
-      <div><h1 id="login-title">Your research, in one workspace.</h1>
-      <p>Keep your papers organized and open your private library from any browser.</p></div>
+      <div class="intro"><h1 id="login-title">Your research, in one workspace.</h1>
+      <p>Search the papers in your private library and trace each result to the exact passage on the page.</p>
+      <dl class="benefits">
+        <div><dt>Private paper library</dt><dd>Your workspace keeps papers and evidence together.</dd></div>
+        <div><dt>Verifiable citations</dt><dd>Open a source at the cited page or inspect the highlighted passage.</dd></div>
+      </dl>
+      <p class="note">This staging release accepts a preapproved PDF. Sign in with a provisioned account.</p></div>
       <form id="sign-in-form">
         <h2>Sign in</h2>
         <label>Email<input name="email" type="email" autocomplete="username" required maxlength="254"></label>
         <label>Password<input name="password" type="password" autocomplete="current-password" required maxlength="1024"></label>
         <button class="primary" type="submit">Sign in</button>
-        <p class="note">Staging access is available to provisioned accounts.</p>
       </form>
     </section>
     <section id="dashboard" class="dashboard" aria-label="Research dashboard" hidden>
       <aside>
-        <h2>Workspaces</h2>
-        <nav id="workspaces" aria-label="Workspaces"></nav>
-        <form id="create-workspace">
-          <label for="workspace-name">New workspace</label>
-          <input id="workspace-name" name="title" maxlength="100" required placeholder="Workspace name">
-          <button class="primary" type="submit">Create workspace</button>
-        </form>
+        <details id="workspace-selector" open>
+          <summary>Workspaces</summary>
+          <nav id="workspaces" aria-label="Workspaces"></nav>
+          <form id="create-workspace">
+            <label for="workspace-name">New workspace</label>
+            <input id="workspace-name" name="title" maxlength="100" required placeholder="Workspace name">
+            <button class="primary" type="submit">Create workspace</button>
+          </form>
+        </details>
       </aside>
       <div class="workspace">
-        <h1 id="workspace-title">Research dashboard</h1>
+        <h1 id="workspace-title" tabindex="-1">Research dashboard</h1>
         <p id="empty-workspaces">Create a workspace to get started.</p>
         <div id="workspace-detail" hidden>
-          <section aria-labelledby="library-heading">
-            <h2 id="library-heading">Paper library</h2>
-            <p class="note">Uploads will be available after hosted document parsing passes validation.</p>
+          <nav id="workspace-tools" aria-label="Research tools">
+            <a href="#overview" aria-current="page">Overview</a>
+            <a href="#library">Paper library</a>
+            <a href="#evidence-search" hidden>Research assistant</a>
+            <a href="#academic-discovery" hidden>Academic discovery</a>
+            <a href="#settings">Settings</a>
+          </nav>
+          <section id="overview" aria-labelledby="overview-heading">
+            <h2 id="overview-heading" tabindex="-1">Workspace overview</h2>
+            <dl class="metrics">
+              <div><dt>Stored PDFs</dt><dd id="document-count">—</dd></div>
+              <div id="processing-metric" hidden><dt>Ingestion jobs pending</dt><dd id="pending-count">—</dd></div>
+            </dl>
+            <p class="note">Open the paper library to manage sources or use the research assistant to find exact passages.</p>
+          </section>
+          <section id="library" aria-labelledby="library-heading" hidden>
+            <h2 id="library-heading" tabindex="-1">Paper library</h2>
+            <p class="note">The staging library accepts one approved PDF fixture.</p>
             <p id="empty-library" hidden>This workspace has no PDFs yet.</p>
             <ul id="papers"></ul>
             <form id="fixture-upload" hidden>
@@ -54,7 +76,7 @@
             </section>
           </section>
           <section id="evidence-search" aria-labelledby="evidence-heading" hidden>
-            <h2 id="evidence-heading">Research assistant</h2>
+            <h2 id="evidence-heading" tabindex="-1">Research assistant</h2>
             <form id="evidence-form">
               <label>Words or phrases<input name="query" required maxlength="300"></label>
               <label id="external-research" hidden><span><input name="external" type="checkbox"> Ask Gemini using approved public fixtures. The question must contain no personal or confidential information.</span></label>
@@ -70,7 +92,7 @@
             <figure id="citation-preview" hidden><img id="citation-image" alt="PDF page with the selected citation outlined"></figure>
           </section>
           <section id="academic-discovery" aria-labelledby="discovery-heading" hidden>
-            <h2 id="discovery-heading">Academic discovery</h2>
+            <h2 id="discovery-heading" tabindex="-1">Academic discovery</h2>
             <form id="discovery-form">
               <label>Keywords<input name="query" required maxlength="300"></label>
               <label>Provider<select name="provider"><option value="crossref">Crossref</option><option value="arxiv">arXiv</option></select></label>
@@ -80,8 +102,8 @@
             <p id="discovery-status" class="note" role="status"></p>
             <ul id="discovery-results"></ul>
           </section>
-          <section aria-labelledby="settings-heading">
-            <h2 id="settings-heading">Workspace settings</h2>
+          <section id="settings" aria-labelledby="settings-heading" hidden>
+            <h2 id="settings-heading" tabindex="-1">Workspace settings</h2>
             <form id="workspace-settings">
               <label>Name<input name="title" maxlength="100" required></label>
               <label>Theme<select name="theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>

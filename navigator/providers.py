@@ -98,6 +98,10 @@ def openai_json(resource: str, key: str, payload: dict) -> dict:
     request = Request(f"https://api.openai.com/v1/{resource}", data=json.dumps(payload).encode(), headers={
         "Authorization": f"Bearer {key}", "Content-Type": "application/json",
     })
+    return bounded_json(request)
+
+
+def bounded_json(request: Request) -> dict:
     opener = build_opener(ProxyHandler({}), NoRedirect())
     try:
         deadline = monotonic() + 10

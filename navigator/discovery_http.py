@@ -9,7 +9,7 @@ from http.client import HTTPSConnection, HTTPException
 from threading import Lock
 from time import monotonic, sleep
 
-from navigator.pdf import MAX_PDF_BYTES
+from navigator.pdf_types import MAX_PDF_BYTES
 
 TARGETS = {
     "crossref": ("api.crossref.org", "crossref", 1.0, 2 * 1024 * 1024, {"application/json"}),

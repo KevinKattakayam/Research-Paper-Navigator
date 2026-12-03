@@ -1,9 +1,11 @@
 """Exercise the backend-only PDF pilot against disposable Supabase Auth accounts."""
 
+import argparse
 import getpass
 import hashlib
 import json
 import os
+import re
 import secrets
 import sys
 from contextlib import ExitStack
@@ -13,6 +15,7 @@ from urllib.error import HTTPError
 from urllib.request import Request
 from uuid import UUID
 
+import httpx2
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -33,13 +36,29 @@ def require(condition, label):
         raise AcceptanceFailure(label, "Hosted acceptance assertion failed.")
 
 
-def web_pipeline(auth, workspaces, repo, accounts, fixture, interpreter):
-    origin = "https://localhost"
+def disposable_render_origin(value):
+    if re.fullmatch(r"https://rpn-cloud-staging-[a-z0-9][a-z0-9-]{0,42}\.onrender\.com", value) is None:
+        raise argparse.ArgumentTypeError("Use the exact HTTPS origin of a disposable rpn-cloud-staging service.")
+    return value
+
+
+def web_pipeline(auth, workspaces, repo, accounts, fixture, interpreter, render_origin=None):
+    origin = render_origin or "https://localhost"
     digest = hashlib.sha256(fixture).hexdigest()
-    app = create_cloud_app(auth, workspaces, repo, origin=origin, lexical_enabled=True,
-                           ingestion_enabled=True, allowed_upload_hashes={digest}, preview_interpreter=interpreter)
-    observer = create_cloud_app(auth, workspaces, repo, origin=origin, preview_interpreter=interpreter)
-    with TestClient(app, base_url=origin) as owner, TestClient(observer, base_url=origin) as other:
+    with ExitStack() as clients:
+        if render_origin:
+            owner, other = (
+                clients.enter_context(httpx2.Client(base_url=origin, follow_redirects=False,
+                                                  trust_env=False, timeout=15)) for _ in range(2)
+            )
+            ready = owner.get("/readyz")
+            require(ready.status_code == 200 and ready.json() == {"status": "ready"}, "Render staging readiness")
+        else:
+            app = create_cloud_app(auth, workspaces, repo, origin=origin, lexical_enabled=True,
+                                   ingestion_enabled=True, allowed_upload_hashes={digest}, preview_interpreter=interpreter)
+            observer = create_cloud_app(auth, workspaces, repo, origin=origin, preview_interpreter=interpreter)
+            owner = clients.enter_context(TestClient(app, base_url=origin))
+            other = clients.enter_context(TestClient(observer, base_url=origin))
         for browser, (email, password) in zip((owner, other), accounts, strict=True):
             login = browser.post("/api/cloud/sign-in", json={"email": email, "password": password},
                                  headers={"Origin": origin})
@@ -58,6 +77,16 @@ def web_pipeline(auth, workspaces, repo, accounts, fixture, interpreter):
         document = UUID(first.json()["id"])
         again = owner.post(f"{base}/pdfs", content=fixture, headers=pdf_headers)
         require(again.status_code == 202 and again.json() == {"id": str(document)}, "Duplicate fixture reused")
+        url = f"{base}/pdfs/{document}"
+        pdf = owner.get(url)
+        require(pdf.status_code == 200 and pdf.content == fixture and pdf.headers.get("cache-control") == "private, no-store",
+                "Application PDF delivers exact bytes with no-store")
+        partial = owner.get(url, headers={"Range": "bytes=0-4"})
+        require(partial.status_code == 206 and partial.content == b"%PDF-", "Application PDF byte range")
+        require(other.get(url).status_code == 404, "Cross-account application PDF denied")
+        if render_origin:
+            with httpx2.Client(base_url=origin, follow_redirects=False, trust_env=False, timeout=15) as anonymous:
+                require(anonymous.get(url).status_code == 401, "Anonymous application PDF denied")
         deadline = monotonic() + 35
         while True:
             response = owner.get(f"{base}/pdfs/ingestion")
@@ -80,6 +109,7 @@ def web_pipeline(auth, workspaces, repo, accounts, fixture, interpreter):
                 "Confined exact citation preview")
         require(other.get(preview).status_code == 404, "Cross-account preview denied")
         require(owner.delete(f"{base}/pdfs/{document}").status_code == 204, "Delete indexed PDF")
+        require(owner.get(url).status_code == 404, "Previously obtained application PDF URL denied")
         require(owner.get(preview).status_code == 404 and owner.post(path, json={"query": "staging fixture"}).json() == [],
                 "Deleted evidence and highlights are inaccessible")
         require(owner.delete(base).status_code == 204, "Pipeline workspace cleanup")
@@ -117,7 +147,7 @@ def direct_rpc_denied(repository, bearer, principal, workspace, document):
         require(error.code in (401, 403, 404), "Direct byte RPC access")
 
 
-def run(key, secret, sql, *, interpreter=None):
+def run(key, secret, sql, *, interpreter=None, render_origin=None):
     repo = PrivatePdfRepository(ORIGIN, key, secret)
     app = FastAPI()
     app.include_router(private_pdf_router(repo))
@@ -144,7 +174,9 @@ def run(key, secret, sql, *, interpreter=None):
             workspace = workspaces.create(owner, "Backend-only PDF acceptance fixture").id
         base = f"/api/cloud/workspaces/{workspace}/pdfs"
         fixture = synthetic_pdf()
-        pipeline_workspace = web_pipeline(auth, workspaces, repo, accounts, fixture, interpreter) if interpreter else None
+        pipeline_workspace = None
+        if render_origin or interpreter:
+            pipeline_workspace = web_pipeline(auth, workspaces, repo, accounts, fixture, interpreter, render_origin)
         with TestClient(app) as browser:
             with operation("Owner upload and range viewing"):
                 created = browser.post(base, headers=owner_headers | {"Content-Type": "application/pdf"}, content=fixture)
@@ -207,6 +239,9 @@ select not exists (select 1 from rpn_cloud.private_pdf_jobs where workspace_id =
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--render-origin", type=disposable_render_origin)
+    options = parser.parse_args()
     if not sys.stdin.isatty() or not sys.stderr.isatty():
         raise SystemExit("Run in your terminal for hidden key prompts.")
     try:
@@ -226,7 +261,7 @@ select to_regclass('rpn_cloud.private_pdfs') is not null
         key = getpass.getpass("Staging publishable key: ").strip()
         secret = getpass.getpass("Temporary staging backend key: ").strip()
         worker = os.environ.get("RPN_STAGING_PDFIUM_INTERPRETER")
-        run(key, secret, sql, interpreter=Path(worker) if worker else None)
+        run(key, secret, sql, interpreter=Path(worker) if worker else None, render_origin=options.render_origin)
     except Exception as error:
         raise SystemExit("\n".join(failure_reports(error)) or f"Hosted acceptance stopped ({type(error).__name__}).") from None
 
