@@ -361,3 +361,9 @@ Verified a clean `5bcc89f` before changes. The initial baseline command overlapp
 - `python3 -m compileall -q navigator evaluation`, `node --check` for each frontend asset, and `git diff --check` passed.
 
 The Linux worker, local release, public redistribution, operator deployment, live provider and scientific accuracy gates have separate decisions in the [release matrix](RELEASE_ACCEPTANCE.md). This work ran no local models, OCR, live inference or academic-provider operations.
+
+## Evidence guard and adaptive retrieval optimization
+
+- The unchanged publisher and SciFact baselines were rerun with `python -m evaluation.public_pdfs /tmp/rpn-public-rc` and `python -m evaluation.scifact_lexical /tmp/rpn-public-rc/scifact.tar.gz` using the locked virtual environment. Historical ranks, context and SciFact metrics reproduced exactly. See the [failure analysis](BENCHMARK_FAILURE_ANALYSIS.md).
+- The restricted-shell baseline and targeted TestClient invocations reached exit 124 without test results. The authorized offline regression completed with `env -i PATH=/usr/bin:/bin PYTHONDONTWRITEBYTECODE=1 timeout 150 /tmp/rpn-dev-lock-q2rFZQ/bin/python -m pytest -q --tb=short`. Result 115 passed, two OCR skips and zero warnings in 58.25 s.
+- A cProfile run of 48 adaptive searches identified per-anchor connections and queries as the main extra cost. Batched SQL retained identical ranks and context IDs on eight queries. Warm median/p95 fell from 24.53/27.15 ms to 8.88/9.70 ms over 120 observations per version. BM25 warm median stayed near 4.5 ms. [Methodology](PERFORMANCE_REPORT.md)

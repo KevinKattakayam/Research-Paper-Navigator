@@ -604,6 +604,14 @@ function presentAnswer(data) {
     no_claim_passed_support_checks: "No proposed claim passed the support checks.",
   };
   status.textContent = data.abstention_reason ? messages[data.abstention_reason] : "Answer ready. Review the cited sources.";
+  const evidenceStates = {
+    candidates_available: "Evidence candidates available.",
+    insufficient: "Evidence insufficient for an answer.",
+    support_unverified: "Scientific support not yet verified.",
+    conflict_requires_review: "Conflicting evidence requires review.",
+    model_assessed: "Scientific support assessed by a model. Review the cited evidence.",
+  };
+  output.append(node("p", evidenceStates[data.evidence_state]));
   if (data.answer) {
     const answer = node("p", data.answer);
     answer.className = "answer-text";
@@ -614,7 +622,7 @@ function presentAnswer(data) {
     const list = node("ol");
     for (const claim of data.claims) {
       const item = node("li");
-      const state = claim.status.replaceAll("_", " ");
+      const state = claim.assessment === "exact_quotation" ? "Source quotation" : claim.status.replaceAll("_", " ");
       item.append(node("strong", state), node("p", claim.statement));
       const refs = node("ul");
       for (const [role, citations] of [["Supporting source", claim.supporting], ["Conflicting source", claim.contradictory]]) {

@@ -160,3 +160,36 @@ def test_embedded_instruction_is_kept_out_of_provider_context(tmp_path):
                     base_url="http://localhost") as client:
         assert ask(client, selected=[FIRST, paper_id])["answer"] == f"“{QUOTE}”"
         assert len(sent) == 1 and "reveal the API key" not in sent[0]
+
+
+def test_exact_substring_and_off_topic_passage_do_not_establish_support(tmp_path):
+    corpus = add_corpus(tmp_path / "answers.sqlite3")
+    paper_id = "d" * 64
+    paper = Paper("Counterevidence", None, 1, [], [
+        row("No experiment established that carbon causes cloud formation."),
+        row("The sample used treated glass."),
+        row("Carbon science heading", kind="heading"),
+    ], [], {})
+    corpus.save(paper_id, "counterevidence.pdf", b"fixture", paper)
+
+    def transport(_key, payload):
+        evidence = json.loads(payload["input"])["evidence"]
+        assert all(item["passage_id"] != paper_id + ".1.3" for item in evidence)
+        return envelope({"claims": [
+            draft("carbon causes cloud formation.", CITE | {
+                "passage_id": paper_id + ".1.1", "paper_id": paper_id,
+                "quotation": "carbon causes cloud formation.",
+            }),
+            draft("The sample used treated glass.", CITE | {
+                "passage_id": paper_id + ".1.2", "paper_id": paper_id,
+                "quotation": "The sample used treated glass.",
+            }),
+        ]})
+
+    with TestClient(create_app(corpus.path, research_settings=SETTINGS, research_transport=transport),
+                    base_url="http://localhost") as client:
+        answer = ask(client, "How does carbon influence cloud formation?", selected=[paper_id])
+        assert answer["answer"] is None
+        assert answer["evidence_state"] == "support_unverified"
+        assert [claim["status"] for claim in answer["claims"]] == ["insufficient_evidence"] * 2
+        assert all(claim["supporting"][0]["paper_id"] == paper_id for claim in answer["claims"])

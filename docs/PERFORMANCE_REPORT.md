@@ -36,3 +36,14 @@ The first restricted-shell attempt timed out with exit 124 before emitting measu
 Three licensed publisher PDFs spanning 33 pages produced 456 passages. Single-paper ingestion took 0.745–2.483 s, and checked cited PNGs took 365–418 ms. Median search latency was 4.872 ms for BM25 and 24.016 ms for adaptive lexical retrieval in this small corpus. These results use the confined worker after the larger-input fix.
 
 The independent SciFact development run used 5,183 abstracts and 300 claims. Median query time for claims with labeled evidence was 14.158 ms for title-and-abstract BM25. The SciFact evaluator peaked at 53,724 KiB RSS. This measures a standalone SQLite workload. [Commands, scope and raw results](REAL_DATA_EVALUATION.md)
+
+## Batched adaptive context lookup
+
+Paired measurements used the same three publisher PDFs, the same eight queries and the same host and Python environment. Each profile had eight first-pass requests and 120 subsequent warm requests. The database was already populated, so “first pass” refers to the first measured query pass and does not describe an OS cold cache or a process startup. Both implementations returned identical ordered ranked and context IDs.
+
+| Profile | First median / p95 before | First median / p95 after | Warm median / p95 before | Warm median / p95 after |
+| --- | --- | --- | --- | --- |
+| BM25 | 4.43 / 5.79 ms | 4.64 / 4.97 ms | 4.46 / 5.72 ms | 4.48 / 5.44 ms |
+| Adaptive | 24.60 / 29.30 ms | 8.98 / 9.67 ms | 24.53 / 27.15 ms | 8.88 / 9.70 ms |
+
+Adaptive warm median fell 64% on this workload. Both configurations still retrieve five of six reviewed passages within ten results. The first-pass p95 reflects the maximum of eight observations. Requests do not include HTTP or provider time. Use `python -m evaluation.retrieval_timing "$PRIVATE_PDF_DIR"` in the verified environment to repeat the timing protocol. [Failure analysis](BENCHMARK_FAILURE_ANALYSIS.md)

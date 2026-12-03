@@ -198,6 +198,8 @@ class AnswerResponse(BaseModel):
     evidence: list[TracedMatch]
     intent: str
     evidence_sufficiency: Literal["candidate", "partial", "insufficient"]
+    evidence_state: Literal["candidates_available", "insufficient", "support_unverified",
+                            "conflict_requires_review", "model_assessed"]
     warnings: list[dict[str, str | None]]
     abstention_reason: str | None
     uncertainty: str

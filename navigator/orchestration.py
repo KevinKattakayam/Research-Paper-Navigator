@@ -106,33 +106,58 @@ def _family_papers(corpus: Corpus, scope, title, author):
     return [row["id"] for row in rows]
 
 
-def _context(corpus: Corpus, anchor: dict, radius: int, parent: bool, section: str | None):
+def _context(corpus: Corpus, anchors: list[dict], radius: int, parent: bool, section: str | None):
+    if not anchors:
+        return
+    values = ",".join("(?, ?)" for _ in anchors)
+    params = [value for anchor in anchors for value in (anchor["id"], anchor["paper_id"])]
     with corpus.connect() as db:
-        heading = db.execute(
-            """SELECT ordinal FROM passages WHERE paper_id = ? AND ordinal <= ? AND kind = 'heading'
-               ORDER BY ordinal DESC LIMIT 1""", (anchor["paper_id"], anchor["ordinal"]),
-        ).fetchone()
-        next_heading = db.execute(
-            """SELECT ordinal FROM passages WHERE paper_id = ? AND ordinal > ? AND kind = 'heading'
-               ORDER BY ordinal LIMIT 1""", (anchor["paper_id"], anchor["ordinal"]),
-        ).fetchone()
-        lower = heading[0] if heading else 1
-        upper = next_heading[0] - 1 if next_heading else anchor["ordinal"] + radius
-        nearby = db.execute(
-            """SELECT p.*, papers.filename FROM passages p JOIN papers ON papers.id = p.paper_id
-               WHERE p.paper_id = ? AND p.ordinal BETWEEN ? AND ? AND p.ordinal <> ?
-                 AND p.section IS ? AND abs(p.page - ?) <= ? ORDER BY abs(p.ordinal - ?), p.ordinal""",
-            (anchor["paper_id"], max(lower, anchor["ordinal"] - radius), min(upper, anchor["ordinal"] + radius),
-             anchor["ordinal"], anchor["section"], anchor["page"], int(heading is not None), anchor["ordinal"]),
+        rows = db.execute(
+            f"""WITH requested(id, paper_id) AS (VALUES {values}),
+                anchors AS MATERIALIZED (
+                  SELECT p.id, p.paper_id, p.ordinal, p.section, p.page,
+                    (SELECT ordinal FROM passages WHERE paper_id=p.paper_id AND ordinal<=p.ordinal
+                      AND kind='heading' ORDER BY ordinal DESC LIMIT 1) AS heading,
+                    (SELECT ordinal FROM passages WHERE paper_id=p.paper_id AND ordinal>p.ordinal
+                      AND kind='heading' ORDER BY ordinal LIMIT 1) AS next_heading
+                  FROM requested r JOIN passages p ON p.id=r.id AND p.paper_id=r.paper_id
+                ),
+                nearby AS MATERIALIZED (
+                  SELECT a.id AS anchor_id, p.ordinal AS ordinal, p.id AS passage_id,
+                         abs(p.ordinal-a.ordinal) AS distance, 0 AS extra, p.ordinal=a.heading AS is_parent
+                  FROM anchors a JOIN passages p ON p.paper_id=a.paper_id
+                  WHERE p.ordinal BETWEEN max(coalesce(a.heading, 1), a.ordinal-?)
+                                      AND min(coalesce(a.next_heading-1, a.ordinal+?), a.ordinal+?)
+                    AND p.ordinal<>a.ordinal AND p.section IS a.section
+                    AND abs(p.page-a.page)<=(a.heading IS NOT NULL)
+                ),
+                expanded AS (
+                  SELECT * FROM nearby
+                  UNION ALL
+                  SELECT a.id, p.ordinal, p.id, 0, 1, 1
+                  FROM anchors a JOIN passages p ON p.paper_id=a.paper_id AND p.ordinal=a.heading
+                  WHERE ? AND a.heading<>a.ordinal
+                    AND NOT EXISTS (SELECT 1 FROM nearby n WHERE n.anchor_id=a.id AND n.ordinal=a.heading)
+                )
+                SELECT e.anchor_id, e.is_parent, e.extra, p.*, papers.filename
+                FROM expanded e JOIN passages p ON p.id=e.passage_id
+                  JOIN papers ON papers.id=p.paper_id
+                ORDER BY e.extra, e.distance, e.ordinal""",
+            [*params, radius, radius, radius, int(parent)],
         ).fetchall()
-        if parent and heading and lower != anchor["ordinal"] and all(row["ordinal"] != lower for row in nearby):
-            row = db.execute(
-                """SELECT p.*, papers.filename FROM passages p JOIN papers ON papers.id = p.paper_id
-                   WHERE p.paper_id = ? AND p.ordinal = ?""", (anchor["paper_id"], lower),
-            ).fetchone()
-            if row and (section is None or row["section"] and row["section"].casefold() == section.casefold()):
-                nearby.append(row)
-    return [(_passage(row), "section_parent" if row["ordinal"] == lower and heading else "neighbor") for row in nearby]
+    by_anchor = defaultdict(list)
+    for row in rows:
+        if row["extra"] and section is not None and (
+                row["section"] is None or row["section"].casefold() != section.casefold()):
+            continue
+        item = _passage(row)
+        anchor_id = item.pop("anchor_id")
+        relation = "section_parent" if item.pop("is_parent") else "neighbor"
+        del item["extra"]
+        by_anchor[anchor_id].append((item, relation))
+    for anchor in anchors:
+        for item, relation in by_anchor[anchor["id"]]:
+            yield anchor["id"], item, relation
 
 
 def _round_robin(items: list[dict]) -> list[dict]:
@@ -239,13 +264,13 @@ def orchestrate(corpus: Corpus, engine: RetrievalEngine | None, *, question: str
     context = []
     if options.parent or options.neighbors:
         emitted = {item["id"] for item in selected}
-        for anchor in selected[:MAX_EXPANSION_ANCHORS]:
-            for item, relation in _context(corpus, anchor, options.neighbors, options.parent, section):
-                if item["id"] in emitted:
-                    continue
-                trace[item["id"]].append({"stage": relation, "anchor_id": anchor["id"]})
-                context.append(item)
-                emitted.add(item["id"])
+        for anchor_id, item, relation in _context(
+                corpus, selected[:MAX_EXPANSION_ANCHORS], options.neighbors, options.parent, section):
+            if item["id"] in emitted:
+                continue
+            trace[item["id"]].append({"stage": relation, "anchor_id": anchor_id})
+            context.append(item)
+            emitted.add(item["id"])
         stages.append({"stage": "section_expansion", "state": "applied"})
     return {"mode": mode, "effective_mode": base["effective_mode"], "reason": base.get("reason"),
             "queries": [query, *applied_refinements],
