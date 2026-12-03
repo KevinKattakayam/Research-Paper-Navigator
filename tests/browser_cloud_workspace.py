@@ -107,6 +107,9 @@ def run_browser_checks(origin, screenshots, *, browser_executable="/usr/bin/goog
             expect(page.locator("html")).to_have_attribute("data-theme", "dark")
             page.get_by_role("link", name="Overview").click()
             expect(page.get_by_role("heading", name="Workspace overview")).to_be_focused()
+            expect(page.locator("#document-count")).to_have_text("1")
+            if hosted:
+                expect(page.locator("#pending-count")).to_have_text("0")
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             page.screenshot(path=screenshots / f"workspace-{width}.png", full_page=True)
             if hosted:
