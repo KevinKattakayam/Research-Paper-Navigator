@@ -301,3 +301,7 @@ Implemented explicit account provisioning and session security, workspace dispat
 | `env -i PATH=/usr/bin:/bin PIP_NO_CACHE_DIR=1 /tmp/rpn-dev-lock-q2rFZQ/bin/python -m pip check`, asset `node --check` and `git diff --check` | Passed. An initial package-check invocation reported an unwritable cache directory. Disabling the package cache removed that warning. |
 
 The first focused security test run tried embedding indexing without its explicit consent field and received a 422. The corrected fixtures provide consent and verify that workspace authorization still blocks unrelated or unauthorized operations. No OCR, local models, live inference or academic-provider requests ran. The credential-free fixture deployment and session boundary are verified. Full production hardening, independent security review and representative scientific evaluation remain pending.
+
+## Milestone K5 — repository privacy
+
+`env -i PATH=/usr/bin:/bin PYTHONDONTWRITEBYTECODE=1 timeout 45 python3 scripts/audit_repository_privacy.py` completed at `e0eb696`. It examined 469 distinct historical text blobs with zero matches for its bounded credential patterns. The legacy SQLite database contained 129 source excerpts, 129 embedding IDs and one email-shaped text metadata value. Four index files total 16,800,100 bytes. No stored value was printed. The [privacy audit](REPOSITORY_PRIVACY_AUDIT.md) records scan exclusions and the open redistribution gate. No legacy artifact or Git history was removed.

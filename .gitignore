@@ -12,3 +12,13 @@ figures/
 sample_papers/
 *.pdf
 *.sqlite3*
+*.sqlite
+*.sqlite-*
+*.db
+*.db-*
+*.gguf
+*.safetensors
+*.onnx
+*.ckpt
+*.pt
+*.pth

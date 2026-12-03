@@ -15,12 +15,9 @@ HTTP PDF extraction and rendering now use resource-bounded child processes. Job 
 
 Milestone J2 connects ordered report composition and review to current scoped artifacts and workflow checkpoints. Reports export Markdown, HTML, JSON, CSV, BibTeX and RIS. Report families support revision history, citation navigation, stale export rejection and source erasure. The major functional scope is frozen.
 
-Begin Milestone K with a server-side access inventory before introducing a workspace selector.
+K1–K5 verified the route inventory, HTTPS account mode, workspace partition, durable authorization and read-only repository privacy audit. Schema 18 adds actors to jobs and approvals. The supported application offers trusted loopback mode and an opt-in authenticated deployment. Tracked historical Chroma artifacts contain excerpts and metadata. Redistribution clearance and any history remediation require separate authorization.
 
-```bash
-rg -n '@app\.(get|post|delete)|include_router|IngestionQueue|WorkflowQueue|Corpus\(' navigator/api.py
-rg -n 'def (router|create_app|running|_visible|cache)|StaticFiles|provider_usage' navigator
-```
-Design an explicit ownership assignment for schema 17 databases, preserve loopback single-user mode, and apply authorization to every route and worker before reporting authenticated isolation. Validate with two independent users and workspace fixtures. The current selected-paper scope does not authenticate users. Accessibility, operational release, live provider validation and representative scientific evaluation are pending. Live inference requires explicit authorization and an agreed budget.
+Continue with the existing frontend. Inventory panel interactions with `rg -n 'scrollIntoView|\.focus\(|aria-labelledby' navigator/web`. Group the current tools into research stages, preserve exact citation navigation, and validate every browser mode at narrow and wide widths. Live provider validation and representative scientific evaluation remain pending and require explicit authorization for inference and an agreed budget.
+
 
 See [acceptance coverage](FEATURE_MATRIX.md), [validation](VALIDATION_LOG.md) and [decisions](DECISIONS.md).
