@@ -212,3 +212,11 @@ No live model or academic provider calls, local inference or OCR execution ran. 
 | `node --check navigator/web/assets/experiment.js` and `git diff --check` | Passed. |
 
 The checklist checks documented structure and evidence presence. Research design quality, feasibility, practical access and reported assumptions require human investigation. No local AI, OCR, live inference or live academic provider ran. Only synthetic fixtures and mocked providers were used for acceptance.
+
+### TestClient transport follow-up
+
+A temporary HTTPX2 2.17.0 trial passed all 83 tests with two intentional OCR skips and no warning. The dev lock now pins HTTPX2 and HTTPCore2 2.17.0 and Truststore 0.10.5, using the existing locked AnyIO, h11 and IDNA versions. The application runtime lock is unchanged.
+
+A fresh Python 3.12 virtual environment installed the updated lock with `python -m pip install --only-binary=:all: -r requirements-dev.lock`. `python -m pip check` reported no broken requirements. The clean-environment `python -m pytest -q` run passed 83 tests in 10.48 s, two OCR tests skipped, zero warnings. The original exit 124 remains a separately recorded shell timeout during TestClient startup under restricted execution.
+
+Both Chromium workflows also passed with the clean lock via `env -i PATH=/usr/bin:/bin PYTHONDONTWRITEBYTECODE=1 python3 tests/browser_smoke.py --app-python /tmp/rpn-dev-lock-q2rFZQ/bin/python --browser-executable /usr/bin/google-chrome`, with and without `--mock-provider`.
