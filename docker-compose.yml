@@ -4,6 +4,10 @@ services:
     mem_limit: 768m
     cpus: 2.0
     environment:
+      - RPN_MODE
+      - RPN_AUTH_ROOT
+      - RPN_AUTH_ORIGIN
+      - FORWARDED_ALLOW_IPS
       - RPN_EMBEDDING_PROVIDER
       - RPN_OPENAI_API_KEY
       - RPN_EMBEDDING_MODEL

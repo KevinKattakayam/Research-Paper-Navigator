@@ -6,6 +6,7 @@ from fastapi import APIRouter, Response
 from fastapi.responses import JSONResponse
 
 from navigator import literature
+from navigator.auth import ACTOR
 
 
 def domain_error(status):
@@ -71,7 +72,7 @@ def router(corpus, discovery_service):
 
     @api.post("/{review_id}/candidates/{candidate_id}/screen", status_code=201)
     def screen(review_id: literature.Key, candidate_id: literature.Key, request: literature.Screening):
-        return literature.screen(corpus, review_id, candidate_id, request)
+        return literature.screen(corpus, review_id, candidate_id, request, reviewer=ACTOR.get() or "local_researcher")
 
     @api.post("/{review_id}/candidates/{candidate_id}/extract", status_code=201)
     def extract(review_id: literature.Key, candidate_id: literature.Key, request: literature.Extraction):

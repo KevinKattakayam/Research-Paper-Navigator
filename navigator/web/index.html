@@ -21,9 +21,18 @@
   <script src="/assets/reports.js" defer></script>
 </head>
 <body>
-  <header class="topbar"><a href="/">Research Paper Navigator</a><span>Local workspace</span></header>
+  <header class="topbar">
+    <a href="/">Research Paper Navigator</a>
+    <span id="workspace-mode">Trusted local workspace</span>
+    <button id="workspace-sign-out" type="button" hidden>Sign out</button>
+  </header>
   <main>
-    <div class="intro"><h1>Evidence workspace</h1><p>Build a paper library and find passages you can trace to the source.</p></div>
+    <div class="intro">
+      <h1>Evidence workspace</h1>
+      <p>Build a paper library and find passages you can trace to the source.</p>
+      <p id="local-mode-warning">Trusted local mode is for one researcher on a private loopback connection.</p>
+      <p id="workspace-account-error" role="status" hidden></p>
+    </div>
     <div class="workspace">
       <aside class="panel" aria-labelledby="library-title">
         <h2 id="library-title">Paper library</h2>

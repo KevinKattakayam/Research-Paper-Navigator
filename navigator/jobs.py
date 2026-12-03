@@ -7,6 +7,7 @@ from contextlib import contextmanager
 from threading import Event, Thread
 from uuid import uuid4
 
+from navigator.auth import ACTOR
 from navigator.pdf import InvalidPDF, OCRConfig
 from navigator.pdf_process import WorkerCancelled, WorkerFailure, extract_in_worker
 from navigator.store import Corpus, fingerprint
@@ -24,8 +25,9 @@ class QueueFull(RuntimeError):
 
 
 class IngestionQueue:
-    def __init__(self, corpus: Corpus):
+    def __init__(self, corpus: Corpus, workspace=None):
         self.corpus = corpus
+        self.workspace = workspace
         self.wake = Event()
 
     def submit(self, filename, data):
@@ -58,8 +60,8 @@ class IngestionQueue:
                     raise QueueFull("The ingestion queue is full.")
                 status = "queued"
             job_id = uuid4().hex
-            db.execute("INSERT INTO ingestion_jobs (id, paper_id, filename, status, pdf) VALUES (?, ?, ?, ?, ?)",
-                       (job_id, paper_id, filename, status, data))
+            db.execute("INSERT INTO ingestion_jobs (id,paper_id,filename,status,pdf,actor_id) VALUES (?,?,?,?,?,?)",
+                       (job_id, paper_id, filename, status, data, ACTOR.get()))
             job = dict(db.execute(f"SELECT {FIELDS} FROM ingestion_jobs WHERE id = ?", (job_id,)).fetchone())
         self.wake.set()
         return job
@@ -102,7 +104,7 @@ class IngestionQueue:
                 f"""UPDATE ingestion_jobs SET status = 'processing', attempts = attempts + 1, updated_at = {NOW}
                     WHERE id = (SELECT id FROM ingestion_jobs WHERE status = 'queued'
                                 ORDER BY created_at, id LIMIT 1)
-                    RETURNING id, paper_id, filename, attempts, pdf"""
+                    RETURNING id, paper_id, filename, attempts, pdf, actor_id"""
             ).fetchone()
 
     def fail(self, job, error, retry):
@@ -121,6 +123,10 @@ class IngestionQueue:
             current = db.execute("SELECT status FROM ingestion_jobs WHERE id = ?", (job["id"],)).fetchone()
             if current["status"] != "processing":
                 return
+            if self.workspace and not self.workspace.allows(job["actor_id"]):
+                db.execute(f"""UPDATE ingestion_jobs SET status='failed',pdf=NULL,error=?,updated_at={NOW}
+                               WHERE id=?""", ("Workspace authorization is required.", job["id"]))
+                return
             self.corpus.persist(db, job["paper_id"], job["filename"], job["pdf"], paper)
             stored = db.execute("SELECT pages_without_text FROM papers WHERE id = ?", (job["paper_id"],)).fetchone()
             status = "partially_completed" if stored["pages_without_text"] != "[]" else "completed"
@@ -138,6 +144,9 @@ class IngestionQueue:
                     self.wake.clear()
                     continue
                 try:
+                    if self.workspace and not self.workspace.allows(job["actor_id"]):
+                        self.fail(job, "Workspace authorization is required.", retry=False)
+                        continue
                     paper = extract_in_worker(
                         job["pdf"], ocr,
                         cancelled=lambda: stopping.is_set() or self.get(job["id"])["status"] == "cancelled",

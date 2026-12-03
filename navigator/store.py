@@ -402,7 +402,12 @@ class Corpus:
                 for statement in REPORT_MIGRATION:
                     connection.execute(statement)
                 connection.execute("PRAGMA user_version = 17")
-            elif version != 17:
+            if 0 <= version <= 17:
+                connection.execute("ALTER TABLE ingestion_jobs ADD COLUMN actor_id TEXT")
+                connection.execute("ALTER TABLE research_workflows ADD COLUMN actor_id TEXT")
+                connection.execute("ALTER TABLE workflow_approvals ADD COLUMN actor_id TEXT")
+                connection.execute("PRAGMA user_version = 18")
+            elif version != 18:
                 raise RuntimeError(f"Unsupported corpus schema version: {version}")
 
     def ready(self) -> None:

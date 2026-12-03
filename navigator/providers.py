@@ -47,20 +47,20 @@ class EmbeddingSettings:
         return fingerprint(f"openai\0{self.model}\0{self.revision}".encode())
 
     @classmethod
-    def from_environment(cls):
-        model = os.environ.get("RPN_EMBEDDING_MODEL", "").strip()
+    def from_environment(cls, prefix="RPN_"):
+        model = os.environ.get(prefix + "EMBEDDING_MODEL", "").strip()
         if not model:
             return None
-        if os.environ.get("RPN_EMBEDDING_PROVIDER", "openai") != "openai":
+        if os.environ.get(prefix + "EMBEDDING_PROVIDER", "openai") != "openai":
             raise ValueError("The selected embedding provider is unavailable.")
-        revision = os.environ.get("RPN_EMBEDDING_REVISION", "").strip()
-        key = os.environ.get("RPN_OPENAI_API_KEY", "").strip()
+        revision = os.environ.get(prefix + "EMBEDDING_REVISION", "").strip()
+        key = os.environ.get(prefix + "OPENAI_API_KEY", "").strip()
         if not revision or not key or len(revision) > 100 or len(model) > 100:
             raise ValueError("Set the embedding model, revision, and server-side API key.")
         values = []
         for name in ("PRICE_MICROUSD_PER_MILLION", "DAILY_MICROUSD", "WORKFLOW_MICROUSD", "DAILY_REQUESTS"):
             try:
-                value = int(os.environ[f"RPN_EMBEDDING_{name}"])
+                value = int(os.environ[f"{prefix}EMBEDDING_{name}"])
             except (KeyError, ValueError) as exc:
                 raise ValueError("Set all embedding price and budget controls to positive integers.") from exc
             if not 1 <= value <= 1_000_000_000:
@@ -139,10 +139,11 @@ def normalize(vector) -> tuple[float, ...]:
 
 
 class OpenAIEmbeddings:
-    def __init__(self, settings: EmbeddingSettings, corpus: Corpus, transport: Callable = openai_transport):
+    def __init__(self, settings: EmbeddingSettings, corpus: Corpus, transport: Callable = openai_transport, *, authorize=None):
         self.settings = settings
         self.corpus = corpus
         self.transport = transport
+        self.authorize = authorize
         self.consecutive_failures = 0
         self.cooldown_until = 0.0
 
@@ -185,6 +186,8 @@ class OpenAIEmbeddings:
         if monotonic() < self.cooldown_until:
             raise ProviderBusy("The embedding provider is in a cooldown period.")
         for attempt in range(2):
+            if self.authorize:
+                self.authorize()
             reserve = self._estimate(sum(sizes))
             request_id = self._reserve(reserve, budget)
             try:

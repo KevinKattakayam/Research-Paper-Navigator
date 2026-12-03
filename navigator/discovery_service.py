@@ -17,15 +17,18 @@ IMPORT_TTL = 24 * 60 * 60
 
 
 class DiscoveryService:
-    def __init__(self, corpus, queue, *, contact="", fetch=None):
+    def __init__(self, corpus, queue, *, contact="", fetch=None, authorize=None):
         if contact and not re.fullmatch(r"[a-zA-Z0-9._+%-]{1,80}@[a-zA-Z0-9.-]{1,100}\.[a-zA-Z]{2,16}", contact):
             raise ValueError("Use a valid, optional discovery contact address.")
         self.corpus = corpus
         self.queue = queue
+        self.authorize = authorize
         self.fetch = fetch or DiscoveryHTTP(contact)
         self.providers = {"crossref": Crossref(self.fetch, contact), "arxiv": Arxiv(self.fetch)}
 
     def _request(self, provider, operation, spec, load):
+        if self.authorize:
+            self.authorize()
         key = fingerprint(json.dumps([provider, operation, spec], sort_keys=True).encode())
         now = int(time())
         with self.corpus.connect() as db:
@@ -111,6 +114,8 @@ class DiscoveryService:
         })
 
     def queue_preprint(self, identity):
+        if self.authorize:
+            self.authorize()
         if not ARXIV_ID.fullmatch(identity):
             raise DiscoveryError("invalid_arxiv_identifier")
         with self.corpus.connect() as db:

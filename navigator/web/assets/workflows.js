@@ -6,6 +6,7 @@ const workflowTemplate = byId("workflow-template");
 const workflowResult = byId("workflow-result");
 let workflowTemplates = [];
 let workflowProvider = null;
+let workflowCanApprove = true;
 let visibleWorkflow = null;
 let workflowTimer;
 let workflowVersion = 0;
@@ -40,10 +41,12 @@ async function loadWorkflowTemplates() {
     const data = await request(workflowEndpoint + "/templates");
     workflowTemplates = data.templates;
     workflowProvider = data.provider;
+    workflowCanApprove = data.can_approve_external;
     workflowTemplate.replaceChildren(...workflowTemplates.map((item) => graphOption(item.id, item.label)));
     byId("workflow-provider").textContent = workflowProvider ?
       `Approval is required to send the objective to ${workflowProvider.model}. Use a non-confidential objective.` :
-      "API refinement requires a server-side research provider configuration.";
+      workflowCanApprove ? "API refinement requires a server-side research provider configuration." :
+        "A workspace owner must approve external query refinement.";
     byId("workflow-create").disabled = false;
     workflowPreview();
   } catch (error) {
@@ -130,8 +133,12 @@ function renderWorkflow(run) {
   });
   if (run.status === "draft" && dependency === "current") operations.append(action("Start workflow", "start"));
   if (run.status === "awaiting_approval" && dependency === "current") {
-    operations.append(node("p", `Send only this objective to ${workflowProvider?.model ?? "the configured research provider"}. The approved maximum is ${run.definition.limits.max_microusd} millionths of USD.`),
-      action("Approve external refinement", "approve", true));
+    if (workflowCanApprove) {
+      operations.append(node("p", `Send only this objective to ${workflowProvider?.model ?? "the configured research provider"}. The approved maximum is ${run.definition.limits.max_microusd} millionths of USD.`),
+        action("Approve external refinement", "approve", true));
+    } else {
+      operations.append(node("p", "Waiting for a workspace owner to approve external refinement."));
+    }
   }
   if (workflowActive(run)) operations.append(action("Pause workflow", "pause"));
   if (["paused", "blocked_configuration"].includes(run.status) && dependency === "current") {

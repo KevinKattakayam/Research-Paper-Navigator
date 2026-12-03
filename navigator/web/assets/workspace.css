@@ -149,3 +149,9 @@ figcaption { margin-top: .75rem; overflow-wrap: anywhere; }
 #report-sections .paper-actions { margin-block: .35rem; }
 #report-preview, #report-history { overflow-wrap: anywhere; }
 .report-interpretation { white-space: pre-wrap; }
+
+.account-page { max-width: 36rem; }
+#sign-in { display: grid; gap: .65rem; max-width: 24rem; }
+#sign-in input { min-width: 0; padding: .55rem; }
+#workspace-mode { overflow-wrap: anywhere; }
+.topbar { flex-wrap: wrap; }

@@ -208,7 +208,7 @@ function renderExperiment(plan) {
     const version = experimentVersion;
     markdown.disabled = true;
     try {
-      const response = await fetch(`${experimentEndpoint}/${plan.id}/inspect?format=markdown`,
+      const response = await workspaceFetch(`${experimentEndpoint}/${plan.id}/inspect?format=markdown`,
         experimentOptions({ paper_ids: plan.paper_ids }));
       if (!response.ok) throw new Error("The plan is unavailable for export.");
       const content = await response.blob();

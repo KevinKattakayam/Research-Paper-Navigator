@@ -62,7 +62,7 @@ Proposed targets remain 90% citation precision, 85% Recall@10, 80% contradiction
 | 21 | AI provider operation | OpenAI embedding contract verified using mocked transport. Live calls require user authorization and an agreed budget. |
 | 22 | Model/provider failures | Mocked rate-limit, cooldown, invalid vector, budget exhaustion and unconfigured fallback verified. Answer drafting and verification are mock-provider verified, including malformed output, timeouts and unexpected usage. |
 | 23 | Background job cancellation and recovery | Passed restart recovery and idempotency against a persisted processing record, real child timeout recovery and mocked in-flight cancellation. Browser queue completion verified. |
-| 24 | Authentication and workspace isolation | Pending multi-user mode. Local host and origin enforcement tested. |
+| 24 | Authentication and workspace isolation | Fixture verified. HTTPS sessions, role and membership checks, independent corpus storage, background authorization, and two-account Chromium flows passed. |
 | 25 | Malicious input and prompt injection resistance | Partial. Invalid/encrypted PDFs and unsafe query syntax exercised. PDF runs in resource-bounded child processes. A hardened security sandbox and model-level prompt injection cases remain pending. |
 | 26 | Restart preserves data | Passed API restart using the same database file. |
 | 27 | Delete and clean index | Passed citation invalidation, FTS integrity check and browser library refresh. |
@@ -70,12 +70,12 @@ Proposed targets remain 90% citation precision, 85% Recall@10, 80% contradiction
 
 ## Release gates
 
-| Gate | Status at schema 17 |
+| Gate | Status at schema 18 |
 | --- | --- |
 | 1. Installation and startup | Credential-free Docker startup and test suite verified with pinned dependencies. |
 | 2. Functional workflows | Durable workflow and cited report paths verified using local and mocked fixtures. The major feature scope is frozen. |
 | 3. Citation and data integrity | Fixture verification covers migration, citation navigation, table cells, stale reports and source deletion. |
-| 4. Authentication and workspace security | Open. The service uses one trusted local corpus with selected-paper checks. No authenticated workspace boundary exists. |
+| 4. Authentication and workspace security | Verified against disposable account and workspace fixtures. An external deployment assessment remains open. |
 | 5. Browser usability and accessibility | Chromium smoke verifies the main paths and a narrow viewport. A full accessibility and integrated navigation pass remains open. |
 | 6. Deployment and restart | Fresh and migrated local Docker startup and workflow checkpoint recovery verified. Backup, restore and multi-user operations require separate acceptance. |
 | 7. Authorized live API validation | Open. Provider validation in this milestone used mocked responses. |

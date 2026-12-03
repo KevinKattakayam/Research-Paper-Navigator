@@ -508,7 +508,7 @@ function renderReview() {
       receiveDownload(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }), "literature-review.json")),
     reviewButton("Export extraction CSV", async () => {
       try {
-        const response = await fetch(`${reviewEndpoint}/${data.current.review_id}?format=csv`);
+        const response = await workspaceFetch(`${reviewEndpoint}/${data.current.review_id}?format=csv`);
         if (!response.ok) throw new Error("The review export is unavailable.");
         receiveDownload(await response.blob(), "literature-review.csv");
       } catch (error) { reviewStatus.textContent = error.message; }

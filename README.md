@@ -37,6 +37,24 @@ docker compose up --build --wait
 
 Compose publishes the same application on `127.0.0.1:8000` and persists the database in the `navigator-data` volume. The container runs as a non-root user.
 
+## Authenticated workspaces
+
+Trusted local mode remains the default for a single researcher on loopback. Use authenticated mode for shared deployment. The service requires a canonical HTTPS origin and an operator-provisioned account registry.
+
+```bash
+.venv/bin/python -m navigator.admin --root .rpn-auth init
+.venv/bin/python -m navigator.admin --root .rpn-auth add-user researcher
+.venv/bin/python -m navigator.admin --root .rpn-auth create-workspace researcher "Calibration study"
+```
+
+The last command prints the workspace ID. Provision additional accounts with `add-user`, then use `grant-member WORKSPACE_ID USERNAME` to share a workspace. Owners and members can upload, analyze, review, export and remove shared research data. An owner is required for external requests and external workflow approval. The operator can revoke membership, disable an account or suspend a workspace using `navigator.admin --help`. Restart the deployment after provisioning a new workspace. Membership and account changes apply to subsequent requests immediately.
+
+Set `RPN_MODE=authenticated`, `RPN_AUTH_ROOT=.rpn-auth`, and `RPN_AUTH_ORIGIN=https://research.example`. Replace the example origin with the dedicated HTTPS origin served by your TLS proxy. Keep the Uvicorn listener private, preserve the original Host and HTTPS scheme at the proxy, and configure `FORWARDED_ALLOW_IPS` with the explicit trusted proxy address when forwarding. Compose also accepts those environment settings. Keep the registry and all corpus files in a private volume owned by the runtime user.
+
+The owner can optionally configure providers using workspace-specific environment variables. Prefix the existing suffix with `RPN_WORKSPACE_<UPPERCASE_WORKSPACE_ID>_`, for example `RPN_WORKSPACE_<UPPERCASE_WORKSPACE_ID>_RESEARCH_MODEL`. Supply the corresponding key and limits through the protected backend environment. An unconfigured workspace uses credential-free operations. Native API paths in authenticated mode start with `/w/WORKSPACE_ID`. Mutations require the authenticated session, its CSRF token and the configured origin.
+
+To adopt an existing local corpus, stop its service and use `create-workspace OWNER TITLE --adopt-local-db PATH`. The operator assigns the owner explicitly. The command verifies and copies schema 17 or 18 local data into a separate workspace database and preserves the original file and stable citation IDs. Historical jobs and approvals without an authenticated actor stay visible as history. The authenticated worker requires a current actor for pending execution. [Security audit](docs/SECURITY_AUDIT.md)
+
 ## API
 
 The schema is available at `/openapi.json`.
@@ -74,7 +92,7 @@ The synthetic retrieval smoke benchmark resolved all 7 returned citation IDs to 
 
 ## Scope and privacy
 
-The workspace is designed for one trusted local user. It stores original PDFs and extracted text locally. Optional provider workflows send selected evidence or queries after configuration and explicit consent. Removing a paper clears its active corpus entry, citations and searchable content. The dependency registry retains scoped identifiers and change events for impact inspection. Jobs retain filenames and status history after the paper is deleted. Terminal jobs discard their payload. Backups and physical storage retention are governed separately. Keep the service bound to loopback and use a private database directory.
+The trusted local mode is designed for one researcher. Authenticated mode stores each workspace's PDFs, indexes, scientific artifacts, jobs and usage in its own corpus. Optional provider workflows send selected evidence or queries after configuration and explicit consent. Removing a paper clears its active corpus entry, citations and searchable content. The dependency registry retains scoped identifiers and change events for impact inspection. Jobs retain filenames and status history after the paper is deleted. Terminal jobs discard their payload. Backups and physical storage retention are governed separately. Keep the service bound to loopback and use a private database directory.
 
 The default search returns keyword-ranked quotations. Section and column ordering are heuristic. The current parser supports native text, captions, and optional image-only page OCR. OCR accuracy on varied commercial or archival scans is unmeasured. The document inspector exposes detected ruled table cells with source highlights. Complex or borderless grids may be unresolved. Optional configured research APIs support evidence-grounded answers. Academic discovery and scientific comparison are available with the coverage described below. Multi-user deployment remains pending.
 

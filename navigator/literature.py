@@ -381,7 +381,7 @@ def _duplicate_target(db, review_id, candidate_id, target, protocol_id):
         target = latest["duplicate_of"] if latest and latest["protocol_id"] == protocol_id else None
 
 
-def screen(corpus, review_id, candidate_id, request):
+def screen(corpus, review_id, candidate_id, request, *, reviewer="local_researcher"):
     with corpus.connect() as db:
         db.execute("BEGIN IMMEDIATE")
         current = _protocol(db, review_id, request.protocol_id)
@@ -408,10 +408,10 @@ def screen(corpus, review_id, candidate_id, request):
                  for item in candidate["sources"]] if request.stage != "full_text" else []
         identity = db.execute(
             """INSERT INTO literature_screening(candidate_id,protocol_id,stage,decision,reason,supporting_information,
-               source_basis,categories,reviewer,paper_id,passage_id,duplicate_of) VALUES(?,?,?,?,?,?,?,?,'local_researcher',?,?,?)""",
+               source_basis,categories,reviewer,paper_id,passage_id,duplicate_of) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
             (candidate_id, request.protocol_id, request.stage, request.decision, request.reason,
              request.supporting_information, json.dumps(basis), json.dumps(list(dict.fromkeys(request.categories))),
-             paper, request.passage_id, request.duplicate_of),
+             reviewer, paper, request.passage_id, request.duplicate_of),
         ).lastrowid
         _changed_review(db, review_id, "review_screening_changed")
         refs = [("literature_protocol", request.protocol_id, "applied_protocol")]

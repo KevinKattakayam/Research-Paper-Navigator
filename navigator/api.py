@@ -3,6 +3,7 @@
 import os
 import sqlite3
 from contextlib import asynccontextmanager
+from ipaddress import ip_address
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -13,6 +14,7 @@ from pydantic import BaseModel, Field, StringConstraints
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from navigator.answers import Support, answer_question
+from navigator.auth import ACTOR, WorkspacePermission
 from navigator.claims import Relationship, ReviewDecision, extract_claims, get_graph, relate_claims, review_claim
 from navigator.comparisons import Classification, ComparisonDecision, PairMissing, candidates, compare, get_comparison, history, review
 from navigator.discovery import SearchFilters
@@ -340,10 +342,15 @@ def gap_failure(exc):
 def create_app(database_path: Path | None = None, ocr: OCRConfig | None = None, *,
                embedding_settings: EmbeddingSettings | None = None, embedding_transport=openai_transport,
                research_settings: ResearchSettings | None = None, research_transport=responses_transport,
-               discovery_transport=None) -> FastAPI:
+               discovery_transport=None, workspace=None, allowed_hosts=None) -> FastAPI:
     corpus = Corpus(database_path or Path(os.environ.get("RPN_DATABASE_PATH", ".rpn-data/corpus.sqlite3")))
-    queue = IngestionQueue(corpus)
-    workflows = WorkflowQueue(corpus)
+    queue = IngestionQueue(corpus, workspace)
+    workflows = WorkflowQueue(corpus, workspace)
+    prefix = f"RPN_WORKSPACE_{workspace.workspace_id.upper()}_" if workspace else "RPN_"
+    authorize = workspace.require_owner if workspace else None
+
+    def external_permitted():
+        return not workspace or workspace.allows(ACTOR.get(), owner=True)
 
     def discovery_service():
         if app.state.discovery is None:
@@ -353,7 +360,7 @@ def create_app(database_path: Path | None = None, ocr: OCRConfig | None = None, 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         config = ocr
-        if config is None and (language := os.environ.get("RPN_OCR_LANGUAGE")):
+        if config is None and (language := os.environ.get(prefix + "OCR_LANGUAGE")):
             if not (tessdata := os.environ.get("TESSDATA_PREFIX")):
                 raise RuntimeError("Set TESSDATA_PREFIX when enabling OCR with RPN_OCR_LANGUAGE.")
             config = OCRConfig(language, Path(tessdata))
@@ -364,27 +371,29 @@ def create_app(database_path: Path | None = None, ocr: OCRConfig | None = None, 
         app.state.retrieval = None
         app.state.retrieval_error = None
         try:
-            settings = embedding_settings or EmbeddingSettings.from_environment()
+            settings = embedding_settings or EmbeddingSettings.from_environment(prefix)
         except ValueError as exc:
             app.state.retrieval_error = str(exc)
             settings = None
         if settings is not None:
-            app.state.retrieval = RetrievalEngine(corpus, OpenAIEmbeddings(settings, corpus, embedding_transport))
+            app.state.retrieval = RetrievalEngine(corpus, OpenAIEmbeddings(settings, corpus, embedding_transport,
+                                                                          authorize=authorize))
         app.state.research = None
         app.state.research_error = None
         try:
-            research_config = research_settings or ResearchSettings.from_environment()
+            research_config = research_settings or ResearchSettings.from_environment(prefix)
         except ValueError as exc:
             app.state.research_error = str(exc)
             research_config = None
         if research_config is not None:
-            app.state.research = ResearchProvider(corpus, research_config, research_transport)
+            app.state.research = ResearchProvider(corpus, research_config, research_transport, authorize=authorize)
         app.state.discovery = None
         app.state.discovery_error = None
-        if discovery_transport is not None or os.environ.get("RPN_DISCOVERY_ENABLED") == "1":
+        if discovery_transport is not None or os.environ.get(prefix + "DISCOVERY_ENABLED") == "1":
             try:
                 app.state.discovery = DiscoveryService(corpus, queue, fetch=discovery_transport,
-                                                       contact=os.environ.get("RPN_DISCOVERY_CONTACT", "").strip())
+                                                       contact=os.environ.get(prefix + "DISCOVERY_CONTACT", "").strip(),
+                                                       authorize=authorize)
             except ValueError as exc:
                 app.state.discovery_error = str(exc)
         with queue.running(config), workflows.running(app.state.research):
@@ -400,6 +409,7 @@ def create_app(database_path: Path | None = None, ocr: OCRConfig | None = None, 
     app.include_router(workflow_router(workflows))
     app.add_exception_handler(reports.MissingReport, domain_error(404))
     app.add_exception_handler(reports.ReportConflict, domain_error(409))
+    app.add_exception_handler(WorkspacePermission, domain_error(403))
     app.include_router(report_router(corpus))
 
     @app.exception_handler(DiscoveryError)
@@ -420,7 +430,8 @@ def create_app(database_path: Path | None = None, ocr: OCRConfig | None = None, 
             length = request.headers.get("content-length")
             if request.headers.get("transfer-encoding") or not length or not length.isascii() or not length.isdecimal():
                 return JSONResponse({"detail": "Content-Length is required."}, status_code=411)
-            limit = MAX_BATCH_BYTES if request.url.path in {"/api/papers", "/api/ingestion/jobs"} else 64 * 1024
+            route_path = request.scope["path"].removeprefix(request.scope.get("root_path", ""))
+            limit = MAX_BATCH_BYTES if route_path in {"/api/papers", "/api/ingestion/jobs"} else 64 * 1024
             if len(length) > 10 or int(length) > limit:
                 return JSONResponse({"detail": "Request body exceeds the size limit."}, status_code=413)
         response = await call_next(request)
@@ -431,7 +442,7 @@ def create_app(database_path: Path | None = None, ocr: OCRConfig | None = None, 
         )
         return response
 
-    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=allowed_hosts or ["127.0.0.1", "localhost"])
 
     @app.get("/", include_in_schema=False)
     def index():
@@ -540,6 +551,8 @@ def create_app(database_path: Path | None = None, ocr: OCRConfig | None = None, 
 
     @app.get("/api/retrieval/status")
     def retrieval_status():
+        if not external_permitted():
+            return {"embedding_status": "permission_required", "detail": "External processing requires a workspace owner."}
         engine = app.state.retrieval
         if engine is None:
             return {"embedding_status": "configuration_required", "detail": app.state.retrieval_error}
@@ -594,6 +607,8 @@ def create_app(database_path: Path | None = None, ocr: OCRConfig | None = None, 
 
     @app.get("/api/research/status")
     def research_status():
+        if not external_permitted():
+            return {"status": "permission_required", "detail": "External processing requires a workspace owner."}
         provider = app.state.research
         if provider is None:
             return {"status": "configuration_required", "detail": app.state.research_error}
@@ -690,6 +705,8 @@ def create_app(database_path: Path | None = None, ocr: OCRConfig | None = None, 
 
     @app.get("/api/discovery/status")
     def discovery_status():
+        if not external_permitted():
+            return {"enabled": False, "detail": "External discovery requires a workspace owner.", "providers": []}
         return {"enabled": app.state.discovery is not None, "detail": app.state.discovery_error,
                 "providers": ["crossref", "arxiv"] if app.state.discovery else []}
 
@@ -961,4 +978,22 @@ def create_app(database_path: Path | None = None, ocr: OCRConfig | None = None, 
     return app
 
 
-app = create_app()
+def deployment_app():
+    mode = os.environ.get("RPN_MODE", "local")
+    root, origin = os.environ.get("RPN_AUTH_ROOT"), os.environ.get("RPN_AUTH_ORIGIN")
+    if mode == "local" and not (root or origin):
+        return create_app()
+    if mode == "authenticated":
+        trusted = os.environ.get("FORWARDED_ALLOW_IPS", "").strip()
+        if trusted:
+            try:
+                for address in trusted.split(","):
+                    ip_address(address.strip())
+            except ValueError:
+                raise RuntimeError("Authenticated mode requires explicit trusted proxy IP addresses.") from None
+        from navigator.workspace_app import create_workspace_app
+        return create_workspace_app(root, origin, create_app)
+    raise RuntimeError("Set RPN_MODE to local or configure authenticated mode explicitly.")
+
+
+app = deployment_app()

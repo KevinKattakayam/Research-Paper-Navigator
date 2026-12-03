@@ -6,6 +6,7 @@ __pycache__/
 .env.*
 !.env.example
 .rpn-data/
+.rpn-auth/
 chromadb/
 figures/
 sample_papers/

@@ -168,7 +168,7 @@ async function loadReportSources() {
 }
 
 async function downloadReport(id, scope, format) {
-  const response = await fetch(`${reportEndpoint}/${id}/export/${format}`, reportOptions({paper_ids: scope}));
+  const response = await workspaceFetch(`${reportEndpoint}/${id}/export/${format}`, reportOptions({paper_ids: scope}));
   if (!response.ok) {
     const error = await response.json();
     throw new Error(error.detail || "The report could not be exported.");

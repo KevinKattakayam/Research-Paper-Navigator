@@ -1,6 +1,66 @@
 "use strict";
 
 const byId = (id) => document.getElementById(id);
+const workspacePrefix = location.pathname.match(/^\/w\/[a-f0-9]{32}(?=\/|$)/)?.[0] ?? "";
+let workspaceSession;
+
+function workspaceURL(path) {
+  return path.startsWith("/api/") ? workspacePrefix + path : path;
+}
+
+async function accountSession() {
+  workspaceSession ||= fetch("/api/account/session").then(async (response) => {
+    if (response.status === 401) location.replace("/");
+    if (!response.ok) throw new Error("The workspace session could not be verified.");
+    return response.json();
+  }).catch((error) => {
+    workspaceSession = undefined;
+    throw error;
+  });
+  return workspaceSession;
+}
+
+async function workspaceFetch(path, options = {}) {
+  const verb = options.method ?? "GET";
+  if (workspacePrefix && !["GET", "HEAD", "OPTIONS"].includes(verb.toUpperCase())) {
+    const session = await accountSession();
+    const headers = new Headers(options.headers);
+    headers.set("X-RPN-CSRF", session.csrf);
+    options = {...options, headers};
+  }
+  const response = await fetch(workspaceURL(path), options);
+  if (workspacePrefix && response.status === 401) location.replace("/");
+  return response;
+}
+
+function workspaceAccountError(error) {
+  const status = byId("workspace-account-error");
+  status.hidden = false;
+  status.textContent = error.message;
+}
+
+if (workspacePrefix) {
+  byId("workspace-mode").textContent = "Authenticated workspace";
+  byId("local-mode-warning").hidden = true;
+  accountSession().then((session) => {
+    const workspace = session.workspaces.find((item) => workspacePrefix.endsWith("/" + item.id));
+    if (workspace) byId("workspace-mode").textContent = `${workspace.title} · ${workspace.role}`;
+    byId("workspace-sign-out").hidden = false;
+  }).catch(workspaceAccountError);
+  byId("workspace-sign-out").addEventListener("click", async () => {
+    try {
+      const session = await accountSession();
+      const response = await fetch("/api/account/logout", {method: "POST", headers: {"X-RPN-CSRF": session.csrf}});
+      if (!response.ok && response.status !== 401) throw new Error("Sign-out could not be completed.");
+      location.replace("/");
+    } catch (error) {
+      workspaceAccountError(error);
+    }
+  });
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted) location.reload();
+  });
+}
 const libraryStatus = byId("library-status");
 const searchStatus = byId("search-status");
 const sourceStatus = byId("source-status");
@@ -48,7 +108,7 @@ async function loadResearchStatus() {
 }
 
 async function request(path, options) {
-  const response = await fetch(path, options);
+  const response = await workspaceFetch(path, options);
   if (!response.ok) {
     const error = await response.json().catch(() => ({}));
     throw new Error(typeof error.detail === "string" ? error.detail : "The request could not be completed.");
@@ -164,7 +224,7 @@ function openSource(result, url) {
   image.addEventListener("error", () => {
     if (version === previewVersion) sourceStatus.textContent = "The cited page could not be loaded.";
   });
-  image.src = url;
+  image.src = workspaceURL(url);
 }
 
 function makeMatch(result) {
@@ -229,7 +289,7 @@ function makeJob(job) {
 
 function sourceLink(label, result, url = `/api/evidence/${encodeURIComponent(result.id)}/page.png`) {
   const link = node("a", label);
-  link.href = url;
+  link.href = workspaceURL(url);
   link.addEventListener("click", (event) => {
     if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     event.preventDefault();

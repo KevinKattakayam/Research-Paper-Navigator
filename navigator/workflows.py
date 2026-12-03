@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_vali
 
 from navigator import impact, reports, reproducibility, stress, synthesis
 from navigator.answers import DIRECTIVE
+from navigator.auth import ACTOR, WorkspacePermission
 from navigator.providers import ProviderBudgetExceeded, ProviderBusy, ProviderFailure, WorkflowBudget
 from navigator.research_provider import QueryRefinement
 from navigator.store import fingerprint
@@ -176,10 +177,11 @@ def _finish_error(db, identity, seq, code, status=None):
 class ProviderMeter:
     """Reserve workflow and provider limits in the transport's shared SQLite write transaction."""
 
-    def __init__(self, identity, seq, provider):
+    def __init__(self, identity, seq, provider, workspace=None):
         self.identity = identity
         self.seq = seq
         self.provider = provider
+        self.workspace = workspace
 
     def reserve(self, db, usage_id, input_bound, output_bound, estimate, model):
         row = db.execute("SELECT * FROM research_workflows WHERE id=?", (self.identity,)).fetchone()
@@ -190,6 +192,9 @@ class ProviderMeter:
                 or step["operation"] != "refine_query" or not approval or approval["model"] != model
                 or approval["approved_profile"] != _profile(self.provider)):
             raise WorkflowConflict("The external step lacks a current approval.")
+        if self.workspace and (not self.workspace.allows(row["actor_id"])
+                               or not self.workspace.allows(approval["actor_id"], owner=True)):
+            raise WorkspacePermission("Workspace authorization changed before the provider request.")
         definition = json.loads(row["definition"])
         _valid_dependency(db, definition, self.identity)
         limits = definition["limits"]
@@ -212,17 +217,19 @@ class ProviderMeter:
 
 
 class WorkflowQueue:
-    def __init__(self, corpus):
+    def __init__(self, corpus, workspace=None):
         self.corpus = corpus
+        self.workspace = workspace
         self.wake = Event()
         self.provider = None
 
     def capabilities(self):
+        can_approve = not self.workspace or self.workspace.allows(ACTOR.get(), owner=True)
         return {"templates": [{"id": key, "label": label, "input_kind": kind,
                                "operations": [{"id": op, "label": STEPS[op]} for op in operations]}
                               for key, (label, operations, kind) in TEMPLATES.items()],
                 "provider": {"model": self.provider.settings.model, "name": "openai-research"}
-                if self.provider else None}
+                if self.provider and can_approve else None, "can_approve_external": can_approve}
 
     def create(self, request):
         operation_ids = request.operations()
@@ -247,8 +254,8 @@ class WorkflowQueue:
             if count >= QUEUE_LIMIT:
                 raise WorkflowConflict("The active workflow limit has been reached.")
             identity = uuid4().hex
-            db.execute("INSERT INTO research_workflows(id,request_key,definition,status) VALUES(?,?,?,'draft')",
-                       (identity, request.request_key, payload))
+            db.execute("INSERT INTO research_workflows(id,request_key,definition,status,actor_id) VALUES(?,?,?,'draft',?)",
+                       (identity, request.request_key, payload, ACTOR.get()))
             db.executemany("INSERT INTO workflow_papers VALUES(?,?)", [(identity, paper) for paper in snapshot["paper_ids"]])
             db.executemany("INSERT INTO workflow_steps(workflow_id,seq,operation,state) VALUES(?,?,?,'pending')",
                            [(identity, seq, op) for seq, op in enumerate(operation_ids)])
@@ -281,13 +288,15 @@ class WorkflowQueue:
                     db.execute("UPDATE workflow_steps SET state='pending' WHERE workflow_id=? AND state='failed'", (identity,))
                 self._queue(db, row, definition)
             elif verb == "approve" and status == "awaiting_approval" and request.confirmed:
+                if self.workspace:
+                    self.workspace.require_owner()
                 _valid_dependency(db, definition, identity)
                 if not self.provider:
                     _status(db, identity, "blocked_configuration", "research_provider_unavailable")
                 else:
-                    db.execute("""INSERT INTO workflow_approvals(workflow_id,approved_profile,model,decision)
-                                  VALUES(?,?,?,'approved')""",
-                               (identity, _profile(self.provider), self.provider.settings.model))
+                    db.execute("""INSERT INTO workflow_approvals(workflow_id,approved_profile,model,decision,actor_id)
+                                  VALUES(?,?,?,'approved',?)""",
+                               (identity, _profile(self.provider), self.provider.settings.model, ACTOR.get()))
                     _record(db, identity, "external_approval", "objective_only")
                     self._queue(db, row, definition)
             elif verb == "start" and status in RUNNABLE | {"awaiting_approval", "completed"}:
@@ -300,6 +309,9 @@ class WorkflowQueue:
 
     def _queue(self, db, row, definition):
         identity = row["id"]
+        if self.workspace and not self.workspace.allows(row["actor_id"]):
+            _status(db, identity, "failed", "workspace_authorization_required")
+            return
         if len(definition["operations"]) > definition["limits"]["max_steps"]:
             _status(db, identity, "blocked_budget", "step_limit_exceeded")
             return
@@ -311,7 +323,8 @@ class WorkflowQueue:
             if not self.provider:
                 _status(db, identity, "blocked_configuration", "research_provider_unavailable")
                 return
-            if not approval or approval["approved_profile"] != _profile(self.provider):
+            if (not approval or approval["approved_profile"] != _profile(self.provider)
+                    or self.workspace and not self.workspace.allows(approval["actor_id"], owner=True)):
                 _status(db, identity, "awaiting_approval")
                 return
         db.execute("UPDATE research_workflows SET deadline=coalesce(deadline,?) WHERE id=?",
@@ -338,7 +351,7 @@ class WorkflowQueue:
                 )]
             row["steps"].append(step)
         row["approvals"] = [dict(item) for item in db.execute(
-            "SELECT model,decision,approved_at FROM workflow_approvals WHERE workflow_id=? ORDER BY id DESC LIMIT 8", (identity,))]
+            "SELECT model,decision,approved_at,actor_id FROM workflow_approvals WHERE workflow_id=? ORDER BY id DESC LIMIT 8", (identity,))]
         row["usage"] = [dict(item) for item in db.execute(
             """SELECT c.seq,c.input_bound,c.output_bound,c.output_tokens,u.input_tokens,u.reserved_microusd,u.charged_microusd
                FROM workflow_calls c JOIN provider_usage u ON u.id=c.usage_id WHERE c.workflow_id=?""", (identity,))]
@@ -392,6 +405,9 @@ class WorkflowQueue:
                 return None
             identity, seq = row["id"], row["seq"]
             definition = json.loads(row["definition"])
+            if self.workspace and not self.workspace.allows(row["actor_id"]):
+                _finish_error(db, identity, seq, "workspace_authorization_required")
+                return None
             if time() >= row["deadline"]:
                 _finish_error(db, identity, seq, "deadline_exceeded", "blocked_budget")
                 return None
@@ -456,7 +472,7 @@ class WorkflowQueue:
                 raise MissingProvider
         definition = job["definition"]
         limits = definition["limits"]
-        meter = ProviderMeter(job["id"], job["seq"], self.provider)
+        meter = ProviderMeter(job["id"], job["seq"], self.provider, self.workspace)
         budget = WorkflowBudget(min(limits["max_microusd"], self.provider.settings.workflow_microusd),
                                 limits["max_requests"])
         max_output = limits["max_output_tokens"]
@@ -478,6 +494,8 @@ class WorkflowQueue:
         row = db.execute("SELECT status,deadline FROM research_workflows WHERE id=?", (identity,)).fetchone()
         if not row or row["status"] not in {"running", "paused"}:
             return
+        if self.workspace and not self.workspace.allows(job["actor_id"]):
+            raise WorkspacePermission("Workspace authorization changed before the checkpoint.")
         if row["status"] == "paused" and external_result is None:
             db.execute("UPDATE workflow_steps SET state='pending',attempts=attempts-1 WHERE workflow_id=? AND seq=?",
                        (identity, seq))
@@ -551,6 +569,8 @@ class WorkflowQueue:
             self._failure(job, "provider_busy", retry=True)
         except ProviderFailure:
             self._failure(job, "provider_response_unavailable")
+        except WorkspacePermission:
+            self._failure(job, "workspace_authorization_required")
         except (LookupError, ValueError):
             self._failure(job, "stale_missing_or_invalid_input")
         except sqlite3.Error as exc:

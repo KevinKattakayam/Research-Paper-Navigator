@@ -39,22 +39,22 @@ class ResearchSettings:
     verifier_model: str | None = None
 
     @classmethod
-    def from_environment(cls):
-        model = os.environ.get("RPN_RESEARCH_MODEL", "").strip()
+    def from_environment(cls, prefix="RPN_"):
+        model = os.environ.get(prefix + "RESEARCH_MODEL", "").strip()
         if not model:
             return None
-        key = os.environ.get("RPN_RESEARCH_OPENAI_API_KEY", "").strip()
+        key = os.environ.get(prefix + "RESEARCH_OPENAI_API_KEY", "").strip()
         if not key or len(model) > 100:
             raise ValueError("Configure a research model and server-side API key.")
         names = ("INPUT_MICROUSD_PER_MILLION", "OUTPUT_MICROUSD_PER_MILLION", "DAILY_MICROUSD",
                  "WORKFLOW_MICROUSD", "DAILY_REQUESTS")
         try:
-            values = [int(os.environ[f"RPN_RESEARCH_{name}"]) for name in names]
+            values = [int(os.environ[f"{prefix}RESEARCH_{name}"]) for name in names]
         except (KeyError, ValueError):
             raise ValueError("Configure research rates and limits as positive integers.") from None
         if any(not 0 < value <= 1_000_000_000 for value in values):
             raise ValueError("Research rates or limits are outside their supported range.")
-        verifier_model = os.environ.get("RPN_RESEARCH_VERIFIER_MODEL", "").strip() or None
+        verifier_model = os.environ.get(prefix + "RESEARCH_VERIFIER_MODEL", "").strip() or None
         if verifier_model and len(verifier_model) > 100:
             raise ValueError("The research verifier model identifier is too long.")
         return cls(model, key, *values, verifier_model=verifier_model)
@@ -65,10 +65,11 @@ def responses_transport(key: str, payload: dict):
 
 
 class ResearchProvider:
-    def __init__(self, corpus: Corpus, settings: ResearchSettings, transport=responses_transport):
+    def __init__(self, corpus: Corpus, settings: ResearchSettings, transport=responses_transport, *, authorize=None):
         self.corpus = corpus
         self.settings = settings
         self.transport = transport
+        self.authorize = authorize
         self.lock = Lock()
         self.cooldown = 0.0
 
@@ -111,6 +112,8 @@ class ResearchProvider:
     def complete(self, task: str, instructions: str, data: dict, schema: type[ProviderSchema],
                  budget: WorkflowBudget, max_output: int = 320, *, model: str | None = None,
                  meter=None) -> tuple[ProviderSchema, str]:
+        if self.authorize and meter is None:
+            self.authorize()
         model = model or self.settings.model
         payload = {
             "model": model, "store": False, "max_output_tokens": max_output,

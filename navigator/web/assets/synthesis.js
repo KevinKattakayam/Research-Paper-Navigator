@@ -131,7 +131,7 @@ function renderEvidenceMatrix(matrix, options) {
     const version = synthesisVersion;
     csv.disabled = true;
     try {
-      const response = await fetch(synthesisEndpoint + "?format=csv", options);
+      const response = await workspaceFetch(synthesisEndpoint + "?format=csv", options);
       if (!response.ok) throw new Error("The evidence matrix could not be exported. Rebuild the current selection.");
       const result = await response.blob();
       if (version === synthesisVersion) receiveDownload(result, "research-evidence-matrix.csv");
