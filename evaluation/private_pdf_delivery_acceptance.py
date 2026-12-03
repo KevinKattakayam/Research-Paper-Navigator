@@ -51,7 +51,7 @@ def _web_sign_in(client, origin, account):
 
 
 def web_pipeline(auth, workspaces, repo, accounts, fixture, interpreter, render_origin=None, *, restart=None,
-                 hardened=False):
+                 hardened=False, saved_reports=False):
     origin = render_origin or "https://localhost"
     if restart is not None and render_origin is None:
         raise ValueError("A hosted restart requires a disposable Render origin.")
@@ -125,6 +125,19 @@ def web_pipeline(auth, workspaces, repo, accounts, fixture, interpreter, render_
         require(highlight.status_code == 200 and highlight.content.startswith(b"\x89PNG\r\n\x1a\n"),
                 "Confined exact citation preview")
         require(other.get(preview).status_code == 404, "Cross-account preview denied")
+        report_url = None
+        if saved_reports:
+            collection = f"{base}/evidence-reports"
+            report_fields = {"title": "Durable evidence acceptance fixture", "query": "staging fixture"}
+            require(other.post(collection, json=report_fields).status_code == 404, "Cross-account report creation denied")
+            created_report = owner.post(collection, json=report_fields)
+            require(created_report.status_code == 201, "Evidence report saved")
+            report_url = f"{collection}/{UUID(created_report.json()['id'])}"
+            saved = owner.get(report_url)
+            require(saved.status_code == 200 and saved.json()["evidence"] == [item],
+                    "Saved report resolves exact evidence")
+            require(other.get(report_url).status_code == 404, "Cross-account report retrieval denied")
+            require(other.delete(report_url).status_code == 404, "Cross-account report deletion denied")
         if restart is not None:
             restart()
             deadline = monotonic() + 120
@@ -149,10 +162,19 @@ def web_pipeline(auth, workspaces, repo, accounts, fixture, interpreter, render_
             require(evidence_after.status_code == 200 and evidence_after.json() == evidence.json(),
                     "Exact evidence persisted across Render restart")
             require(other.get(preview).status_code == 404, "Cross-account access denied after restart")
+            if report_url:
+                saved_after_restart = owner.get(report_url)
+                require(saved_after_restart.status_code == 200 and saved_after_restart.json()["evidence"] == [item],
+                        "Saved report persisted across Render restart")
         require(owner.delete(f"{base}/pdfs/{document}").status_code == 204, "Delete indexed PDF")
         require(owner.get(url).status_code == 404, "Previously obtained application PDF URL denied")
         require(owner.get(preview).status_code == 404 and owner.post(path, json={"query": "staging fixture"}).json() == [],
                 "Deleted evidence and highlights are inaccessible")
+        if report_url:
+            report = owner.get(report_url)
+            require(report.status_code == 200 and report.json()["source_count"] == 1 and report.json()["evidence"] == [],
+                    "Saved report unlinks deleted source")
+            require(owner.delete(report_url).status_code == 204, "Saved report cleanup")
         require(owner.delete(base).status_code == 204, "Pipeline workspace cleanup")
         for browser in (owner, other):
             require(browser.post("/api/cloud/sign-out").status_code == 204, "Web session logout")
@@ -205,7 +227,7 @@ def cleanup_fixture_workspaces(auth, workspaces, repo, user, email, password):
             sign_out(auth, [session])
 
 
-def run(key, secret, sql, *, interpreter=None, render_origin=None, restart=None, hardened=False):
+def run(key, secret, sql, *, interpreter=None, render_origin=None, restart=None, hardened=False, saved_reports=False):
     repo = PrivatePdfRepository(ORIGIN, key, secret)
     app = FastAPI()
     app.include_router(private_pdf_router(repo))
@@ -237,7 +259,7 @@ def run(key, secret, sql, *, interpreter=None, render_origin=None, restart=None,
         pipeline_workspace = None
         if render_origin or interpreter:
             pipeline_workspace = web_pipeline(auth, workspaces, repo, accounts, fixture, interpreter, render_origin,
-                                              restart=restart, hardened=hardened)
+                                              restart=restart, hardened=hardened, saved_reports=saved_reports)
         with TestClient(app) as browser:
             with operation("Owner upload and range viewing"):
                 created = browser.post(base, headers=owner_headers | {"Content-Type": "application/pdf"}, content=fixture)
@@ -245,8 +267,11 @@ def run(key, secret, sql, *, interpreter=None, render_origin=None, restart=None,
                     raise AcceptanceFailure("Owner upload", "Application rejected the fixture.", status=created.status_code)
                 url = f"{base}/{created.json()['id']}"
                 complete = browser.get(url, headers=owner_headers)
-                require(complete.status_code == 200 and complete.content == fixture
-                        and complete.headers["Cache-Control"] == "private, no-store", "Exact PDF download")
+                if complete.status_code != 200:
+                    raise AcceptanceFailure("Exact PDF download", "Application did not return the fixture.",
+                                            status=complete.status_code)
+                require(complete.content == fixture, "Exact PDF download byte equality")
+                require(complete.headers.get("Cache-Control") == "private, no-store", "Exact PDF download cache policy")
                 partial = browser.get(url, headers=owner_headers | {"Range": "bytes=0-4"})
                 require(partial.status_code == 206 and partial.content == b"%PDF-", "PDF reader byte range")
             if interpreter is not None:
@@ -298,6 +323,8 @@ select not exists (select 1 from rpn_cloud.private_pdf_jobs where workspace_id =
         print("Hosted Auth, durable fixture ingestion, exact searchable evidence and citation preview passed.")
         if restart is not None:
             print("Render restart preserved workspace, PDF and exact evidence with fresh sign-in and isolation.")
+        if saved_reports:
+            print("Saved evidence reports passed exact citation, isolation and source deletion checks.")
     print("Hosted backend PDF delivery, exact bytes, range, authorization, deletion and cleanup passed.")
 
 
@@ -305,6 +332,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--render-origin", type=disposable_render_origin)
     parser.add_argument("--hardened", action="store_true", help="Require the bounded cloud request and PDF headers.")
+    parser.add_argument("--saved-reports", action="store_true", help="Check saved evidence reports and isolation.")
     options = parser.parse_args()
     if not sys.stdin.isatty() or not sys.stderr.isatty():
         raise SystemExit("Run in your terminal for hidden key prompts.")
@@ -326,7 +354,7 @@ select to_regclass('rpn_cloud.private_pdfs') is not null
         secret = getpass.getpass("Temporary staging backend key: ").strip()
         worker = os.environ.get("RPN_STAGING_PDFIUM_INTERPRETER")
         run(key, secret, sql, interpreter=Path(worker) if worker else None, render_origin=options.render_origin,
-            hardened=options.hardened)
+            hardened=options.hardened, saved_reports=options.saved_reports)
     except Exception as error:
         raise SystemExit("\n".join(failure_reports(error)) or f"Hosted acceptance stopped ({type(error).__name__}).") from None
 
