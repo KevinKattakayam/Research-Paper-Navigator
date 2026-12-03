@@ -10,6 +10,7 @@ docker run -d --pull=never --network none --name "$container" \
     -e POSTGRES_HOST_AUTH_METHOD=trust \
     --mount "type=bind,src=$repo/tests/postgres,dst=/rpn-tests,readonly" \
     --mount "type=bind,src=$repo/supabase/migrations,dst=/rpn-migrations,readonly" \
+    --mount "type=bind,src=$repo/supabase/checks,dst=/rpn-checks,readonly" \
     postgres:16 >/dev/null
 trap cleanup EXIT
 wait_ready() {
@@ -22,14 +23,23 @@ wait_ready() {
 }
 wait_ready
 pg=(docker exec "$container" psql -X -q -U postgres -d postgres -v ON_ERROR_STOP=1)
-"${pg[@]}" -f /rpn-tests/supabase_auth_fixture.sql \
+status=/rpn-checks/staging_migration_status.sql
+results=$("${pg[@]}" -At -f /rpn-tests/supabase_auth_fixture.sql \
+    -f /rpn-tests/supabase_storage_fixture.sql \
+    -f "$status" \
     -f /rpn-migrations/202612030001_cloud_workspaces.sql \
     -f /rpn-tests/cloud_workspaces.sql \
+    -f "$status" \
     -f /rpn-migrations/202612030002_cloud_evidence.sql \
     -f /rpn-tests/cloud_evidence.sql \
-    -f /rpn-tests/supabase_storage_fixture.sql \
+    -f "$status" \
     -f /rpn-migrations/202612030003_staging_pdf_storage.sql \
-    -f /rpn-tests/staging_pdf_storage.sql >/dev/null
+    -f /rpn-tests/staging_pdf_storage.sql \
+    -f "$status" \
+    -c 'begin; drop policy rpn_staging_no_anon on storage.objects;' \
+    -f "$status" -c 'rollback;')
+states=$(awk -F '|' '$1 ~ /^20261203000[123]$/ {print $2 "|" $4}' <<< "$results" | paste -sd ' ')
+test "$states" = 'pending|t pending|t pending|t objects_present|t pending|t pending|t objects_present|t objects_present|t pending|t objects_present|t objects_present|t objects_present|t objects_present|t objects_present|t partial_stop|t'
 docker restart "$container" >/dev/null
 wait_ready
 test "$("${pg[@]}" -Atc "select count(*) from rpn_cloud.workspaces where owner_id='11111111-1111-4111-8111-111111111111'")" = 3

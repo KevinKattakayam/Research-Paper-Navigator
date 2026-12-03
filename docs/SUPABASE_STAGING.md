@@ -7,8 +7,28 @@ Use the dedicated Research-Paper-Navigator project on the Free plan. Keep the li
 Keep the Data API enabled, automatic grants disabled, and automatic RLS enabled. Keep `rpn_cloud` out of the Data API's exposed schemas. The migrations grant explicit access to named authenticated RPCs and use invoker permissions. They do not depend on automatic grants.
 
 1. In **Storage → New bucket**, create `rpn-staging-pdfs` as **Private**. Set the file-size limit to **2 MiB (2,097,152 bytes)** and allowed MIME types to **application/pdf**. Keep versioning disabled. The storage migration checks these settings and fails on a mismatch. Create and remove objects through Storage, so metadata and the underlying files stay in sync. [Create a bucket](https://supabase.com/docs/guides/storage/buckets/creating-buckets) · [Storage schema](https://supabase.com/docs/guides/storage/schema/design)
-2. In the Supabase SQL Editor, run each migration once in filename order, starting at `202612030001_cloud_workspaces.sql`. Each migration has its own transaction. If a previous attempt already applied one, confirm its schema before continuing. Leave this project's Render settings untouched.
-3. For terminal-based migrations, open **Connect → Session pooler** and copy the host, database and user fields into a local `pg_service.conf`. Use the session pooler when your connection requires IPv4. Use the project's trusted CA certificate from the dashboard or the system-root option provided by your libpq version. Verify the hostname with `verify-full`. Keep the database password in your password manager and enter it only at the `psql` prompt. Do not place it in this file, in a connection URI in shell history, or in chat. [Supabase connection guidance](https://supabase.com/docs/guides/database/connecting-to-postgres) · [PostgreSQL TLS verification](https://www.postgresql.org/docs/current/libpq-ssl.html)
+2. In the staging project's **SQL Editor → New query**, paste and run [staging_migration_status.sql](../supabase/checks/staging_migration_status.sql). This is a read-only inventory. `pending` means none of that migration's checked objects exist. `objects_present` means skip rerunning it and verify its provenance if an earlier run is uncertain. `partial_stop` or a later migration present before an earlier one means stop and reconcile the schema first. Check `bucket_ready` before the Storage migration. The inventory does not certify policy definitions or write to a migration ledger.
+3. In separate new queries, paste the **entire file** for each pending migration and click **Run**, in this order. Each file has its own transaction. Continue only after the previous query succeeds. Run the read-only inventory again to confirm all rows show `objects_present` and `bucket_ready` is true.
+
+   1. [202612030001_cloud_workspaces.sql](../supabase/migrations/202612030001_cloud_workspaces.sql)
+   2. [202612030002_cloud_evidence.sql](../supabase/migrations/202612030002_cloud_evidence.sql)
+   3. [202612030003_staging_pdf_storage.sql](../supabase/migrations/202612030003_staging_pdf_storage.sql)
+
+### Terminal alternative
+
+The HTTPS Management API can run the reviewed SQL even if port 5432 is unreachable. In **Account → Access Tokens**, create a short-lived scoped token limited to staging project `zuidhymdxnsagupkkmkh` with **Database → Read and write**. From a local terminal at the repository root, run:
+
+```bash
+python3 -m evaluation.supabase_migrations save-token
+python3 -m evaluation.supabase_migrations status
+python3 -m evaluation.supabase_migrations apply
+```
+
+The first command prompts without echo and saves an owner-only file under `~/.config/rpn-staging`. An operator handing off the task to an agent runs only `save-token`. The runner verifies the three pinned migration hashes and checks schema state before and after each write. It targets only the named staging project. If a request times out, run `status` before attempting any retry. This path executes the same transactions as the SQL Editor and does not update the CLI migration ledger. Revoke the token and remove the local file when staging administration is complete. [Scoped access tokens](https://supabase.com/docs/guides/platform/personal-access-tokens) · [Management query endpoint](https://supabase.com/docs/reference/api/v1-run-a-query)
+
+### Session pooler
+
+For terminal-based migrations, open **Connect → Session pooler** and copy the host, database and user fields into a local `pg_service.conf`. Use the session pooler when your connection requires IPv4. Use the project's trusted CA certificate from the dashboard or the system-root option provided by your libpq version. Verify the hostname with `verify-full`. Keep the database password in your password manager and enter it only at the `psql` prompt. Do not place it in this file, in a connection URI in shell history, or in chat. [Supabase connection guidance](https://supabase.com/docs/guides/database/connecting-to-postgres) · [PostgreSQL TLS verification](https://www.postgresql.org/docs/current/libpq-ssl.html)
 
 The staging project is `https://zuidhymdxnsagupkkmkh.supabase.co` (ref `zuidhymdxnsagupkkmkh`). Copy the pooler hostname and certificate from the dashboard, rather than deriving them from this URL. Example service file with the dashboard values filled in:
 

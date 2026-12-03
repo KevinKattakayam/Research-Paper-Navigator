@@ -429,3 +429,9 @@ The AGPL review verified the PyMuPDF 1.28.2 source distribution (87,903,557 byte
 | `python tests/browser_render_demo.py <loopback-url> --browser-executable /usr/bin/google-chrome` and local HTTP probes | Both containers passed desktop and mobile evidence search, exact highlighting and report downloads. Foreign Host rejected. Forwarded headers ignored in public mode. Upload body rejected and account/private routes absent. The full offline suite covers all six report formats and optional workspace cookies. Use the runbook for live HTTPS and cold-start checks. |
 
 No Docker image, source or Git branch was uploaded. No Render service was created, and no charges were incurred. Registry write and Render account authorization are pending.
+
+### Supabase Management API and Auth staging
+
+- `python3 -m evaluation.supabase_migrations status` stopped locally because no authorized Management token had been provided. The HTTPS runner restricts the project and migration hashes, refuses partial or inconsistent state, and verifies schema after each write. No hosted write was attempted.
+- `python -m pytest -q tests/test_supabase_migrations.py tests/test_cloud_auth.py tests/test_cloud_workspaces.py tests/test_cloud_pdf_storage.py` passed 14 tests against injected transports. The staged Auth client is wired into the two-account smoke test for password sign-in, session renewal and local sign-out. User-facing sessions and authenticated hosted validation remain pending.
+- `bash tests/postgres/run_cloud_workspace_test.sh` passed the preflight, forced RLS, workspace, citation, Storage and restart checks in disposable PostgreSQL 16. The existing Render `/readyz` returned HTTP 200 with verified HTTPS. No deployment or billing settings were changed.

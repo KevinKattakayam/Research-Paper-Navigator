@@ -2,34 +2,23 @@
 
 import argparse
 import getpass
-import json
 import os
 import sys
 from urllib.error import HTTPError
 from urllib.request import Request
 
+from navigator.cloud_auth import CloudAuthUnavailable, SupabaseAuth
 from navigator.cloud_pdf_storage import BUCKET, PdfStorageError, SupabaseStagingPdfs
-from navigator.cloud_workspaces import SupabaseWorkspaces, _user_jwt
+from navigator.cloud_workspaces import SupabaseWorkspaces, WorkspaceSessionRequired
 
 
 def sign_in(store, label):
     email = input(f"Staging account {label} email: ").strip()
     password = getpass.getpass(f"Staging account {label} password: ")
-    request = Request(f"{store._origin}/auth/v1/token?grant_type=password",
-                      headers={"apikey": store._key, "Content-Type": "application/json"},
-                      data=json.dumps({"email": email, "password": password}).encode())
     try:
-        with store._open(request, timeout=10) as response:
-            data = response.read(32 * 1024 + 1)
-        if len(data) > 32 * 1024:
-            raise ValueError("Oversized Auth response.")
-        claims = json.loads(data)
-        token, subject = claims["access_token"], claims["user"]["id"]
-    except (OSError, ValueError, KeyError, TypeError):
+        return store.sign_in(email, password)
+    except (CloudAuthUnavailable, WorkspaceSessionRequired, ValueError):
         raise SystemExit(f"Staging account {label} could not sign in.") from None
-    if not _user_jwt(token):
-        raise SystemExit(f"Staging account {label} must be an authenticated fixture user.")
-    return token, subject
 
 
 def staging_workspace(store, token, label):
@@ -107,10 +96,12 @@ def main():
     origin = os.environ.get("RPN_STAGING_SUPABASE_URL", "").strip()
     key = os.environ.get("RPN_STAGING_SUPABASE_PUBLISHABLE_KEY", "").strip()
     store = SupabaseWorkspaces(origin, key)
-    a, a_id = sign_in(store, "A")
-    b, b_id = sign_in(store, "B")
-    if a_id == b_id:
+    auth = SupabaseAuth(origin, key)
+    account_a = sign_in(auth, "A")
+    account_b = sign_in(auth, "B")
+    if account_a.user_id == account_b.user_id:
         raise SystemExit("Supply two distinct staging Auth users.")
+    a, b = account_a.access_token, account_b.access_token
     first = staging_workspace(store, a, "A")
     second = staging_workspace(store, b, "B")
     if first.id in {item.id for item in store.list(b)} or second.id in {item.id for item in store.list(a)}:
@@ -124,7 +115,13 @@ def main():
         verify_storage(SupabaseStagingPdfs(origin, key), a, b, first.id)
         print("Private synthetic PDF upload, exact download, denied cross-account access and cleanup passed.")
     else:
-        print("Two signed-in staging accounts passed the workspace isolation checks.")
+        account_a = auth.refresh(account_a.refresh_token)
+        if first.id not in {item.id for item in store.list(account_a.access_token)}:
+            raise RuntimeError("The workspace was not available after renewing the session.")
+        print("Two signed-in staging accounts passed workspace isolation and session renewal checks.")
+    auth.sign_out(account_a.access_token)
+    auth.sign_out(account_b.access_token)
+    print("Both fixture sessions signed out locally.")
 
 
 if __name__ == "__main__":
