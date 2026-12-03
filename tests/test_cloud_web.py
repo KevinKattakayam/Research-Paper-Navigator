@@ -114,7 +114,12 @@ def test_saved_reports_routes_use_only_the_current_workspace_session():
 def test_workspace_routes_require_cookie_origin_and_csrf_and_do_not_return_tokens():
     app = create_cloud_app(Auth(), Workspaces(), Pdfs(), origin=ORIGIN)
     with TestClient(app, base_url=ORIGIN) as client:
-        assert client.get("/").status_code == 200
+        landing = client.get("/")
+        assert landing.status_code == 200
+        assert "Follow the evidence" in landing.text and 'href="/workspace"' in landing.text
+        assert 'id="sign-in-form"' not in landing.text
+        workspace = client.get("/workspace")
+        assert workspace.status_code == 200 and 'id="sign-in-form" method="post"' in workspace.text
         assert client.get("/api/cloud/workspaces").status_code == 401
         login = sign_in(client)
         assert set(login.json()) == {"csrf"}
@@ -172,6 +177,23 @@ def test_hosted_revocation_invalidates_the_local_workspace_session():
         pdfs.revoked.add("owner-token")
         assert client.get("/api/cloud/workspaces").status_code == 401
         assert client.get("/api/cloud/session").json() == {"csrf": None}
+
+
+def test_numerical_inspection_uses_current_verified_citation():
+    identity = f"{'a' * 64}.100.1"
+    citation = SimpleNamespace(id=identity, page=2, quote="At −2.5 C, the increase was 7%.", provenance="server_verified")
+    workspaces = Workspaces()
+    workspaces.citation = lambda token, workspace, identity: citation if token == "owner-token" and workspace == WORKSPACE else None
+    app = create_cloud_app(Auth(), workspaces, Pdfs(), origin=ORIGIN, lexical_enabled=True)
+    route = f"/api/cloud/workspaces/{WORKSPACE}/evidence/{identity}/numbers"
+    with TestClient(app, base_url=ORIGIN) as client:
+        assert client.get(route).status_code == 401
+        sign_in(client)
+        assert client.get(route).json() == {"citation_id": identity, "page": 2, "tokens": ["−2.5", "7%"], "truncated": False}
+        citation.provenance = "client_extracted"
+        assert client.get(route).status_code == 422
+        sign_in(client, "b@example.test")
+        assert client.get(route).status_code == 404
 
 
 def test_cloud_discovery_requires_workspace_ownership_and_explicit_consent():

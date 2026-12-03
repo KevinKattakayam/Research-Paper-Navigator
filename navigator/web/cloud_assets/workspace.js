@@ -7,10 +7,25 @@ let selected = null;
 let libraryRequest = 0;
 let discoveryRequest = 0;
 let evidenceRequest = 0;
+let numberRequest = 0;
 let capabilities = {};
 let evidenceReport = null;
 const toolLinks = [...byId("workspace-tools").querySelectorAll("a")];
 const compactLayout = matchMedia("(max-width: 43rem)");
+const sidebarToggle = byId("sidebar-toggle");
+
+function setSidebar(open) {
+  sidebarToggle.setAttribute("aria-expanded", String(open));
+  byId("workspace-sidebar").hidden = !open;
+  byId("dashboard").classList.toggle("sidebar-closed", !open);
+}
+
+sidebarToggle.addEventListener("click", () => setSidebar(sidebarToggle.getAttribute("aria-expanded") !== "true"));
+byId("start-workspace").addEventListener("click", () => {
+  setSidebar(true);
+  byId("workspace-selector").open = true;
+  byId("workspace-name").focus();
+});
 
 function closeCompactWorkspaceSelector() {
   if (!compactLayout.matches) return;
@@ -26,7 +41,10 @@ function showTool(focus = false) {
     else link.removeAttribute("aria-current");
     const panel = byId(link.hash.slice(1));
     panel.hidden = !activePanel;
-    if (activePanel && focus && selected) panel.querySelector("h2").focus();
+    if (activePanel && focus && selected) {
+      panel.querySelector("h2").focus();
+      if (compactLayout.matches) setSidebar(false);
+    }
   }
 }
 
@@ -36,11 +54,43 @@ window.addEventListener("hashchange", () => {
 
 function clearPreview() {
   byId("citation-preview").hidden = true;
+  byId("inspection-empty").hidden = false;
   byId("citation-image").removeAttribute("src");
+  byId("citation-pdf").removeAttribute("href");
   byId("research-answer").hidden = true;
   byId("research-answer-text").textContent = "";
   evidenceReport = null;
   byId("evidence-export").hidden = true;
+}
+
+function clearNumbers() {
+  numberRequest += 1;
+  byId("number-results").hidden = true;
+  byId("number-values").replaceChildren();
+  byId("numbers-status").textContent = "Search for evidence, then choose a passage to inspect its reported numbers.";
+}
+
+async function inspectNumbers(workspace, item) {
+  clearNumbers();
+  const sequence = numberRequest;
+  location.hash = "numerical-verification";
+  const message = byId("numbers-status");
+  message.textContent = "Checking the stored passage…";
+  try {
+    const result = await api(`/workspaces/${workspace}/evidence/${encodeURIComponent(item.id)}/numbers`);
+    if (sequence !== numberRequest || workspace !== selected) return;
+    message.textContent = result.tokens.length ? (result.truncated ? "Showing the first 30 values." : "")
+      : "No written numbers were found in the verified passage.";
+    byId("numbers-caption").textContent = `Numerical tokens on page ${result.page}`;
+    for (const token of result.tokens) {
+      const row = document.createElement("tr");
+      row.insertCell().textContent = token;
+      byId("number-values").append(row);
+    }
+    byId("number-results").hidden = !result.tokens.length;
+  } catch (error) {
+    if (sequence === numberRequest) message.textContent = error.message;
+  }
 }
 
 function downloadReport(report) {
@@ -61,11 +111,13 @@ function showSession(signedIn) {
   byId("sign-in").hidden = signedIn;
   byId("dashboard").hidden = !signedIn;
   byId("sign-out").hidden = !signedIn;
+  sidebarToggle.hidden = !signedIn;
   if (!signedIn) {
     libraryRequest += 1;
     discoveryRequest += 1;
     evidenceRequest += 1;
     clearPreview();
+    clearNumbers();
     byId("evidence-results").replaceChildren();
     selected = null;
     byId("workspace-selector").open = true;
@@ -119,10 +171,12 @@ async function loadLibrary(id) {
   byId("papers").replaceChildren();
   byId("empty-library").hidden = true;
   byId("document-count").textContent = "—";
+  byId("document-count").setAttribute("aria-busy", "true");
   try {
     const {documents} = await api(`/workspaces/${id}/pdfs`);
     if (sequence !== libraryRequest || selected !== id) return;
     byId("document-count").textContent = documents.length;
+    byId("document-count").removeAttribute("aria-busy");
     byId("empty-library").hidden = documents.length > 0;
     documents.filter((documentId) => uuid.test(documentId)).forEach((documentId, index) => {
       const row = document.createElement("li");
@@ -144,7 +198,10 @@ async function loadLibrary(id) {
       byId("papers").append(row);
     });
   } catch (error) {
-    if (sequence === libraryRequest) throw error;
+    if (sequence === libraryRequest) {
+      byId("document-count").removeAttribute("aria-busy");
+      throw error;
+    }
   }
 }
 
@@ -152,6 +209,7 @@ async function selectWorkspace(workspace) {
   discoveryRequest += 1;
   evidenceRequest += 1;
   clearPreview();
+  clearNumbers();
   byId("evidence-results").replaceChildren();
   byId("evidence-status").textContent = "";
   byId("discovery-results").replaceChildren();
@@ -163,6 +221,7 @@ async function selectWorkspace(workspace) {
   byId("pending-count").textContent = "—";
   byId("workspace-title").textContent = workspace.title;
   byId("workspace-detail").hidden = false;
+  byId("workspace-tools").hidden = false;
   byId("empty-workspaces").hidden = true;
   settings.elements.title.value = workspace.title;
   settings.elements.theme.value = workspace.theme;
@@ -249,6 +308,7 @@ async function dashboard() {
     libraryRequest += 1;
     byId("workspace-title").textContent = "Research dashboard";
     byId("workspace-detail").hidden = true;
+    byId("workspace-tools").hidden = true;
     byId("empty-workspaces").hidden = false;
   }
 }
@@ -386,6 +446,13 @@ submit(byId("evidence-form"), async ({query, external, retrieval}) => {
       const quote = document.createElement("blockquote");
       quote.textContent = item.quote;
       row.append(quote);
+      if (item.provenance === "server_verified") {
+        const numbers = document.createElement("button");
+        numbers.type = "button";
+        numbers.textContent = "Inspect numbers";
+        numbers.addEventListener("click", () => inspectNumbers(workspace, item));
+        row.append(numbers);
+      }
       if (uuid.test(item.document_id) && Number.isInteger(item.page) && item.page > 0) {
         const open = document.createElement("a");
         open.href = `/api/cloud/workspaces/${workspace}/pdfs/${item.document_id}#page=${item.page}`;
@@ -400,9 +467,17 @@ submit(byId("evidence-form"), async ({query, external, retrieval}) => {
           highlight.addEventListener("click", () => {
             const figure = byId("citation-preview");
             const image = byId("citation-image");
-            image.onerror = () => { figure.hidden = true; message.textContent = "Citation preview could not be loaded."; };
+            byId("inspection-empty").hidden = true;
+            byId("citation-label").textContent = `Page ${item.page} · Exact passage`;
+            byId("citation-pdf").href = open.href;
+            image.onerror = () => {
+              figure.hidden = true;
+              byId("inspection-empty").hidden = false;
+              message.textContent = "Citation preview could not be loaded.";
+            };
             image.src = `/api/cloud/workspaces/${workspace}/pdfs/${item.document_id}/citations/${encodeURIComponent(item.id)}/preview`;
             figure.hidden = false;
+            byId("inspector-heading").focus();
           });
           row.append(highlight);
         }
@@ -436,12 +511,19 @@ try {
   capabilities = await api("/capabilities");
   toolLinks.find((link) => link.hash === "#academic-discovery").hidden = !capabilities.discovery;
   toolLinks.find((link) => link.hash === "#evidence-search").hidden = !capabilities.lexical;
+  toolLinks.find((link) => link.hash === "#numerical-verification").hidden = !capabilities.lexical;
   toolLinks.find((link) => link.hash === "#evidence-reports").hidden = !capabilities.saved_reports;
   byId("external-research").hidden = !capabilities.gemini;
   byId("research-mode").hidden = !capabilities.gemini;
   byId("ingestion-status").hidden = !capabilities.ingestion;
   byId("fixture-upload").hidden = !capabilities.fixture_uploads;
   byId("processing-metric").hidden = !capabilities.ingestion;
+  for (const shortcut of document.querySelectorAll("[data-needs]")) {
+    shortcut.hidden = !capabilities[shortcut.dataset.needs];
+  }
+  if (capabilities.gemini) {
+    byId("assistant-mode").textContent = "Search your stored evidence or opt into Gemini for approved public samples.";
+  }
   showTool();
   if (csrf) await dashboard();
 } catch (error) {

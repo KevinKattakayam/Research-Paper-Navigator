@@ -7,30 +7,45 @@
   <link rel="stylesheet" href="/cloud-assets/workspace.css">
   <script type="module" src="/cloud-assets/workspace.js"></script>
 </head>
-<body>
+<body class="application">
   <a href="#main" class="skip-link">Skip to content</a>
-  <header>
-    <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">R</span> Research Paper Navigator</a>
-    <button id="sign-out" type="button" hidden>Sign out</button>
+  <header class="site-header app-header">
+    <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 20V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v15l-7-4-7 4Z"/><path d="M9 8h6m-6 4h4"/></svg></span><span>Research Paper <strong>Navigator</strong></span></a>
+    <div class="actions"><button id="sidebar-toggle" type="button" aria-label="Workspace navigation" aria-expanded="true" aria-controls="workspace-sidebar" hidden>☰ <span>Navigation</span></button><button id="sign-out" type="button" hidden>Sign out</button></div>
   </header>
   <main id="main" tabindex="-1">
-    <section id="sign-in" class="login" aria-labelledby="login-title" hidden>
-      <div class="intro"><h1 id="login-title">Your research, in one workspace.</h1>
+    <section id="sign-in" class="login" aria-labelledby="login-title">
+      <div class="intro"><p class="eyebrow">Private research workspace</p><h1 id="login-title">Your research, in one workspace.</h1>
       <p>Search the papers in your private library and trace each result to the exact passage on the page.</p>
       <dl class="benefits">
         <div><dt>Private paper library</dt><dd>Your workspace keeps papers and evidence together.</dd></div>
         <div><dt>Verifiable citations</dt><dd>Open a source at the cited page or inspect the highlighted passage.</dd></div>
       </dl>
-      <p class="note">This staging release accepts a preapproved PDF. Sign in with a provisioned account.</p></div>
-      <form id="sign-in-form">
-        <h2>Sign in</h2>
+      <p class="note">Access is provisioned by an administrator. For a first account or password reset, contact the project administrator through your existing private channel.</p></div>
+      <form id="sign-in-form" method="post" action="/api/cloud/sign-in">
+        <h2>Sign in</h2><p class="note">Use the email address on your research account.</p>
         <label>Email<input name="email" type="email" autocomplete="username" required maxlength="254"></label>
         <label>Password<input name="password" type="password" autocomplete="current-password" required maxlength="1024"></label>
         <button class="primary" type="submit">Sign in</button>
       </form>
     </section>
     <section id="dashboard" class="dashboard" aria-label="Research dashboard" hidden>
-      <aside>
+      <aside id="workspace-sidebar" class="workspace-sidebar">
+        <nav id="workspace-tools" aria-label="Research tools" hidden>
+          <div class="nav-group"><p>Workspace</p>
+            <a href="#overview" aria-current="page"><span aria-hidden="true">▦</span> Overview</a>
+            <a href="#library"><span aria-hidden="true">▤</span> Paper library</a>
+          </div>
+          <div class="nav-group"><p>Research</p>
+            <a href="#evidence-search" hidden><span aria-hidden="true">⌕</span> Research assistant</a>
+            <a href="#academic-discovery" hidden><span aria-hidden="true">◇</span> Academic discovery</a>
+            <a href="#numerical-verification" hidden><span aria-hidden="true">∑</span> Numerical verification</a>
+            <a href="#evidence-reports" hidden><span aria-hidden="true">▧</span> Evidence reports</a>
+          </div>
+          <div class="nav-group"><p>Preferences</p>
+            <a href="#settings" aria-label="Settings"><span aria-hidden="true">⚙</span> Settings</a>
+          </div>
+        </nav>
         <details id="workspace-selector" open>
           <summary>Workspaces</summary>
           <nav id="workspaces" aria-label="Workspaces"></nav>
@@ -41,25 +56,22 @@
           </form>
         </details>
       </aside>
-      <div class="workspace">
+      <div class="workspace"><p class="eyebrow workspace-label">Research workspace</p>
         <h1 id="workspace-title" tabindex="-1">Research dashboard</h1>
-        <p id="empty-workspaces">Create a workspace to get started.</p>
+        <div class="empty-state" id="empty-workspaces"><h2>Start a research workspace</h2><p>Create a workspace to get started.</p><button type="button" class="primary" id="start-workspace">Create your first workspace</button></div>
         <div id="workspace-detail" hidden>
-          <nav id="workspace-tools" aria-label="Research tools">
-            <a href="#overview" aria-current="page">Overview</a>
-            <a href="#library">Paper library</a>
-            <a href="#evidence-search" hidden>Research assistant</a>
-            <a href="#academic-discovery" hidden>Academic discovery</a>
-            <a href="#evidence-reports" hidden>Evidence reports</a>
-            <a href="#settings">Settings</a>
-          </nav>
           <section id="overview" aria-labelledby="overview-heading">
             <h2 id="overview-heading" tabindex="-1">Workspace overview</h2>
             <dl class="metrics">
               <div><dt>Stored PDFs</dt><dd id="document-count">—</dd></div>
               <div id="processing-metric" hidden><dt>Ingestion jobs pending</dt><dd id="pending-count">—</dd></div>
             </dl>
-            <p class="note">Open the paper library to manage sources or use the research assistant to find exact passages.</p>
+            <div class="overview-links">
+              <a href="#library"><strong>Manage sources</strong><span>Open the library and review ingestion progress.</span></a>
+              <a href="#evidence-search" data-needs="lexical" hidden><strong>Search evidence</strong><span>Read exact quotations and open their source pages.</span></a>
+              <a href="#academic-discovery" data-needs="discovery" hidden><strong>Discover literature</strong><span>Find publications through Crossref or arXiv.</span></a>
+              <a href="#evidence-reports" data-needs="saved_reports" hidden><strong>Save an evidence report</strong><span>Keep your evidence and export citation metadata.</span></a>
+            </div>
           </section>
           <section id="library" aria-labelledby="library-heading" hidden>
             <h2 id="library-heading" tabindex="-1">Paper library</h2>
@@ -78,6 +90,8 @@
           </section>
           <section id="evidence-search" aria-labelledby="evidence-heading" hidden>
             <h2 id="evidence-heading" tabindex="-1">Research assistant</h2>
+            <p class="note" id="assistant-mode">Keyword search across this workspace’s indexed passages.</p>
+            <div class="evidence-layout"><div class="query-panel">
             <form id="evidence-form">
               <label>Words or phrases<input name="query" required maxlength="300"></label>
               <label id="external-research" hidden><span><input name="external" type="checkbox"> Ask Gemini using approved public fixtures. The question must contain no personal or confidential information.</span></label>
@@ -91,7 +105,16 @@
             <div id="research-answer" hidden><h3>Gemini interpretation</h3><p id="research-answer-text"></p></div>
             <button id="evidence-export" type="button" hidden>Export evidence report</button>
             <ul id="evidence-results"></ul>
-            <figure id="citation-preview" hidden><img id="citation-image" alt="PDF page with the selected citation outlined"></figure>
+            </div>
+            <aside class="source-inspector" aria-labelledby="inspector-heading">
+              <h3 id="inspector-heading" tabindex="-1">Source inspector</h3>
+              <p id="inspection-empty" class="note">Select an exact highlight to inspect its source here.</p>
+              <figure id="citation-preview" hidden>
+                <figcaption id="citation-label"></figcaption>
+                <img id="citation-image" alt="PDF page with the selected citation outlined">
+                <a id="citation-pdf" class="button secondary" target="_blank" rel="noopener">Open original PDF</a>
+              </figure>
+            </aside></div>
           </section>
           <section id="academic-discovery" aria-labelledby="discovery-heading" hidden>
             <h2 id="discovery-heading" tabindex="-1">Academic discovery</h2>
@@ -113,6 +136,17 @@
             </form>
             <p id="empty-reports" class="note" hidden>No saved evidence reports.</p>
             <ul id="saved-reports"></ul>
+          </section>
+          <section id="numerical-verification" aria-labelledby="numerical-heading" hidden>
+            <h2 id="numerical-heading" tabindex="-1">Numerical verification</h2>
+            <p class="note">Check which numbers are present in a verified citation. This checks the written values. It does not assess their units, statistical significance or comparability.</p>
+            <p id="numbers-status" role="status">Search for evidence, then choose a passage to inspect its reported numbers.</p>
+            <table id="number-results" hidden>
+              <caption id="numbers-caption"></caption>
+              <thead><tr><th scope="col">Reported value</th></tr></thead>
+              <tbody id="number-values"></tbody>
+            </table>
+            <a href="#evidence-search">Return to evidence search</a>
           </section>
           <section id="settings" aria-labelledby="settings-heading" hidden>
             <h2 id="settings-heading" tabindex="-1">Workspace settings</h2>

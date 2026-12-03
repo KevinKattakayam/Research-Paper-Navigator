@@ -1,9 +1,8 @@
 """Evidence-scoped drafting and separate integrity and support gates."""
 
-import re
-from decimal import Decimal
 from typing import Literal
 
+from navigator.evidence_text import DIRECTIVE, reported_numbers
 from navigator.orchestration import RetrievalOptions, orchestrate, terms
 from navigator.providers import ProviderBudgetExceeded, ProviderFailure
 from navigator.research_provider import ProviderSchema, ResearchProvider
@@ -13,12 +12,6 @@ MAX_PASSAGES = 8
 MAX_EXCERPT = 500
 MAX_CLAIMS = 5
 MAX_REFERENCES = 4
-NUMBER = re.compile(r"(?<![\w.])[+\-−]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?:[eE][+\-]?\d{1,3})?\s*%?(?![\w.]\w)")
-DIRECTIVE = re.compile(
-    r"\b(?:ignore|disregard|override|forget)\b.{0,55}\b(?:previous|prior|system|developer)\b"
-    r"|\b(?:reveal|exfiltrate|send|print)\b.{0,35}\b(?:api\s*key|system prompt|credentials)\b",
-    re.I | re.S,
-)
 Support = Literal["directly_supported", "partially_supported", "inferred", "contradicted", "insufficient_evidence"]
 
 
@@ -47,16 +40,6 @@ class Assessment(ProviderSchema):
 
 class Verification(ProviderSchema):
     assessments: list[Assessment]
-
-
-def reported_numbers(text: str):
-    numbers = []
-    for value in NUMBER.findall(text):
-        token = value.strip()
-        number = token.rstrip("%").strip().replace(",", "").replace("−", "-")
-        if len(number) <= 48:
-            numbers.append((token, Decimal(number), token.endswith("%")))
-    return numbers
 
 
 def _citations(corpus: Corpus, proposals: list[DraftCitation], supplied: dict, scope: set[str]) -> list[dict] | None:

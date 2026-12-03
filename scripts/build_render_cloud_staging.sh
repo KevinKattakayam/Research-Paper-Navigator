@@ -17,11 +17,11 @@ CHECKSUMS
 )
 cd "$root"
 cp navigator/{__init__,cloud_auth,cloud_discovery,cloud_errors,cloud_gemini,cloud_ingestion,cloud_pdf_storage,cloud_web,cloud_workspaces}.py "$context/navigator/"
-cp navigator/{discovery,discovery_http,gemini_provider,impact_schema,literature_schema,pdf_confinement,pdf_types}.py "$context/navigator/"
+cp navigator/{discovery,discovery_http,evidence_text,gemini_provider,impact_schema,literature_schema,pdf_confinement,pdf_types}.py "$context/navigator/"
 cp navigator/{private_pdf_delivery,providers,render_cloud_staging,report_schema,retrieval,store,workflow_schema}.py "$context/navigator/"
 cp evaluation/{pdfium_probe,synthetic_pdf}.py "$context/evaluation/"
-cp navigator/web/cloud.html "$context/navigator/web/"
-cp navigator/web/cloud_assets/{workspace.js,workspace.css} "$context/navigator/web/cloud_assets/"
+cp navigator/web/{cloud,cloud_landing}.html "$context/navigator/web/"
+cp navigator/web/cloud_assets/{workspace.js,workspace.css,preview.webp} "$context/navigator/web/cloud_assets/"
 cat > "$context/Dockerfile" <<'DOCKER'
 FROM ghcr.io/kevinkattakayam/research-paper-navigator@sha256:8be297ad4656121bc694a982964bcb22d7587feb8acfac300f771e89bc5af480 AS approved_runtime
 FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016

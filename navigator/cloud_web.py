@@ -35,6 +35,7 @@ from navigator.private_pdf_delivery import DeliveryUnavailable, NO_CACHE, Privat
 from navigator.providers import ProviderBudgetExceeded, ProviderFailure
 from navigator.discovery import SearchFilters
 from navigator.discovery_http import DiscoveryError
+from navigator.evidence_text import DIRECTIVE, reported_numbers
 from navigator.retrieval import fuse
 
 STATIC = Path(__file__).parent / "web"
@@ -180,6 +181,10 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
 
     @app.get("/")
     async def index():
+        return FileResponse(STATIC / "cloud_landing.html")
+
+    @app.get("/workspace")
+    async def workspace_page():
         return FileResponse(STATIC / "cloud.html")
 
     @app.get("/readyz")
@@ -309,6 +314,23 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
             if not data.query.strip():
                 raise HTTPException(422, "Enter text to find in this workspace.")
             return await workspace_call(request, workspaces.search_evidence, workspace, data.query)
+
+        @app.get("/api/cloud/workspaces/{workspace}/evidence/{citation_id}/numbers")
+        async def inspect_reported_numbers(request: Request, workspace: UUID, citation_id: str):
+            if CITATION_ID.fullmatch(citation_id) is None:
+                raise HTTPException(404, "Citation not found.")
+            source = await workspace_call(request, workspaces.citation, workspace, citation_id)
+            if source is None:
+                raise HTTPException(404, "Citation not found.")
+            if source.provenance != "server_verified" or DIRECTIVE.search(source.quote):
+                raise HTTPException(422, "Number inspection requires a verified source passage.")
+            values = reported_numbers(source.quote)
+            return {
+                "citation_id": source.id,
+                "page": source.page,
+                "tokens": [token for token, _, _ in values[:30]],
+                "truncated": len(values) > 30,
+            }
 
     if saved_reports_enabled:
         @app.post("/api/cloud/workspaces/{workspace}/evidence-reports", status_code=201)

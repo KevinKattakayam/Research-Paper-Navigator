@@ -8,7 +8,8 @@ from playwright.sync_api import expect, sync_playwright
 
 
 def run_browser_checks(origin, screenshots, *, browser_executable="/usr/bin/google-chrome",
-                       discovery=False, pipeline=False, hosted_account=None, evidence_report=False, saved_reports=False):
+                       discovery=False, pipeline=False, hosted_account=None, evidence_report=False, saved_reports=False,
+                       numerical=False):
     hosted = hosted_account is not None
     if hosted:
         from evaluation.private_pdf_delivery_acceptance import disposable_render_origin
@@ -27,6 +28,17 @@ def run_browser_checks(origin, screenshots, *, browser_executable="/usr/bin/goog
             context = browser.new_context(viewport={"width": width, "height": 900}, ignore_https_errors=not hosted)
             page = context.new_page()
             page.goto(origin, timeout=45_000)
+            expect(page.get_by_role("heading", name="Follow the evidence. Find the source.")).to_be_visible()
+            expect(page.get_by_role("img", name="Research Paper Navigator showing a stored passage next to its highlighted source page")).to_be_visible()
+            assert page.locator(".product-preview img").evaluate("(image) => image.complete && image.naturalWidth > 0")
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            page.screenshot(path=screenshots / f"landing-{width}.png", full_page=True)
+            page.get_by_role("link", name="Get started").click()
+            def navigate(name):
+                toggle = page.locator("#sidebar-toggle")
+                if toggle.get_attribute("aria-expanded") == "false":
+                    toggle.click()
+                page.get_by_role("navigation", name="Research tools").get_by_role("link", name=name, exact=True).click()
             expect(page.get_by_role("heading", name="Your research, in one workspace.")).to_be_visible()
             page.screenshot(path=screenshots / f"login-{width}.png")
             page.get_by_label("Email").fill(email)
@@ -36,7 +48,7 @@ def run_browser_checks(origin, screenshots, *, browser_executable="/usr/bin/goog
             page.get_by_role("button", name="Create workspace").click()
             expect(page.get_by_role("heading", name="Evidence review")).to_be_visible()
             expect(page.locator("#document-count")).to_have_text("0" if hosted else "1")
-            page.get_by_role("link", name="Paper library").click()
+            navigate("Paper library")
             expect(page.get_by_role("heading", name="Paper library")).to_be_focused()
             if pipeline or hosted:
                 page.get_by_label("Approved staging PDF").set_input_files({
@@ -58,8 +70,9 @@ def run_browser_checks(origin, screenshots, *, browser_executable="/usr/bin/goog
             expect(link).to_be_visible()
             pdf = page.request.get(f"{origin}{link.get_attribute('href')}", headers={"Range": "bytes=0-4"})
             assert pdf.status == 206 and pdf.body() == b"%PDF-"
+            page.screenshot(path=screenshots / f"library-{width}.png", full_page=True)
             if pipeline or hosted:
-                page.get_by_role("link", name="Research assistant").click()
+                navigate("Research assistant")
                 page.get_by_label("Words or phrases").fill(query)
                 page.get_by_role("button", name="Search evidence").click()
                 expect(page.get_by_role("link", name=f"Open PDF at page {cited_page}")).to_be_visible()
@@ -77,8 +90,16 @@ def run_browser_checks(origin, screenshots, *, browser_executable="/usr/bin/goog
                     assert report["evidence"][0]["page"] == cited_page
                     assert report["evidence"][0]["id"].endswith(".100.1")
                 page.screenshot(path=screenshots / f"assistant-{width}.png", full_page=True)
+                if numerical:
+                    page.get_by_role("button", name="Inspect numbers").click()
+                    expect(page.get_by_role("heading", name="Numerical verification")).to_be_visible()
+                    if hosted:
+                        expect(page.get_by_text("No written numbers were found in the verified passage.")).to_be_visible()
+                    else:
+                        expect(page.get_by_role("cell", name="2.5", exact=True)).to_be_visible()
+                    page.screenshot(path=screenshots / f"numerical-{width}.png", full_page=True)
             if discovery:
-                page.get_by_role("link", name="Academic discovery").click()
+                navigate("Academic discovery")
                 page.get_by_label("Keywords").fill("gravitational waves")
                 page.get_by_role("checkbox").check()
                 page.get_by_role("button", name="Search publications").click()
@@ -86,8 +107,9 @@ def run_browser_checks(origin, screenshots, *, browser_executable="/usr/bin/goog
                     expect(page.locator("#discovery-results li a").first).to_be_visible(timeout=15_000)
                 else:
                     expect(page.get_by_role("link", name="Gravitational waves fixture")).to_be_visible()
+                page.screenshot(path=screenshots / f"discovery-{width}.png", full_page=True)
             if saved_reports:
-                page.get_by_role("link", name="Evidence reports", exact=True).click()
+                navigate("Evidence reports")
                 page.get_by_label("Report title").fill("Citation verification")
                 page.get_by_label("Evidence query").fill(query)
                 page.get_by_role("button", name="Save evidence report").click()
@@ -99,13 +121,14 @@ def run_browser_checks(origin, screenshots, *, browser_executable="/usr/bin/goog
                 report = json.loads(artifact.value.path().read_text())
                 assert report["missing_sources"] == 0
                 assert report["evidence"][0]["page"] == cited_page
-            page.get_by_role("link", name="Settings", exact=True).click()
+                page.screenshot(path=screenshots / f"reports-{width}.png", full_page=True)
+            navigate("Settings")
             page.get_by_label("Theme").select_option("dark")
             page.get_by_role("button", name="Save settings").click()
             expect(page.locator("html")).to_have_attribute("data-theme", "dark")
             page.reload()
             expect(page.locator("html")).to_have_attribute("data-theme", "dark")
-            page.get_by_role("link", name="Overview").click()
+            navigate("Overview")
             expect(page.get_by_role("heading", name="Workspace overview")).to_be_focused()
             expect(page.locator("#document-count")).to_have_text("1")
             if hosted:
@@ -114,18 +137,18 @@ def run_browser_checks(origin, screenshots, *, browser_executable="/usr/bin/goog
             page.screenshot(path=screenshots / f"workspace-{width}.png", full_page=True)
             if hosted:
                 page.on("dialog", lambda dialog: dialog.accept())
-                page.get_by_role("link", name="Paper library").click()
+                navigate("Paper library")
                 page.get_by_role("button", name="Delete PDF").click()
                 expect(page.get_by_text("This workspace has no PDFs yet.")).to_be_visible()
                 if saved_reports:
-                    page.get_by_role("link", name="Evidence reports", exact=True).click()
+                    navigate("Evidence reports")
                     with page.expect_download() as artifact:
                         page.get_by_role("button", name="Download JSON").click()
                     report = json.loads(artifact.value.path().read_text())
                     assert report["missing_sources"] == 1 and report["evidence"] == []
                     page.get_by_role("button", name="Delete report").click()
                     expect(page.get_by_text("No saved evidence reports.")).to_be_visible()
-                page.get_by_role("link", name="Settings", exact=True).click()
+                navigate("Settings")
                 page.get_by_role("button", name="Delete empty workspace").click()
                 expect(page.get_by_text("Create a workspace to get started.")).to_be_visible()
             page.get_by_role("button", name="Sign out").click()
@@ -143,9 +166,11 @@ def main():
     parser.add_argument("--discovery", action="store_true", help="Exercise the configured discovery transport.")
     parser.add_argument("--pipeline", action="store_true", help="Exercise the configured fixture PDF pipeline.")
     parser.add_argument("--evidence-report", action="store_true", help="Exercise the evidence report download.")
+    parser.add_argument("--numerical", action="store_true", help="Exercise the configured numerical evidence check.")
     args = parser.parse_args()
     run_browser_checks(args.origin, args.screenshots, browser_executable=args.browser_executable,
-                       discovery=args.discovery, pipeline=args.pipeline, evidence_report=args.evidence_report)
+                       discovery=args.discovery, pipeline=args.pipeline, evidence_report=args.evidence_report,
+                       numerical=args.numerical)
 
 
 if __name__ == "__main__":
