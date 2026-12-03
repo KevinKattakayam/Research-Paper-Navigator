@@ -1,0 +1,187 @@
+"""Opt-in server-side client for the persistent Supabase workspace catalogue."""
+
+import json
+import re
+from base64 import urlsafe_b64decode
+from binascii import Error as Base64Error
+from datetime import datetime
+from typing import Annotated, Literal
+from urllib.error import HTTPError, URLError
+from urllib.request import ProxyHandler, Request, build_opener
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
+
+from navigator.providers import NoRedirect
+
+PROJECT_ORIGIN = re.compile(r"https://[a-z0-9]{20}\.supabase\.co", re.ASCII)
+JWT = re.compile(r"[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+", re.ASCII)
+MAX_RESPONSE = 16 * 1024
+MAX_CORPUS_RESPONSE = 256 * 1024
+CITATION_ID = re.compile(r"[a-f0-9]{64}\.[0-9]{1,6}\.[1-9][0-9]{0,4}")
+Theme = Literal["system", "light", "dark"]
+Provenance = Literal["authored_fixture", "server_verified", "client_extracted"]
+
+
+class WorkspaceUnavailable(RuntimeError):
+    pass
+
+
+class WorkspaceSessionRequired(PermissionError):
+    pass
+
+
+class WorkspaceQuotaReached(ValueError):
+    pass
+
+
+class WorkspaceNotEmpty(ValueError):
+    pass
+
+
+class CloudWorkspace(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: UUID
+    title: str = Field(min_length=1, max_length=100)
+    theme: Theme
+    created_at: datetime
+
+
+class CloudPaper(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str = Field(pattern=r"^[a-f0-9]{64}$")
+    filename: str
+    title: str | None
+    authors: str | None
+    doi: str | None
+    page_count: int = Field(ge=1, le=250)
+    provenance: Provenance
+    created_at: datetime
+
+
+class CloudCitation(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    id: str = Field(pattern=r"^[a-f0-9]{64}\.[0-9]{1,6}\.[1-9][0-9]{0,4}$")
+    paper_id: str = Field(pattern=r"^[a-f0-9]{64}$")
+    page: int = Field(ge=1, le=250)
+    bbox: tuple[float, float, float, float]
+    section: str | None
+    kind: Literal["text", "heading", "figure_caption", "table_caption"]
+    quote: str = Field(min_length=1, max_length=16000)
+    provenance: Provenance
+
+
+PAPERS = TypeAdapter(Annotated[list[CloudPaper], Field(max_length=25)])
+CITATIONS = TypeAdapter(Annotated[list[CloudCitation], Field(max_length=1)])
+WORKSPACES = TypeAdapter(Annotated[list[CloudWorkspace], Field(max_length=3)])
+
+
+def _user_jwt(token):
+    if not isinstance(token, str) or len(token) > 8192 or not JWT.fullmatch(token):
+        return False
+    claims = token.split(".")[1]
+    try:
+        data = json.loads(urlsafe_b64decode(claims + "=" * (-len(claims) % 4)))
+    except (ValueError, UnicodeError, Base64Error):
+        return False
+    # This rejects service/admin-shaped credentials before transport. The Data API verifies the JWT signature.
+    return isinstance(data, dict) and data.get("role") == "authenticated" and data.get("is_anonymous") is not True
+
+
+class SupabaseWorkspaces:
+    """One user access token per call, with ownership enforced by PostgreSQL RLS."""
+
+    def __init__(self, project_origin, publishable_key, *, open_response=None):
+        if not PROJECT_ORIGIN.fullmatch(project_origin):
+            raise ValueError("Use the canonical Supabase project HTTPS origin.")
+        if not re.fullmatch(r"sb_publishable_[A-Za-z0-9_-]{12,}", publishable_key):
+            raise ValueError("Use a Supabase publishable key.")
+        self._origin = project_origin
+        self._key = publishable_key
+        self._open = open_response or build_opener(ProxyHandler({}), NoRedirect()).open
+
+    def _call(self, function, access_token, payload, *, limit=MAX_RESPONSE):
+        if not _user_jwt(access_token):
+            raise WorkspaceSessionRequired("Sign in to use persistent workspaces.")
+        request = Request(f"{self._origin}/rest/v1/rpc/{function}", data=json.dumps(payload).encode(),
+                          headers={"apikey": self._key, "Authorization": f"Bearer {access_token}",
+                                   "Content-Type": "application/json", "Accept": "application/json"})
+        try:
+            with self._open(request, timeout=5) as response:
+                body = response.read(limit + 1)
+        except HTTPError as error:
+            with error:
+                code = error.code
+                data = error.read(2048)
+            if code in (401, 403):
+                raise WorkspaceSessionRequired("Sign in again to use persistent workspaces.") from None
+            if code in (400, 409):
+                try:
+                    detail = json.loads(data)
+                except (ValueError, UnicodeError):
+                    detail = None
+                if isinstance(detail, dict):
+                    if function == "rpn_create_workspace" and detail.get("code") == "P0001" and detail.get("message") == "Workspace quota reached.":
+                        raise WorkspaceQuotaReached("The three-workspace limit has been reached.") from None
+                    if function == "rpn_delete_workspace" and detail.get("code") == "23503":
+                        raise WorkspaceNotEmpty("Export this workspace and remove its source records before deleting it.") from None
+            raise WorkspaceUnavailable("Persistent workspace storage is unavailable.") from None
+        except (OSError, URLError):
+            raise WorkspaceUnavailable("Persistent workspace storage is unavailable.") from None
+        if len(body) > limit:
+            raise WorkspaceUnavailable("Persistent workspace storage returned an oversized response.")
+        return body
+
+    def _rows(self, function, token, payload, *, adapter=WORKSPACES, limit=MAX_RESPONSE):
+        try:
+            return adapter.validate_json(self._call(function, token, payload, limit=limit))
+        except ValidationError:
+            raise WorkspaceUnavailable("Persistent workspace storage returned invalid data.") from None
+
+    def list(self, token):
+        return self._rows("rpn_list_workspaces", token, {})
+
+    def create(self, token, title):
+        rows = self._rows("rpn_create_workspace", token, {"workspace_title": _title(title)})
+        if len(rows) != 1:
+            raise WorkspaceUnavailable("Persistent workspace storage did not confirm creation.")
+        return rows[0]
+
+    def update(self, token, workspace_id: UUID, title, theme: Theme):
+        if theme not in ("system", "light", "dark"):
+            raise ValueError("Choose system, light or dark theme.")
+        rows = self._rows("rpn_update_workspace", token, {"workspace_id": str(workspace_id),
+                          "workspace_title": _title(title), "workspace_theme": theme})
+        if len(rows) > 1:
+            raise WorkspaceUnavailable("Persistent workspace storage returned invalid data.")
+        return rows[0] if rows else None
+
+    def delete(self, token, workspace_id: UUID):
+        result = self._call("rpn_delete_workspace", token, {"workspace_id": str(workspace_id)})
+        if result.strip() not in (b"true", b"false"):
+            raise WorkspaceUnavailable("Persistent workspace storage did not confirm deletion.")
+        return result.strip() == b"true"
+
+    def papers(self, token, workspace_id: UUID, *, offset=0):
+        if type(offset) is not int or not 0 <= offset <= 1000:
+            raise ValueError("Paper catalogue offset is outside the supported range.")
+        return self._rows("rpn_list_papers", token, {"corpus_id": str(workspace_id), "page_offset": offset},
+                          adapter=PAPERS, limit=MAX_CORPUS_RESPONSE)
+
+    def citation(self, token, workspace_id: UUID, citation_id: str):
+        if not isinstance(citation_id, str) or not CITATION_ID.fullmatch(citation_id):
+            raise ValueError("Use a valid exact citation identifier.")
+        rows = self._rows("rpn_read_citation", token, {"corpus_id": str(workspace_id), "citation_id": citation_id},
+                          adapter=CITATIONS, limit=MAX_CORPUS_RESPONSE)
+        if not rows:
+            return None
+        row = rows[0]
+        if row.id != citation_id or row.paper_id != citation_id.split(".", 1)[0]:
+            raise WorkspaceUnavailable("Persistent workspace storage did not return the requested citation.")
+        return row
+
+
+def _title(title):
+    if not isinstance(title, str) or not 1 <= len(title := title.strip()) <= 100:
+        raise ValueError("Use a workspace title of 1 to 100 characters.")
+    return title
