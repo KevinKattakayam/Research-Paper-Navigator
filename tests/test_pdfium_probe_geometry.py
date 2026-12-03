@@ -1,6 +1,8 @@
 import pytest
 
-from evaluation.pdfium_probe import display_box
+from types import SimpleNamespace
+
+from evaluation.pdfium_probe import display_box, source_line_box
 
 
 @pytest.mark.parametrize(("rotation", "expected"), [
@@ -16,3 +18,15 @@ def test_display_box_accounts_for_page_rotation_and_crop(rotation, expected):
 def test_display_box_declines_partial_citation():
     with pytest.raises(ValueError, match="outside the visible page"):
         display_box((70, 45, 360, 265), 0, (60, 201, 274, 217))
+
+
+def test_second_source_line_uses_absolute_native_indices():
+    native = "Methods\r\nCafé"
+    pdfium = SimpleNamespace(raw=SimpleNamespace(
+        FPDFText_GetCharIndexFromTextIndex=lambda text, index: index,
+        FPDFText_GetUnicode=lambda text, index: ord(native[index]),
+    ))
+    text = SimpleNamespace(get_charbox=lambda index: (index, 0, index + 1, 1))
+    assert source_line_box(pdfium, text, "Café", 9) == (9, 0, 13, 1)
+    with pytest.raises(ValueError, match="exact glyph"):
+        source_line_box(pdfium, text, "Cafe", 9)

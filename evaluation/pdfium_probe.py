@@ -5,8 +5,10 @@ This is a lab command, with no upload handler and no integration with the hosted
 
 import codecs
 import errno
+import hashlib
 import io
 import json
+import re
 import resource
 import socket
 import sys
@@ -18,6 +20,10 @@ MAX_BYTES = 2 * 1024 * 1024
 MAX_TEXT = 16_000
 MAX_PAGES = 12
 MAX_PIXELS = 2_000_000
+MAX_LINES = 512
+MAX_MANIFEST_BYTES = 1024 * 1024
+SECTION_NAMES = {"abstract", "introduction", "methods", "materials and methods", "results", "discussion",
+                 "conclusion", "conclusions", "references"}
 
 
 def display_box(page_box, rotation, source_box):
@@ -45,6 +51,53 @@ def denied(operation):
     return False
 
 
+def source_line_box(pdfium, text, line, offset):
+    # get_text_range uses UCS-2, so reject replacement characters and unsupported offsets.
+    if any(ord(char) > 0xffff or char in "\ufffd\x00" for char in line):
+        raise ValueError("The fixture line contains an unmappable character.")
+    indices = [pdfium.raw.FPDFText_GetCharIndexFromTextIndex(text, offset + index) for index in range(len(line))]
+    if any(index < 0 or pdfium.raw.FPDFText_GetUnicode(text, index) != ord(char)
+           for index, char in zip(indices, line, strict=True)):
+        raise ValueError("The fixture line could not be matched to exact glyph coordinates.")
+    spans = [text.get_charbox(index) for index in indices]
+    return (min(box[0] for box in spans), min(box[1] for box in spans),
+            max(box[2] for box in spans), max(box[3] for box in spans))
+
+
+def dimensions(page):
+    width, height = page.get_size()
+    if not 1 <= width <= 2000 or not 1 <= height <= 2000 or width * height > MAX_PIXELS:
+        raise ValueError("The page exceeds the preview limit.")
+    return width, height
+
+
+def native_manifest(pdfium, document, source):
+    pages, passages = [], []
+    section = None
+    for number in range(1, len(document) + 1):
+        with closing(document[number - 1]) as page, closing(page.get_textpage()) as text:
+            width, height = dimensions(page)
+            if text.count_chars() > MAX_TEXT:
+                raise ValueError("A page exceeds the native text limit.")
+            pages.append({"page": number, "size": [width, height]})
+            if not text.count_chars():
+                continue
+            for match in re.finditer(r"[^\r\n]+", text.get_text_range(errors="strict")):
+                quote = match.group()
+                if not quote.strip():
+                    continue
+                if len(passages) >= MAX_LINES:
+                    raise ValueError("The document exceeds the passage limit.")
+                box = source_line_box(pdfium, text, quote, match.start())
+                bbox = display_box(page.get_bbox(), page.get_rotation(), box)
+                heading = quote.strip().casefold() in SECTION_NAMES
+                if heading:
+                    section = quote.strip()
+                passages.append({"ordinal": len(passages) + 1, "page": number, "quote": quote, "bbox": bbox,
+                                 "kind": "heading" if heading else "text", "section": section})
+    return {"sha256": hashlib.sha256(source).hexdigest(), "pages": pages, "passages": passages}
+
+
 def run():
     memory = 160 * 1024 * 1024
     resource.setrlimit(resource.RLIMIT_AS, (memory, memory))
@@ -57,6 +110,8 @@ def run():
     from PIL import Image, ImageDraw
 
     codecs.lookup("utf-16-le")
+    hashlib.sha256(b"").digest()
+    re.compile(r"[^\r\n]+")
     # Load the built-in RGB drawing and PNG paths before filesystem access is blocked.
     image = Image.new("RGB", (8, 8))
     ImageDraw.Draw(image).rectangle((1, 1, 5, 5), outline="red")
@@ -71,12 +126,16 @@ def run():
     with pdfium.PdfDocument(source) as document:
         if not 1 <= len(document) <= MAX_PAGES:
             raise ValueError("The fixture exceeds the page limit.")
+        if sys.argv[1] == "manifest":
+            manifest = json.dumps(native_manifest(pdfium, document, source), allow_nan=False)
+            if len(manifest) > MAX_MANIFEST_BYTES:
+                raise ValueError("The evidence manifest exceeds its size limit.")
+            print(manifest)
+            return
         if sys.argv[1] not in ("extract", "preview"):
-            raise ValueError("Choose extract or preview.")
+            raise ValueError("Choose extract, preview or manifest.")
         with closing(document[0]) as page:
-            width, height = page.get_size()
-            if not 1 <= width <= 2000 or not 1 <= height <= 2000 or width * height > MAX_PIXELS:
-                raise ValueError("The first page exceeds the preview limit.")
+            width, height = dimensions(page)
             with closing(page.get_textpage()) as text:
                 count = text.count_chars()
                 if not 1 <= count <= MAX_TEXT:
@@ -85,17 +144,7 @@ def run():
                 line = text.get_text_range().partition("\r")[0].partition("\n")[0]
                 if not line.strip() or not line.isascii():
                     raise ValueError("The first native line must be a nonempty ASCII fixture.")
-                indices = [pdfium.raw.FPDFText_GetCharIndexFromTextIndex(text, index) for index in range(len(line))]
-                if any(index < 0 for index in indices) or any(
-                    pdfium.raw.FPDFText_GetUnicode(text, index) != ord(character)
-                    for index, character in zip(indices, line, strict=True)
-                ):
-                    raise ValueError("The fixture line could not be matched to exact glyph coordinates.")
-                spans = [text.get_charbox(index) for index in indices]
-                source_box = (
-                    min(box[0] for box in spans), min(box[1] for box in spans),
-                    max(box[2] for box in spans), max(box[3] for box in spans),
-                )
+                source_box = source_line_box(pdfium, text, line, 0)
                 bbox = display_box(page.get_bbox(), page.get_rotation(), source_box)
             x1, y1, x2, y2 = bbox
             if not (0 <= x1 < x2 <= width and 0 <= y1 < y2 <= height):

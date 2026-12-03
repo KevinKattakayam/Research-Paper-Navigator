@@ -93,7 +93,9 @@ Deletion verification uses the same `rpn-staging-pdfs/<workspace-id>/slot-4.pdf`
 
 ## Backend-only PDF cutover proposal
 
-The original fixture run confirmed an authenticated CDN hit after deletion. Preserve that evidence. The cutover proposal in `supabase/proposals/202612030004_private_pdf_delivery.sql` requires an empty legacy pilot bucket and denies direct anonymous and authenticated Storage access to that bucket. It has not been applied to the hosted project. After a reviewed staging cutover, run `python -m evaluation.private_pdf_delivery_acceptance` in the locked development environment. It prompts locally for the staging publishable key and existing temporary backend key, then runs the actual FastAPI router against real Supabase users and byte RPCs. No S3 key or new project is needed. The runner uses generated PDFs and does not parse them. Exact citation binding and end-to-end document ingestion remain separate checks.
+The original fixture run confirmed an authenticated CDN hit after deletion. Preserve that evidence. Staging now has the reviewed cutover in `supabase/proposals/202612030004_private_pdf_delivery.sql`. It required an empty legacy pilot bucket and installed a restrictive policy denying direct anonymous and authenticated Storage access to that bucket. Run `python3 -m evaluation.private_pdf_cutover` to verify the hosted schema and grants. The Management SQL path does not update the Supabase CLI migration ledger. The verification does not establish invalidation of previously cached legacy URLs.
+
+Run `python -m evaluation.private_pdf_delivery_acceptance` in the locked development environment. It prompts locally for the staging publishable key and existing temporary backend key, then runs the actual FastAPI router against real Supabase users and byte RPCs. No S3 key or new project is needed. The runner uses generated PDFs and does not parse them. Exact citation binding and end-to-end document ingestion remain separate checks.
 
 ### Use existing fixture accounts
 

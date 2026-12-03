@@ -55,7 +55,7 @@ def direct_rpc_denied(repository, bearer, principal, workspace, document):
         require(error.code in (401, 403, 404), "Direct byte RPC access")
 
 
-def run(key, secret):
+def run(key, secret, sql):
     repo = PrivatePdfRepository(ORIGIN, key, secret)
     app = FastAPI()
     app.include_router(private_pdf_router(repo))
@@ -71,7 +71,7 @@ def run(key, secret):
                 session = [auth.sign_in(email, password)]
                 if session[0].user_id != user:
                     raise AcceptanceFailure("Hosted sign-in", "Identity did not match the created test account.")
-                stack.callback(sign_out, auth, session)
+                stack.callback(lambda holder=session: sign_out(auth, holder) if holder else None)
                 sessions.append(session)
         owner, other = (session[0].access_token for session in sessions)
         owner_headers = {"Authorization": f"Bearer {owner}"}
@@ -101,7 +101,22 @@ def run(key, secret):
             require(browser.delete(url, headers=owner_headers).status_code == 204, "Initial application deletion")
             require(browser.get(url, headers=owner_headers).status_code == 404, "Previously obtained application URL")
             require(browser.delete(url, headers=owner_headers).status_code == 204, "Repeated application deletion")
-        require(workspaces.delete(owner, workspace), "Workspace and tombstone cleanup")
+            require(workspaces.delete(owner, workspace), "Workspace and tombstone cleanup")
+            revocation_workspace = workspaces.create(owner, "Backend-only PDF revocation fixture").id
+            revocation_base = f"/api/cloud/workspaces/{revocation_workspace}/pdfs"
+            still_live = browser.post(revocation_base, headers=owner_headers | {"Content-Type": "application/pdf"}, content=fixture)
+            require(still_live.status_code == 201, "Prepare a live PDF for session revocation")
+            revocation_url = f"{revocation_base}/{still_live.json()['id']}"
+            require(browser.get(revocation_url, headers=owner_headers).content == fixture, "PDF before revocation")
+            sign_out(auth, sessions[0])
+            sessions[0].clear()
+            require(browser.get(revocation_url, headers=owner_headers).status_code in (401, 404),
+                    "Live PDF access after session revocation")
+    rows = sql(f"""
+select not exists (select 1 from rpn_cloud.workspaces where id in ('{workspace}', '{revocation_workspace}'))
+   and not exists (select 1 from rpn_cloud.private_pdfs where workspace_id in ('{workspace}', '{revocation_workspace}')) as cleaned;
+""", read_only=True)
+    require(rows == [{"cleaned": True}], "Account and PDF cleanup postflight")
     print("Hosted backend PDF delivery, exact bytes, range, authorization, deletion and cleanup passed.")
 
 
@@ -109,8 +124,13 @@ def main():
     if not sys.stdin.isatty() or not sys.stderr.isatty():
         raise SystemExit("Run in your terminal for hidden key prompts.")
     try:
+        token = token_from_file()
+
+        def sql(body, *, read_only):
+            return query(token, body, read_only=read_only)
+
         with operation("Backend PDF proposal preflight"):
-            rows = query(token_from_file(), """
+            rows = sql("""
 select to_regclass('rpn_cloud.private_pdfs') is not null
    and to_regprocedure('public.rpn_private_pdf_read(uuid,uuid,uuid,uuid)') is not null
    and exists (select 1 from pg_policies where schemaname='storage' and tablename='objects'
@@ -119,7 +139,7 @@ select to_regclass('rpn_cloud.private_pdfs') is not null
             require(rows == [{"backend_pdf_ready": True}], "Backend PDF schema and policy readiness")
         key = getpass.getpass("Staging publishable key: ").strip()
         secret = getpass.getpass("Temporary staging backend key: ").strip()
-        run(key, secret)
+        run(key, secret, sql)
     except Exception as error:
         raise SystemExit("\n".join(failure_reports(error)) or f"Hosted acceptance stopped ({type(error).__name__}).") from None
 

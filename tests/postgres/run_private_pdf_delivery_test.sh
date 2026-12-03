@@ -20,5 +20,8 @@ pg=(docker exec "$container" psql -X -q -U postgres -d postgres -v ON_ERROR_STOP
     -f /rpn-sql/migrations/202612030002_cloud_evidence.sql \
     -f /rpn-sql/migrations/202612030003_staging_pdf_storage.sql \
     -f /rpn-sql/proposals/202612030004_private_pdf_delivery.sql \
-    -f /rpn-tests/private_pdf_delivery.sql >/dev/null
+    -f /rpn-tests/private_pdf_delivery.sql \
+    -f /rpn-sql/proposals/202612030005_private_pdf_account_quota.sql \
+    -f /rpn-tests/private_pdf_quota.sql >/dev/null
+test "$("${pg[@]}" -Atf /rpn-sql/checks/private_pdf_cutover.sql)" = '1|4|t|1|t|t|0'
 printf 'Private PDF database acceptance passed.\n'
