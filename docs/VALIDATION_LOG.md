@@ -149,3 +149,17 @@ Discovery providers were verified against official contracts and local transport
 | `git diff --check` and `node --check navigator/web/assets/research-gaps.js` | Passed. |
 
 No local inference, local OCR, live inference or live discovery requests ran. Counterexample recall, false gap rates, and independent reviewer agreement remain unmeasured. Metadata and abstracts support screening, and decisive reviews require selected full-text evidence from a provenance-matched preprint.
+
+## Milestone G — reproducibility reporting
+
+Verified clean `ed09cfe` on `development/research-intelligence-v2` before editing. The host reported 8 logical CPUs, about 3.3 GiB available RAM and 51 GiB available in the workspace.
+
+| Command | Observed result |
+| --- | --- |
+| `env -u RPN_DISCOVERY_ENABLED -u RPN_DISCOVERY_CONTACT -u RPN_OCR_LANGUAGE -u RPN_TEST_TESSDATA -u RPN_RESEARCH_MODEL -u RPN_RESEARCH_OPENAI_API_KEY -u RPN_EMBEDDING_MODEL -u RPN_OPENAI_API_KEY PYTHONDONTWRITEBYTECODE=1 timeout 85 /tmp/rpn-api-first/bin/python -m pytest -q` | Approved baseline passed 71 tests in 13.60 s. Milestone rerun passed 74 in 13.19 s, including scoped evidence, all five assessment states, weighting, applicability, correction history, claim staleness, deletion, restart, and schema 5 and 9 upgrades. Both runs intentionally skipped two OCR tests and emitted the existing Starlette TestClient deprecation warning. |
+| `env -u RPN_TEST_TESSDATA -u RPN_OCR_LANGUAGE PYTHONDONTWRITEBYTECODE=1 timeout 20 /tmp/rpn-api-first/bin/python -m pytest -xvv -o faulthandler_timeout=8` | Restricted diagnostic reproduced exit 124. Stack dump stopped at Starlette TestClient startup in `test_offline_abstains_and_preserves_candidate_links`, awaiting AnyIO's event-loop portal. A separate restricted `socket.socketpair()` probe returned EPERM. This is consistent with the portal wake-up being constrained. The timed-out invocation yielded no valid acceptance result. Both the earlier approved rerun at F and the new approved baseline supplied successful suite results. |
+| `PYTHONDONTWRITEBYTECODE=1 python3 tests/browser_smoke.py --app-python /tmp/rpn-api-first/bin/python --browser-executable /usr/bin/google-chrome` with and without `--mock-provider` | Initial attempts exposed an ambiguous test locator across the 25 dimension forms. After targeting the visible control, both passed, including rubric configuration, multi-paper comparison, source navigation, human review, history, export and removal. |
+| `env -u RPN_DISCOVERY_ENABLED -u RPN_RESEARCH_MODEL -u RPN_RESEARCH_OPENAI_API_KEY -u RPN_EMBEDDING_MODEL -u RPN_OPENAI_API_KEY docker compose -p rpn-v2-smoke up --build --wait --wait-timeout 75` | Existing smoke volume migrated to schema 10. `/readyz` returned ready and `PRAGMA foreign_key_check` returned no violations. The smoke service stopped afterward. |
+| `PYTHONDONTWRITEBYTECODE=1 /tmp/rpn-api-first/bin/python -m evaluation.reproducibility_fixture` | Seven generated cases, five matched the intended state and all three returned citations resolved. One topic-only match and one paraphrased-seed miss are retained in the raw results. [Raw fixture results](REPRODUCIBILITY_FIXTURE_RESULTS.json) |
+
+The workflow made no external academic or inference requests. Local inference and OCR remained disabled. Reporting-state and extraction accuracy on representative papers are unmeasured. Dependency updates solely to silence the TestClient warning were deferred to avoid changing the validated lockfile without separate compatibility testing.

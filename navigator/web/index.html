@@ -10,6 +10,7 @@
   <script src="/assets/claim-comparison.js" defer></script>
   <script src="/assets/discovery.js" defer></script>
   <script src="/assets/research-gaps.js" defer></script>
+  <script src="/assets/reproducibility.js" defer></script>
 </head>
 <body>
   <header class="topbar"><a href="/">Research Paper Navigator</a><span>Local workspace</span></header>
@@ -165,6 +166,28 @@
           <p id="gaps-status" role="status"></p>
           <ol id="gap-list" class="matches"></ol>
           <div id="gap-result"></div>
+        </section>
+        <section id="reproducibility" aria-labelledby="repro-title">
+          <h2 id="repro-title">Reproducibility</h2>
+          <p>Assess reporting for up to five selected papers using the text available locally.</p>
+          <details id="repro-config">
+            <summary>Configure reporting rubric</summary>
+            <label>Partial reporting credit (%) <input id="repro-partial" type="number" min="0" max="100" value="50"></label>
+            <label>Scoring denominator
+              <select id="repro-policy">
+                <option value="include_unknown">All applicable dimensions</option>
+                <option value="reviewed_only">Only human-reviewed applicable dimensions</option>
+              </select>
+            </label>
+            <div id="repro-rubric-fields"></div>
+          </details>
+          <div class="paper-actions">
+            <button type="button" id="assess-repro">Assess reproducibility</button>
+            <button type="button" id="load-repro">Load assessment history</button>
+          </div>
+          <p id="repro-status" role="status"></p>
+          <ul id="repro-history"></ul>
+          <div id="repro-results"></div>
         </section>
       </section>
       <section class="panel inspector" aria-labelledby="inspector-title">

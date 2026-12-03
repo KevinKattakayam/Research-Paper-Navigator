@@ -29,3 +29,9 @@
 - Start hypotheses from exact limitation and future-work disclosures in the claim graph. Deterministic proposals retain the author's wording separately from the suggested research question, search terms and study design, and reject source disclosures flagged by the existing directive filter.
 - Send two inspectable searches only on researcher authorization. Treat metadata and abstracts as screening material. Require currently selected, provenance-matched full-text evidence for direct and partial counterexamples.
 - Preserve screening and hypothesis review history separately from the original proposal. Recompute the scoped decision from available evidence and mark a rejected source claim explicitly. Use an authored state replay for regression and reserve false-gap evaluation for independently screened literature.
+
+## Milestone G
+
+- Score reporting using a versioned per-dimension rubric and distinguish citation coverage, reviewer coverage, practical reproducibility and independent reproduction. A literal candidate may earn partial credit under the configured policy. Full reporting requires a human and an exact source passage.
+- Keep text indicators and structured claim context inspectable. Preserve ambiguous or unavailable information as explicit states. Include a reviewed-only scoring option so users can exclude automatic judgments from the denominator.
+- Bind assessments to content-addressed papers and cited passages. Retain review history and invalidate scoped results when source evidence is deleted. The reporting workflow does not check external artifacts or execute replication steps.

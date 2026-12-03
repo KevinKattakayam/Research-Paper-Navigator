@@ -28,6 +28,7 @@ from navigator.providers import EmbeddingSettings, OpenAIEmbeddings, ProviderBud
 from navigator.retrieval import RetrievalEngine
 from navigator.orchestration import RetrievalOptions, orchestrate
 from navigator.research_provider import ResearchProvider, ResearchSettings, responses_transport
+from navigator import reproducibility
 from navigator.store import Corpus, fingerprint
 from navigator.structure import build_structure
 
@@ -274,6 +275,22 @@ class CounterexampleReviewRequest(GraphScope):
     verdict: Verdict
     note: str = Field(min_length=1, max_length=800)
     passage_id: PassageID | None = None
+
+
+class ReproducibilityScope(BaseModel):
+    paper_ids: list[PaperID] = Field(min_length=1, max_length=5)
+
+
+class ReproducibilityRequest(ReproducibilityScope):
+    rubric: reproducibility.Rubric = Field(default_factory=reproducibility.default_rubric)
+
+
+class ReproducibilityReviewRequest(ReproducibilityScope):
+    dimension: str = Field(min_length=1, max_length=40)
+    state: reproducibility.State
+    note: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=800)]
+    passage_id: PassageID | None = None
+    quote: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=900)] | None = None
 
 
 def page_image(source: tuple | None) -> Response:
@@ -748,6 +765,38 @@ def create_app(database_path: Path | None = None, ocr: OCRConfig | None = None, 
             return review_gap(corpus, gap_id, request.paper_ids, request.decision, request.note.strip())
         except (GapMissing, ValueError) as exc:
             raise gap_failure(exc) from exc
+
+    @app.get("/api/research/reproducibility/rubric")
+    def get_reproducibility_rubric():
+        return reproducibility.rubric_snapshot(reproducibility.default_rubric())
+
+    @app.post("/api/research/reproducibility", status_code=201)
+    def run_reproducibility(request: ReproducibilityRequest):
+        try:
+            return reproducibility.assess(corpus, request.paper_ids, request.rubric)
+        except reproducibility.MissingAssessment as exc:
+            raise HTTPException(404, str(exc)) from exc
+
+    @app.post("/api/research/reproducibility/history")
+    def reproducibility_history(request: ReproducibilityScope):
+        return reproducibility.history(corpus, request.paper_ids)
+
+    @app.post("/api/research/reproducibility/{run_id}/inspect")
+    def inspect_reproducibility(run_id: PaperID, request: ReproducibilityScope):
+        try:
+            return reproducibility.inspect(corpus, run_id, request.paper_ids)
+        except reproducibility.MissingAssessment as exc:
+            raise HTTPException(404, str(exc)) from exc
+
+    @app.post("/api/research/reproducibility/{run_id}/reviews", status_code=201)
+    def review_reproducibility(run_id: PaperID, request: ReproducibilityReviewRequest):
+        try:
+            return reproducibility.review(corpus, run_id, request.paper_ids, request.dimension,
+                                          request.state, request.note, request.passage_id, request.quote)
+        except reproducibility.MissingAssessment as exc:
+            raise HTTPException(404, str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
 
     @app.get("/api/evidence/{passage_id}/page.png", response_class=Response,
              responses={200: {"content": {"image/png": {}}}})

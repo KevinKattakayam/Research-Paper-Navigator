@@ -183,6 +183,32 @@ GAP_MIGRATION = (
     )""",
     "CREATE INDEX gap_reviews_history ON gap_reviews(gap_id,id)",
 )
+REPRODUCIBILITY_MIGRATION = (
+    """CREATE TABLE reproducibility_runs (
+        id TEXT PRIMARY KEY, paper_id TEXT NOT NULL REFERENCES papers(id) ON DELETE CASCADE,
+        snapshot TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+    )""",
+    "CREATE INDEX reproducibility_runs_paper ON reproducibility_runs(paper_id)",
+    """CREATE TABLE reproducibility_sources (
+        run_id TEXT NOT NULL REFERENCES reproducibility_runs(id) ON DELETE CASCADE,
+        passage_id TEXT NOT NULL REFERENCES passages(id) ON DELETE CASCADE,
+        PRIMARY KEY(run_id,passage_id)
+    )""",
+    "CREATE INDEX reproducibility_sources_passage ON reproducibility_sources(passage_id)",
+    """CREATE TRIGGER invalidate_reproducibility_before_passage_delete BEFORE DELETE ON passages BEGIN
+        DELETE FROM reproducibility_runs WHERE id IN (
+            SELECT run_id FROM reproducibility_sources WHERE passage_id=old.id
+        );
+    END""",
+    """CREATE TABLE reproducibility_reviews (
+        id INTEGER PRIMARY KEY, run_id TEXT NOT NULL REFERENCES reproducibility_runs(id) ON DELETE CASCADE,
+        dimension TEXT NOT NULL, state TEXT NOT NULL, note TEXT NOT NULL,
+        passage_id TEXT REFERENCES passages(id) ON DELETE CASCADE, evidence TEXT,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+    )""",
+    "CREATE INDEX reproducibility_reviews_history ON reproducibility_reviews(run_id,dimension,id)",
+)
 PAPER_FIELDS = """id, filename, title, authors, page_count, pages_without_text,
                   parser_version, created_at, ocr"""
 
@@ -253,7 +279,11 @@ class Corpus:
                 for statement in GAP_MIGRATION:
                     connection.execute(statement)
                 connection.execute("PRAGMA user_version = 9")
-            elif version != 9:
+            if 0 <= version <= 9:
+                for statement in REPRODUCIBILITY_MIGRATION:
+                    connection.execute(statement)
+                connection.execute("PRAGMA user_version = 10")
+            elif version != 10:
                 raise RuntimeError(f"Unsupported corpus schema version: {version}")
 
     def ready(self) -> None:
