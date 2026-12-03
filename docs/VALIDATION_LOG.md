@@ -201,3 +201,14 @@ Verified a clean `fdd1101` baseline. The historical exit 124 and approved 71-tes
 The installed Starlette 1.10.0 TestClient warns when falling back from HTTPX2 to HTTPX 0.29.0. Upstream recommends HTTPX2. The existing API and browser suites pass with the current development lock, so the transport migration remains a separate compatibility check. [Starlette TestClient documentation](https://starlette.dev/testclient/)
 
 No live model or academic provider calls, local inference or OCR execution ran. The directional replay measures authored candidate routing. Representative scientific and model accuracy are unmeasured.
+
+## Milestone H3 — experiment planning
+
+| Command | Observed result |
+| --- | --- |
+| `env -i PATH=/usr/bin:/bin PYTHONDONTWRITEBYTECODE=1 timeout 85 /tmp/rpn-api-first/bin/python -m pytest -q` | 83 passed in 12.31 s with the previous development environment, two intentional OCR skips and one Starlette warning. Validated reviewed-gap eligibility, abstract screening labels, scope, exact premises, revision immutability, incomplete-design rejection, researcher approval, Markdown escaping, stale gap reviews, source deletion and restart. |
+| `env -i PATH=/usr/bin:/bin PYTHONDONTWRITEBYTECODE=1 python3 tests/browser_smoke.py --app-python /tmp/rpn-api-first/bin/python --browser-executable /usr/bin/google-chrome` with and without `--mock-provider` | Both passed. The credential-free workflow created, revised and exported a plan. The mock workflow also drafted from a reviewed gap and opened its highlighted source page. |
+| `env -i PATH=/usr/bin:/bin docker compose -p rpn-v2-smoke up --build --wait --wait-timeout 75` | Existing smoke volume migrated from schema 12 to 13. Readiness passed, `PRAGMA foreign_key_check` returned no violations, and the service stopped. |
+| `node --check navigator/web/assets/experiment.js` and `git diff --check` | Passed. |
+
+The checklist checks documented structure and evidence presence. Research design quality, feasibility, practical access and reported assumptions require human investigation. No local AI, OCR, live inference or live academic provider ran. Only synthetic fixtures and mocked providers were used for acceptance.

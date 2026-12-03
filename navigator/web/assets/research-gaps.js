@@ -221,6 +221,10 @@ function showGap(data, scope) {
   if (!["source_claim_rejected", "rejected_by_researcher"].includes(data.revision)) {
     gapResult.append(stressSourceButton("Stress-test this gap", hypothesis.reported_wording, { gap_id: data.id }));
   }
+  if (["narrow_scope", "approve_within_scope"].includes(data.reviews[0]?.decision) &&
+      !["source_claim_rejected", "contradicted_by_existing_evidence"].includes(data.revision)) {
+    gapResult.append(experimentGapButton(data.id, hypothesis.research_question));
+  }
   if (data.reviews.length) {
     const audit = node("ol");
     audit.append(...data.reviews.map((review) => node("li", `${gapLabel(review.decision)} · ${review.note}`)));

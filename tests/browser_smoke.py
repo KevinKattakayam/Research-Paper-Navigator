@@ -173,6 +173,18 @@ def check_browser(url, directory, executable, screenshot, ocr_enabled, mock_prov
         with page.expect_download() as exported:
             stress.get_by_role("button", name="Export stress-test JSON").click()
         assert exported.value.suggested_filename == "conclusion-stress-test.json"
+        experiment = page.get_by_role("region", name="Experiment planning")
+        experiment.get_by_label("Research question", exact=True).fill("Which calibration reduces benchmark drift?")
+        experiment.get_by_role("button", name="Create experiment plan").click()
+        expect(experiment.get_by_text("Experiment plan · draft")).to_be_visible()
+        experiment.get_by_text("Edit experimental design", exact=True).click()
+        experiment.get_by_label("Testable hypothesis or expected outcome").fill("A fixed comparator may reduce drift.")
+        experiment.get_by_role("button", name="Save experiment revision").click()
+        expect(experiment.get_by_role("button", name="Open previous experiment version")).to_be_visible()
+        expect(experiment.get_by_text("A fixed comparator may reduce drift.", exact=False)).to_be_visible()
+        with page.expect_download() as exported:
+            experiment.get_by_role("button", name="Export experiment Markdown").click()
+        assert exported.value.suggested_filename == "experimental-research-plan.md"
         amber.uncheck()
         query.fill("unfindable")
         query.press("Enter")
@@ -182,6 +194,7 @@ def check_browser(url, directory, executable, screenshot, ocr_enabled, mock_prov
         expect(repro.get_by_text("Paper removed. Choose the remaining papers to assess.")).to_be_visible()
         expect(matrix.get_by_text("A source paper was removed. Rebuild the evidence matrix.")).to_be_visible()
         expect(stress.get_by_text("A source paper was removed. Choose the remaining papers and run a new assessment.")).to_be_visible()
+        expect(experiment.get_by_text("A source paper was removed. Reopen an available plan.")).to_be_visible()
         expect(library.get_by_role("checkbox", name="Fixture paper")).to_have_count(1)
         page.reload()
         expect(library.get_by_role("checkbox", name="Fixture paper")).to_have_count(1)
@@ -283,6 +296,14 @@ def check_browser(url, directory, executable, screenshot, ocr_enabled, mock_prov
             with page.expect_download() as exported:
                 gaps.get_by_role("button", name="Export hypothesis and provenance").click()
             assert exported.value.suggested_filename.startswith("research-gap-")
+            gaps.get_by_label("Hypothesis decision").select_option("narrow_scope")
+            gaps.get_by_label("Hypothesis review note").fill("Keep the study limited to controlled conditions.")
+            gaps.get_by_role("button", name="Save hypothesis review").click()
+            gaps.get_by_role("button", name="Plan an experiment for this gap").click()
+            experiment.get_by_role("button", name="Create experiment plan").click()
+            expect(experiment.locator("dd").filter(has_text="Which studies address")).to_contain_text("evidence derived suggestion")
+            experiment.get_by_role("link", name="Gap source · provider.pdf · Page 1", exact=True).click()
+            expect(page.get_by_role("img", name="Page 1, with the cited passage outlined")).to_be_visible()
         else:
             expect(page.get_by_text("Semantic search requires an embedding API configuration.")).to_be_visible()
             page.get_by_label("Question", exact=True).fill("What does the benchmark report?")

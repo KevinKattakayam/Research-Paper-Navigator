@@ -111,3 +111,8 @@ figcaption { margin-top: .75rem; overflow-wrap: anywhere; }
 #conclusion-stress textarea, #conclusion-stress select { max-width: 100%; }
 #conclusion-stress details { margin-block: 0.5rem; }
 #conclusion-stress blockquote { overflow-wrap: anywhere; margin: 0.35rem 0; }
+
+#experiment-planning { margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--line); }
+#experiment-planning label { display: block; margin-block: 0.4rem; }
+#experiment-planning textarea, #experiment-planning select { width: min(100%, 36rem); }
+#experiment-planning blockquote, #experiment-planning dd { overflow-wrap: anywhere; }

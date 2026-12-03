@@ -21,3 +21,5 @@ The reporting rubric is the verified Milestone G slice. Quantitative verificatio
 G2 and H now provide source-validated calculations and a bounded evidence matrix, with browser and offline regression coverage. H2 begins with separate, traceable retrieval of supporting and conflicting evidence. Representative scientific evaluation remains a release gate for these workflows.
 
 H2 implements scoped, directional candidate searches with compatibility checks and human adjudication. H3 will use reviewed gaps and the existing citation controls to keep experiment proposals separate from source-reported facts.
+
+H3 implements evidence-preserving experiment design drafts and researcher review. H4 begins with the existing source dependencies and invalidation contracts before systematic review, durable workflows and research report assembly.

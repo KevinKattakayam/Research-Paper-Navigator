@@ -51,3 +51,9 @@
 - Keep distinct directional candidate pools. Topical proximity and opposing wording do not establish that a study tests the same conclusion. Reuse reviewed graph relationships and the existing compatibility gate, and require a reviewer, rationale and in-scope evidence for support or conflict decisions.
 - Keep hybrid retrieval and optional query decomposition within the explicitly approved support search to bound provider usage. Keep local directional searches available without credentials.
 - Persist exact scope and source dependencies. Flag changed reviews and remove dependent snapshots when a source is deleted. Leave representative evidence retrieval, scientific agreement and adjudication accuracy unmeasured until evaluated.
+
+## Milestone H3
+
+- Begin from a human-reviewed current gap or an explicit researcher question. A directly contradicted or rejected gap requires researcher resolution before becoming the origin of a new plan.
+- Keep exact reported claims and screened counterexample records separate from provisional design ideas, adopted suggestions and researcher-authored predictions. Approving the plan checks design fields and evidence presence. No experiment, licensing, or external access is inferred.
+- Preserve historical plan versions. Changes in originating gap records require a new plan version before review. Delete retained derivatives when a referenced passage or scoped paper is removed.

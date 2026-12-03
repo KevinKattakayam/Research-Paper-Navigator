@@ -158,3 +158,9 @@ The local API accepts `POST /api/research/synthesis` with selected paper IDs and
 Select one to eight papers, then enter a conclusion or use the stress-test action on a claim, gap or evidence-matrix finding. Review supporting candidates, possible conflicts, qualifications, alternative explanations and limitations. Where claim context exists, inspect differences in datasets, methods and evaluation. Record a cited reviewer decision, reopen or revise a saved run, and export JSON. Hybrid retrieval and query refinement in the supporting search are optional and require explicit permission to send search text.
 
 The API begins at `POST /api/research/stress`. Use its scoped `/history` endpoint and `/{run_id}/inspect` and `/{run_id}/reviews` for saved assessments and researcher decisions.
+
+### Experiment planning
+
+Open a reviewed research gap and choose **Plan an experiment for this gap**, or enter a research question in **Experiment planning**. The editor separates cited source facts and counterexample access levels from your proposed methods, controls, baselines and outcomes. The checklist exposes information that needs review before approving the written plan. Reopen saved versions, attach exact premise passages from evidence search, and export JSON or Markdown.
+
+Use scoped `POST /api/research/experiments` to create or revise a plan, `/history` to list saved plans, and `/{plan_id}/inspect` and `/{plan_id}/reviews` to reopen and review a version. Add `?format=markdown` on inspection to export the saved plan with source links.

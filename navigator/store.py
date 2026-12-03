@@ -267,6 +267,36 @@ STRESS_MIGRATION = (
         DELETE FROM stress_runs WHERE id IN (SELECT run_id FROM stress_sources WHERE passage_id=old.id);
     END""",
 )
+EXPERIMENT_MIGRATION = (
+    """CREATE TABLE experiment_plans (
+        id TEXT PRIMARY KEY, previous_id TEXT REFERENCES experiment_plans(id) ON DELETE SET NULL,
+        gap_id TEXT REFERENCES research_gaps(id) ON DELETE CASCADE, snapshot TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+    )""",
+    """CREATE TABLE experiment_papers (
+        plan_id TEXT NOT NULL REFERENCES experiment_plans(id) ON DELETE CASCADE,
+        paper_id TEXT NOT NULL REFERENCES papers(id) ON DELETE CASCADE, PRIMARY KEY(plan_id,paper_id)
+    )""",
+    "CREATE INDEX experiment_papers_paper ON experiment_papers(paper_id)",
+    """CREATE TABLE experiment_sources (
+        plan_id TEXT NOT NULL REFERENCES experiment_plans(id) ON DELETE CASCADE,
+        passage_id TEXT NOT NULL REFERENCES passages(id) ON DELETE CASCADE, PRIMARY KEY(plan_id,passage_id)
+    )""",
+    "CREATE INDEX experiment_sources_passage ON experiment_sources(passage_id)",
+    "CREATE INDEX experiment_plans_gap ON experiment_plans(gap_id)",
+    """CREATE TABLE experiment_reviews (
+        id INTEGER PRIMARY KEY, plan_id TEXT NOT NULL REFERENCES experiment_plans(id) ON DELETE CASCADE,
+        decision TEXT NOT NULL, note TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+    )""",
+    "CREATE INDEX experiment_review_history ON experiment_reviews(plan_id,id)",
+    """CREATE TRIGGER invalidate_experiment_before_paper_delete BEFORE DELETE ON papers BEGIN
+        DELETE FROM experiment_plans WHERE id IN (SELECT plan_id FROM experiment_papers WHERE paper_id=old.id);
+    END""",
+    """CREATE TRIGGER invalidate_experiment_before_passage_delete BEFORE DELETE ON passages BEGIN
+        DELETE FROM experiment_plans WHERE id IN (SELECT plan_id FROM experiment_sources WHERE passage_id=old.id);
+    END""",
+)
 PAPER_FIELDS = """id, filename, title, authors, page_count, pages_without_text,
                   parser_version, created_at, ocr"""
 
@@ -349,7 +379,11 @@ class Corpus:
                 for statement in STRESS_MIGRATION:
                     connection.execute(statement)
                 connection.execute("PRAGMA user_version = 12")
-            elif version != 12:
+            if 0 <= version <= 12:
+                for statement in EXPERIMENT_MIGRATION:
+                    connection.execute(statement)
+                connection.execute("PRAGMA user_version = 13")
+            elif version != 13:
                 raise RuntimeError(f"Unsupported corpus schema version: {version}")
 
     def ready(self) -> None:

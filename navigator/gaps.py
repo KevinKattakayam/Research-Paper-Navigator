@@ -3,6 +3,7 @@
 import json
 import re
 import sqlite3
+from contextlib import nullcontext
 from time import time
 from typing import Literal
 
@@ -157,9 +158,10 @@ def _revision(runs, reviews, candidates):
     return "unresolved"
 
 
-def get_gap(corpus, identity, scope):
-    with corpus.connect() as db:
-        db.execute("BEGIN")
+def get_gap(corpus, identity, scope, *, connection=None):
+    with (corpus.connect() if connection is None else nullcontext(connection)) as db:
+        if connection is None:
+            db.execute("BEGIN")
         result = _gap(db, identity, scope)
         source = db.execute(
             """SELECT p.id AS passage_id, p.paper_id, p.page, p.bbox, p.extraction, papers.filename

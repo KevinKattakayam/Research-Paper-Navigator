@@ -28,7 +28,7 @@ from navigator.providers import EmbeddingSettings, OpenAIEmbeddings, ProviderBud
 from navigator.retrieval import RetrievalEngine
 from navigator.orchestration import RetrievalOptions, orchestrate
 from navigator.research_provider import ResearchProvider, ResearchSettings, responses_transport
-from navigator import numerical, reproducibility, stress, synthesis
+from navigator import experiment, numerical, reproducibility, stress, synthesis
 from navigator.store import Corpus, fingerprint
 from navigator.structure import build_structure
 
@@ -862,6 +862,43 @@ def create_app(database_path: Path | None = None, ocr: OCRConfig | None = None, 
         try:
             return stress.review(corpus, run_id, request)
         except stress.StressMissing as exc:
+            raise HTTPException(404, str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+
+    @app.get("/api/research/experiments/fields")
+    def experiment_fields():
+        return experiment.Labels
+
+    @app.post("/api/research/experiments", status_code=201)
+    def save_experiment(request: experiment.Draft):
+        try:
+            return experiment.save(corpus, request)
+        except experiment.PlanMissing as exc:
+            raise HTTPException(404, str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+
+    @app.post("/api/research/experiments/history")
+    def experiment_history(request: stress.Scope):
+        return experiment.history(corpus, request.paper_ids)
+
+    @app.post("/api/research/experiments/{plan_id}/inspect")
+    def inspect_experiment(plan_id: PaperID, request: stress.Scope, format: Literal["json", "markdown"] = "json"):
+        try:
+            plan = experiment.inspect(corpus, request.paper_ids, plan_id)
+        except experiment.PlanMissing as exc:
+            raise HTTPException(404, str(exc)) from exc
+        if format == "markdown":
+            return Response(experiment.markdown(plan), media_type="text/markdown",
+                            headers={"Content-Disposition": 'attachment; filename="experimental-research-plan.md"'})
+        return plan
+
+    @app.post("/api/research/experiments/{plan_id}/reviews", status_code=201)
+    def review_experiment(plan_id: PaperID, request: experiment.PlanReview):
+        try:
+            return experiment.review(corpus, plan_id, request)
+        except experiment.PlanMissing as exc:
             raise HTTPException(404, str(exc)) from exc
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
