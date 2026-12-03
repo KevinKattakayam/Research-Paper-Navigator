@@ -26,9 +26,12 @@ pg=(docker exec "$container" psql -X -q -U postgres -d postgres -v ON_ERROR_STOP
     -f /rpn-migrations/202612030001_cloud_workspaces.sql \
     -f /rpn-tests/cloud_workspaces.sql \
     -f /rpn-migrations/202612030002_cloud_evidence.sql \
-    -f /rpn-tests/cloud_evidence.sql >/dev/null
+    -f /rpn-tests/cloud_evidence.sql \
+    -f /rpn-tests/supabase_storage_fixture.sql \
+    -f /rpn-migrations/202612030003_staging_pdf_storage.sql \
+    -f /rpn-tests/staging_pdf_storage.sql >/dev/null
 docker restart "$container" >/dev/null
 wait_ready
 test "$("${pg[@]}" -Atc "select count(*) from rpn_cloud.workspaces where owner_id='11111111-1111-4111-8111-111111111111'")" = 3
 test "$("${pg[@]}" -Atc "select count(*) from rpn_cloud.passages")" = 2
-printf 'PostgreSQL workspace lifecycle, exact citation, RLS and restart passed.\n'
+printf 'PostgreSQL workspace lifecycle, exact citation, private Storage RLS and restart passed.\n'

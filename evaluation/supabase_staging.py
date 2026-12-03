@@ -1,0 +1,131 @@
+"""Two-account Supabase staging check. Run interactively on a dedicated Free project."""
+
+import argparse
+import getpass
+import json
+import os
+import sys
+from urllib.error import HTTPError
+from urllib.request import Request
+
+from navigator.cloud_pdf_storage import BUCKET, PdfStorageError, SupabaseStagingPdfs
+from navigator.cloud_workspaces import SupabaseWorkspaces, _user_jwt
+
+
+def sign_in(store, label):
+    email = input(f"Staging account {label} email: ").strip()
+    password = getpass.getpass(f"Staging account {label} password: ")
+    request = Request(f"{store._origin}/auth/v1/token?grant_type=password",
+                      headers={"apikey": store._key, "Content-Type": "application/json"},
+                      data=json.dumps({"email": email, "password": password}).encode())
+    try:
+        with store._open(request, timeout=10) as response:
+            data = response.read(32 * 1024 + 1)
+        if len(data) > 32 * 1024:
+            raise ValueError("Oversized Auth response.")
+        claims = json.loads(data)
+        token, subject = claims["access_token"], claims["user"]["id"]
+    except (OSError, ValueError, KeyError, TypeError):
+        raise SystemExit(f"Staging account {label} could not sign in.") from None
+    if not _user_jwt(token):
+        raise SystemExit(f"Staging account {label} must be an authenticated fixture user.")
+    return token, subject
+
+
+def staging_workspace(store, token, label):
+    title = f"RPN staging fixture {label}"
+    existing = [row for row in store.list(token) if row.title == title]
+    if len(existing) > 1:
+        raise SystemExit(f"Staging account {label} has duplicate fixture workspaces.")
+    return existing[0] if existing else store.create(token, title)
+
+
+def synthetic_pdf():
+    """Build a tiny, valid fixture without loading a parser or external data."""
+    stream = b"BT /F1 14 Tf 24 72 Td (RPN staging fixture) Tj ET\n"
+    objects = (
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 220 110] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        f"<< /Length {len(stream)} >>\nstream\n".encode() + stream + b"endstream",
+    )
+    data = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for number, value in enumerate(objects, 1):
+        offsets.append(len(data))
+        data.extend(f"{number} 0 obj\n".encode() + value + b"\nendobj\n")
+    start = len(data)
+    data.extend(f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n".encode())
+    for offset in offsets:
+        data.extend(f"{offset:010d} 00000 n \n".encode())
+    data.extend(f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{start}\n%%EOF\n".encode())
+    return bytes(data)
+
+
+def expect_storage_denial(operation):
+    try:
+        operation()
+    except PdfStorageError as error:
+        # Storage may mask absent/unauthorized object keys as 400 or 404.
+        if error.status in (400, 401, 403, 404, 409):
+            return
+        raise
+    raise RuntimeError("Private Storage accepted a request that should have been blocked.")
+
+
+def verify_storage(store, a, b, workspace_id):
+    fixture = synthetic_pdf()
+    slot = 4
+    expect_storage_denial(lambda: store.download(a, workspace_id, slot))
+    # Upload does not upsert. A collision leaves any existing object alone.
+    store.upload(a, workspace_id, slot, fixture)
+    try:
+        if store.download(a, workspace_id, slot) != fixture:
+            raise RuntimeError("Owner download did not preserve the uploaded bytes.")
+        expect_storage_denial(lambda: store.download(b, workspace_id, slot))
+        expect_storage_denial(lambda: store.upload(b, workspace_id, 3, fixture))
+        public = Request(f"{store._origin}/storage/v1/object/public/{BUCKET}/{workspace_id}/slot-{slot}.pdf")
+        try:
+            with store._open(public, timeout=5):
+                raise RuntimeError("The public Storage path returned the private fixture.")
+        except HTTPError as error:
+            error.close()
+            if error.code not in (400, 401, 403, 404):
+                raise RuntimeError("Bucket privacy could not be verified.") from None
+    finally:
+        store.delete(a, workspace_id, slot)
+    expect_storage_denial(lambda: store.download(a, workspace_id, slot))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("check", choices=("catalogue", "storage"))
+    args = parser.parse_args()
+    if not sys.stdin.isatty() or not sys.stderr.isatty():
+        raise SystemExit("Run the staging check in a terminal to enter account passwords securely.")
+    origin = os.environ.get("RPN_STAGING_SUPABASE_URL", "").strip()
+    key = os.environ.get("RPN_STAGING_SUPABASE_PUBLISHABLE_KEY", "").strip()
+    store = SupabaseWorkspaces(origin, key)
+    a, a_id = sign_in(store, "A")
+    b, b_id = sign_in(store, "B")
+    if a_id == b_id:
+        raise SystemExit("Supply two distinct staging Auth users.")
+    first = staging_workspace(store, a, "A")
+    second = staging_workspace(store, b, "B")
+    if first.id in {item.id for item in store.list(b)} or second.id in {item.id for item in store.list(a)}:
+        raise RuntimeError("Workspace listing crossed the ownership boundary.")
+    if store.update(b, first.id, "Unexpected update", "light") is not None:
+        raise RuntimeError("Cross-account workspace update succeeded.")
+    if first.id not in {item.id for item in store.list(a)}:
+        raise RuntimeError("Created workspace could not be read.")
+    print(f"Workspace A: {first.id}\nWorkspace B: {second.id}")
+    if args.check == "storage":
+        verify_storage(SupabaseStagingPdfs(origin, key), a, b, first.id)
+        print("Private synthetic PDF upload, exact download, denied cross-account access and cleanup passed.")
+    else:
+        print("Two signed-in staging accounts passed the workspace isolation checks.")
+
+
+if __name__ == "__main__":
+    main()

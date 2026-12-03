@@ -7,6 +7,7 @@ from binascii import Error as Base64Error
 from datetime import datetime
 from typing import Annotated, Literal
 from urllib.error import HTTPError, URLError
+from http.client import HTTPException
 from urllib.request import ProxyHandler, Request, build_opener
 from uuid import UUID
 
@@ -88,8 +89,8 @@ def _user_jwt(token):
     return isinstance(data, dict) and data.get("role") == "authenticated" and data.get("is_anonymous") is not True
 
 
-class SupabaseWorkspaces:
-    """One user access token per call, with ownership enforced by PostgreSQL RLS."""
+class SupabaseProject:
+    """Canonical, redirect-free Supabase connection using a publishable key."""
 
     def __init__(self, project_origin, publishable_key, *, open_response=None):
         if not PROJECT_ORIGIN.fullmatch(project_origin):
@@ -99,6 +100,10 @@ class SupabaseWorkspaces:
         self._origin = project_origin
         self._key = publishable_key
         self._open = open_response or build_opener(ProxyHandler({}), NoRedirect()).open
+
+
+class SupabaseWorkspaces(SupabaseProject):
+    """One user access token per call, with ownership enforced by PostgreSQL RLS."""
 
     def _call(self, function, access_token, payload, *, limit=MAX_RESPONSE):
         if not _user_jwt(access_token):
@@ -126,7 +131,7 @@ class SupabaseWorkspaces:
                     if function == "rpn_delete_workspace" and detail.get("code") == "23503":
                         raise WorkspaceNotEmpty("Export this workspace and remove its source records before deleting it.") from None
             raise WorkspaceUnavailable("Persistent workspace storage is unavailable.") from None
-        except (OSError, URLError):
+        except (OSError, URLError, HTTPException):
             raise WorkspaceUnavailable("Persistent workspace storage is unavailable.") from None
         if len(body) > limit:
             raise WorkspaceUnavailable("Persistent workspace storage returned an oversized response.")
