@@ -28,7 +28,7 @@ from navigator.providers import EmbeddingSettings, OpenAIEmbeddings, ProviderBud
 from navigator.retrieval import RetrievalEngine
 from navigator.orchestration import RetrievalOptions, orchestrate
 from navigator.research_provider import ResearchProvider, ResearchSettings, responses_transport
-from navigator import experiment, numerical, reproducibility, stress, synthesis
+from navigator import experiment, impact, numerical, reproducibility, stress, synthesis
 from navigator.store import Corpus, fingerprint
 from navigator.structure import build_structure
 
@@ -210,6 +210,7 @@ class GraphScope(BaseModel):
 
 
 class GraphQuery(GraphScope):
+    claim_id: PaperID | None = None
     match: str | None = Field(default=None, max_length=150)
     limit: int = Field(default=20, ge=1, le=50)
     offset: int = Field(default=0, ge=0, le=10000)
@@ -606,7 +607,8 @@ def create_app(database_path: Path | None = None, ocr: OCRConfig | None = None, 
 
     @app.post("/api/research/graph")
     def scientific_graph(request: GraphQuery):
-        return get_graph(corpus, request.paper_ids, request.match, request.limit, request.offset)
+        return get_graph(corpus, request.paper_ids, request.match, request.limit, request.offset,
+                         claim_ids=[request.claim_id] if request.claim_id else None)
 
     @app.post("/api/research/claims/{claim_id}/reviews", status_code=201)
     def scientific_claim_review(claim_id: PaperID, request: ClaimReviewRequest):
@@ -829,7 +831,7 @@ def create_app(database_path: Path | None = None, ocr: OCRConfig | None = None, 
     @app.post("/api/research/synthesis")
     def research_synthesis(request: synthesis.MatrixRequest, format: Literal["json", "csv"] = "json"):
         try:
-            matrix = synthesis.build_matrix(corpus, request)
+            matrix = synthesis.build_matrix(corpus, request, publish=format == "json")
         except synthesis.MatrixScopeError as exc:
             raise HTTPException(404, str(exc)) from exc
         if format == "csv":
@@ -899,6 +901,31 @@ def create_app(database_path: Path | None = None, ocr: OCRConfig | None = None, 
         try:
             return experiment.review(corpus, plan_id, request)
         except experiment.PlanMissing as exc:
+            raise HTTPException(404, str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+
+    @app.post("/api/research/impact/catalogue")
+    def impact_catalogue(request: impact.Scope, kind: Annotated[str | None, Query(max_length=30)] = None):
+        try:
+            return impact.catalogue(corpus, request.paper_ids, kind)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+
+    @app.post("/api/research/impact")
+    def impact_graph(request: impact.Query):
+        try:
+            return impact.inspect(corpus, request)
+        except impact.ImpactMissing as exc:
+            raise HTTPException(404, str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+
+    @app.post("/api/research/impact/review", status_code=201)
+    def review_impact(request: impact.Review):
+        try:
+            return impact.review(corpus, request)
+        except impact.ImpactMissing as exc:
             raise HTTPException(404, str(exc)) from exc
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc

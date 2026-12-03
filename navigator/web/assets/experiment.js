@@ -221,7 +221,7 @@ function renderExperiment(plan) {
   });
   const actions = node("div");
   actions.className = "paper-actions";
-  actions.append(json, markdown);
+  actions.append(json, markdown, impactButton("Trace experiment dependencies", "experiment", plan.id, plan.paper_ids));
   experimentResult.append(actions);
 }
 

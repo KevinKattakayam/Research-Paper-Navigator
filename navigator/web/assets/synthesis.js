@@ -144,6 +144,7 @@ function renderEvidenceMatrix(matrix, options) {
   const actions = node("div");
   actions.className = "paper-actions";
   actions.append(json, csv);
+  if (matrix.id) actions.append(impactButton("Trace matrix dependencies", "synthesis", matrix.id, matrix.scope));
   synthesisResult.append(actions, shell);
 }
 

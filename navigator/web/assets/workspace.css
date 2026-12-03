@@ -116,3 +116,10 @@ figcaption { margin-top: .75rem; overflow-wrap: anywhere; }
 #experiment-planning label { display: block; margin-block: 0.4rem; }
 #experiment-planning textarea, #experiment-planning select { width: min(100%, 36rem); }
 #experiment-planning blockquote, #experiment-planning dd { overflow-wrap: anywhere; }
+
+#evidence-impact { margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--line); }
+#evidence-impact label { display: block; margin-block: .4rem; }
+#evidence-impact select { max-width: 100%; }
+.impact-layer { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(15rem,100%),1fr)); gap: .6rem; }
+.impact-card { border: 1px solid var(--line); padding: .65rem; min-width: 0; }
+.impact-identifier, .impact-card button { overflow-wrap: anywhere; }

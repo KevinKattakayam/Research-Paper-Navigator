@@ -220,3 +220,16 @@ A temporary HTTPX2 2.17.0 trial passed all 83 tests with two intentional OCR ski
 A fresh Python 3.12 virtual environment installed the updated lock with `python -m pip install --only-binary=:all: -r requirements-dev.lock`. `python -m pip check` reported no broken requirements. The clean-environment `python -m pytest -q` run passed 83 tests in 10.48 s, two OCR tests skipped, zero warnings. The original exit 124 remains a separately recorded shell timeout during TestClient startup under restricted execution.
 
 Both Chromium workflows also passed with the clean lock via `env -i PATH=/usr/bin:/bin PYTHONDONTWRITEBYTECODE=1 python3 tests/browser_smoke.py --app-python /tmp/rpn-dev-lock-q2rFZQ/bin/python --browser-executable /usr/bin/google-chrome`, with and without `--mock-provider`.
+
+## Milestone H4 — dependency and impact analysis
+
+Verified clean `c820f02` on `development/research-intelligence-v2`. The earlier exit 124 and separate successful rerun remain recorded under Milestone G. This turn used the validated HTTPX2 environment with an empty inherited environment for automation. About 4 GiB RAM and 51 GiB workspace disk were available at baseline.
+
+| Command | Observed result |
+| --- | --- |
+| `env -i PATH=/usr/bin:/bin PYTHONDONTWRITEBYTECODE=1 timeout 85 /tmp/rpn-dev-lock-q2rFZQ/bin/python -m pytest -q` | Baseline 83 passed in 17.65 s. Integrated suite 88 passed in 26.66 s. Final rerun after checking supersession behavior passed 88 tests in 27.18 s. Two intentional OCR skips and no warnings in both runs. Tests exercised materialized edges from native writes, transitive review changes, counterexample review, cell incarnation replacement, source revisions and FTS consistency, deletion, bounded cycles, scope, restart and citation preservation on upgrade. |
+| `env -i PATH=/usr/bin:/bin PYTHONDONTWRITEBYTECODE=1 python3 tests/browser_smoke.py --app-python /tmp/rpn-dev-lock-q2rFZQ/bin/python --browser-executable /usr/bin/google-chrome` with and without `--mock-provider` | Both passed. Browser acceptance included upstream evidence tracing, report of missing sources after deletion, an experiment affected by a revised gap, and acknowledgment of the outstanding dependency event. |
+| `env -i PATH=/usr/bin:/bin docker compose -p rpn-v2-smoke up --build --wait --wait-timeout 75` | A read-only probe of the named smoke volume first returned schema 13. The upgraded service returned ready on schema 14, no foreign-key violations, and `PRAGMA quick_check` returned `ok`. The smoke service stopped. The suite also verified upgrades from earlier supported fixtures. |
+| `node --check navigator/web/assets/impact.js` and `git diff --check` | Passed. |
+
+No local AI inference, local OCR, live AI or live academic-provider requests ran. Scientific accuracy remains unmeasured. H4 verification covers local corpus scope and metadata-only graph tombstones. Authenticated ownership and tenant isolation are still pending. Literature review, orchestration and report acceptance remain open, so the feature-freeze and release gates have not been reached.

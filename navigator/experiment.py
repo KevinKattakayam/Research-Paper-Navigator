@@ -8,6 +8,7 @@ from pydantic import Field, StringConstraints, field_validator, model_validator
 
 from navigator.claims import get_graph
 from navigator.gaps import GapMissing, get_gap
+from navigator.impact import current_status
 from navigator.store import fingerprint
 from navigator.stress import Identity, Scope, _source_row
 
@@ -169,11 +170,14 @@ def _present(corpus, db, row, snapshot):
             stale = origin["stamp"] != _gap_stamp(gap)
         except PlanMissing:
             stale = True
+    dependency = current_status(db, snapshot["paper_ids"], "experiment", row["id"])
+    if dependency and dependency["state"] in {"requires_review", "stale", "missing_source"}:
+        stale = True
     reviews = [dict(event) for event in db.execute(
         "SELECT * FROM experiment_reviews WHERE plan_id=? ORDER BY id DESC LIMIT 20", (row["id"],),
     )]
     return snapshot | {"id": row["id"], "previous_id": row["previous_id"], "created_at": row["created_at"],
-                       "stale": stale, "reviews": reviews,
+                       "stale": stale, "reviews": reviews, "dependency_status": dependency,
                        "review_status": "requires_review" if stale else reviews[0]["decision"] if reviews else "draft"}
 
 

@@ -111,6 +111,7 @@ function makePaper(paper) {
       forgetSynthesisPaper(paper.id);
       forgetStressPaper(paper.id);
       forgetExperimentPaper(paper.id);
+      refreshImpactAfterRemoval(paper.id);
       searchVersion += 1;
       byId("matches").replaceChildren();
       searchStatus.textContent = "Library updated. Run a new search to refresh results.";

@@ -23,3 +23,5 @@ G2 and H now provide source-validated calculations and a bounded evidence matrix
 H2 implements scoped, directional candidate searches with compatibility checks and human adjudication. H3 will use reviewed gaps and the existing citation controls to keep experiment proposals separate from source-reported facts.
 
 H3 implements evidence-preserving experiment design drafts and researcher review. H4 begins with the existing source dependencies and invalidation contracts before systematic review, durable workflows and research report assembly.
+
+H4 establishes native artifact dependencies and scoped lifecycle inspection. I will publish literature review protocols, candidates and screening evidence into this registry before the workflow and report milestones. Paper selection remains a local data scope. Authenticated ownership and workspace separation are later release gates.

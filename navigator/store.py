@@ -8,6 +8,7 @@ from contextlib import closing, contextmanager
 from pathlib import Path
 
 from navigator.pdf import Paper
+from navigator.impact_schema import install as install_impact
 
 SCHEMA = (
     """CREATE TABLE papers (
@@ -383,7 +384,10 @@ class Corpus:
                 for statement in EXPERIMENT_MIGRATION:
                     connection.execute(statement)
                 connection.execute("PRAGMA user_version = 13")
-            elif version != 13:
+            if 0 <= version <= 13:
+                install_impact(connection)
+                connection.execute("PRAGMA user_version = 14")
+            elif version != 14:
                 raise RuntimeError(f"Unsupported corpus schema version: {version}")
 
     def ready(self) -> None:

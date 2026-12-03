@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from navigator.answers import DIRECTIVE, reported_numbers
 from navigator.claims import get_graph
 from navigator.comparisons import compatibility
+from navigator.impact import current_status
 from navigator.store import fingerprint
 
 IDENTITY = Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{64}$")]
@@ -299,4 +300,5 @@ def inspect(corpus, identity, paper_ids):
                                   FROM scientific_claims c WHERE c.id=?""", (claim_id,)).fetchone()
             if claim is None or claim[0] != revision:
                 stale.append(claim_id)
-        return result | {"id": identity, "created_at": row["created_at"], "stale_claim_ids": stale}
+        return result | {"id": identity, "created_at": row["created_at"], "stale_claim_ids": stale,
+                         "dependency_status": current_status(db, paper_ids, "calculation", identity)}

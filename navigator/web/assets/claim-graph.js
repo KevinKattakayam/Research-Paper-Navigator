@@ -105,6 +105,7 @@ function claimCard(claim, scope, index) {
   if (claim.review_status !== "rejected") {
     card.append(stressSourceButton("Stress-test this claim", claim.statement, { claim_id: claim.id }));
   }
+  card.append(impactButton("Trace claim dependencies", "claim", claim.id, scope));
   card.append(prepareReview(claim, scope, index));
   return card;
 }
@@ -154,7 +155,7 @@ function relationshipForm(claims, scope) {
   return form;
 }
 
-async function loadClaimGraph(scope, offset = 0) {
+async function loadClaimGraph(scope, offset = 0, claim_id = null) {
   if (!scope.length || scope.length > 20) {
     graphStatus.textContent = "Select 1 to 20 papers to view their claim graph.";
     return;
@@ -169,7 +170,7 @@ async function loadClaimGraph(scope, offset = 0) {
   try {
     const graph = await request("/api/research/graph", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ paper_ids: scope, limit: graphPageSize, offset }),
+      body: JSON.stringify({ paper_ids: scope, limit: graphPageSize, offset, claim_id }),
     });
     if (version !== graphRequest) return;
     graphStatus.textContent = graph.claims.length ? "Claim candidates linked to exact source passages." : "No claims in the selected papers.";

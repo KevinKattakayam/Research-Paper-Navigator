@@ -11,6 +11,7 @@ from navigator.answers import DIRECTIVE
 from navigator.claims import get_graph
 from navigator.comparisons import compatibility
 from navigator.gaps import GapMissing, get_gap
+from navigator.impact import current_status
 from navigator.orchestration import RetrievalOptions, orchestrate, terms
 from navigator.reproducibility import _load as load_reporting
 from navigator.store import fingerprint
@@ -276,11 +277,14 @@ def _summary(db, snapshot, row):
         ).fetchall()
         if [list(item) for item in screenings] != origin["gap_version"][2]:
             altered.append("gap_screening_changed")
+    dependency = current_status(db, snapshot["paper_ids"], "stress_test", row["id"])
+    if not altered and dependency and dependency["state"] in {"requires_review", "stale", "missing_source"}:
+        altered.append(dependency["cause"]["cause"])
     reviews = [dict(event) | {"evidence_ids": json.loads(event["evidence_ids"])} for event in db.execute(
         "SELECT * FROM stress_reviews WHERE run_id=? ORDER BY id DESC LIMIT 25", (row["id"],),
     )]
     return snapshot | {"id": row["id"], "previous_id": row["previous_id"], "created_at": row["created_at"],
-                       "stale_reasons": sorted(set(altered)), "reviews": reviews,
+                       "stale_reasons": sorted(set(altered)), "reviews": reviews, "dependency_status": dependency,
                        "review_status": "requires_review" if altered else (reviews[0]["outcome"] if reviews else "unreviewed")}
 
 

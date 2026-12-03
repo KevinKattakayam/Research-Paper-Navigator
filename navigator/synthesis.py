@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field, StringConstraints
 from navigator.answers import DIRECTIVE
 from navigator.claims import get_graph
 from navigator.comparisons import normalize
+from navigator.impact import register_matrix
 from navigator.reproducibility import _load as load_reporting
 
 CONTEXT = {
@@ -186,7 +187,7 @@ def _related(db, groups, included, claims, dimensions):
                                                     gap_id=row["id"], human_review=row["review"] or "not_reviewed"))
 
 
-def build_matrix(corpus, request):
+def build_matrix(corpus, request, *, publish=False):
     scope = list(dict.fromkeys(request.paper_ids))
     if len(scope) < 2:
         raise MatrixScopeError("Select at least two different papers.")
@@ -199,7 +200,7 @@ def build_matrix(corpus, request):
     sampled = {}
     filtered_out = []
     with corpus.connect() as db:
-        db.execute("BEGIN")
+        db.execute("BEGIN IMMEDIATE" if publish else "BEGIN")
         for identity in scope:
             paper = db.execute("SELECT id,filename,title,authors,page_count FROM papers WHERE id=?", (identity,)).fetchone()
             if not paper:
@@ -228,20 +229,24 @@ def build_matrix(corpus, request):
                 _reporting(db, groups[identity], identity, dimensions)
         if available:
             _related(db, groups, list(available), indexed, dimensions)
-    rows = []
-    for key in dimensions:
-        cells = []
-        for identity in available:
-            unique = {(entry["text"], tuple(item["id"] for item in entry["citations"])): entry
-                       for entry in groups[identity][key] }
-            entries = list(unique.values())
-            cells.append({"paper_id": identity, "state": "available" if any(item["kind"] != "unavailable" for item in entries)
-                          else "unavailable", "entries": entries[:ITEMS_PER_CELL], "truncated": len(entries) > ITEMS_PER_CELL})
-        rows.append({"key": key, "label": LABELS[key], "cells": cells})
-    return {"version": "evidence-matrix-v1", "generated_at": datetime.now(UTC).isoformat(timespec="seconds"),
-            "scope": scope, "filters": filters, "filtered_out": filtered_out, "papers": list(available.values()),
-            "sampled": sampled, "rows": rows,
-            "interpretation": "Findings describe the selected papers. Unavailable cells reflect the sampled evidence."}
+        rows = []
+        for key in dimensions:
+            cells = []
+            for identity in available:
+                unique = {(entry["text"], tuple(item["id"] for item in entry["citations"])): entry
+                           for entry in groups[identity][key] }
+                entries = list(unique.values())
+                cells.append({"paper_id": identity, "state": "available" if any(item["kind"] != "unavailable" for item in entries)
+                              else "unavailable", "entries": entries[:ITEMS_PER_CELL], "truncated": len(entries) > ITEMS_PER_CELL})
+            rows.append({"key": key, "label": LABELS[key], "cells": cells})
+        matrix = {"version": "evidence-matrix-v1", "generated_at": datetime.now(UTC).isoformat(timespec="seconds"),
+                "scope": scope, "filters": filters, "filtered_out": filtered_out, "papers": list(available.values()),
+                "sampled": sampled, "rows": rows,
+                "interpretation": "Findings describe the selected papers. Unavailable cells reflect the sampled evidence."}
+        if publish and available:
+            matrix["id"] = register_matrix(db, matrix)
+        return matrix
+
 
 
 def csv_report(matrix):

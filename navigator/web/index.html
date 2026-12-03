@@ -15,6 +15,7 @@
   <script src="/assets/synthesis.js" defer></script>
   <script src="/assets/stress.js" defer></script>
   <script src="/assets/experiment.js" defer></script>
+  <script src="/assets/impact.js" defer></script>
 </head>
 <body>
   <header class="topbar"><a href="/">Research Paper Navigator</a><span>Local workspace</span></header>
@@ -284,6 +285,23 @@
           <p id="experiment-status" role="status"></p>
           <ul id="experiment-history"></ul>
           <div id="experiment-result"></div>
+        </section>
+        <section id="evidence-impact" aria-labelledby="impact-title">
+          <h2 id="impact-title" tabindex="-1">Evidence dependencies</h2>
+          <p>Trace the sources an artifact used or inspect what depends on it.</p>
+          <form id="impact-form">
+            <label>Artifact kind <select id="impact-kind"><option value="">All artifact kinds</option></select></label>
+            <button type="button" id="impact-catalogue">Load artifacts from selected papers</button>
+            <label>Research artifact <select id="impact-artifact" required>
+              <option value="">Load scoped artifacts first</option>
+            </select></label>
+            <label>Trace direction <select id="impact-direction">
+              <option value="downstream">Downstream impact</option><option value="upstream">Upstream sources</option>
+            </select></label>
+            <button type="submit">Trace dependencies</button>
+          </form>
+          <p id="impact-status" role="status"></p>
+          <div id="impact-graph"></div>
         </section>
       </section>
       <section class="panel inspector" aria-labelledby="inspector-title">

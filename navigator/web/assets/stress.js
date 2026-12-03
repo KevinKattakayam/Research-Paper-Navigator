@@ -233,7 +233,7 @@ function renderStress(result) {
   }), "conclusion-stress-test.json"));
   const actions = node("div");
   actions.className = "paper-actions";
-  actions.append(revise, download);
+  actions.append(revise, download, impactButton("Trace stress-test dependencies", "stress_test", result.id, result.paper_ids));
   stressResult.append(actions);
 }
 

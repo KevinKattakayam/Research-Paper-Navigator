@@ -74,7 +74,7 @@ The synthetic retrieval smoke benchmark resolved all 7 returned citation IDs to 
 
 ## Scope and privacy
 
-The workspace is designed for one trusted local user. It stores original PDFs and extracted text locally and sends neither to an external service. Removing a paper clears its active corpus entry, citations and searchable content. Jobs retain filenames and status history after the paper is deleted. Terminal jobs discard their payload. Backups and physical storage retention are governed separately. Keep the service bound to loopback and use a private database directory.
+The workspace is designed for one trusted local user. It stores original PDFs and extracted text locally. Optional provider workflows send selected evidence or queries after configuration and explicit consent. Removing a paper clears its active corpus entry, citations and searchable content. The dependency registry retains scoped identifiers and change events for impact inspection. Jobs retain filenames and status history after the paper is deleted. Terminal jobs discard their payload. Backups and physical storage retention are governed separately. Keep the service bound to loopback and use a private database directory.
 
 The default search returns keyword-ranked quotations. Section and column ordering are heuristic. The current parser supports native text, captions, and optional image-only page OCR. OCR accuracy on varied commercial or archival scans is unmeasured. The document inspector exposes detected ruled table cells with source highlights. Complex or borderless grids may be unresolved. Optional configured research APIs support evidence-grounded answers. Academic discovery and scientific comparison are available with the coverage described below. Multi-user deployment remains pending.
 
@@ -164,3 +164,9 @@ The API begins at `POST /api/research/stress`. Use its scoped `/history` endpoin
 Open a reviewed research gap and choose **Plan an experiment for this gap**, or enter a research question in **Experiment planning**. The editor separates cited source facts and counterexample access levels from your proposed methods, controls, baselines and outcomes. The checklist exposes information that needs review before approving the written plan. Reopen saved versions, attach exact premise passages from evidence search, and export JSON or Markdown.
 
 Use scoped `POST /api/research/experiments` to create or revise a plan, `/history` to list saved plans, and `/{plan_id}/inspect` and `/{plan_id}/reviews` to reopen and review a version. Add `?format=markdown` on inspection to export the saved plan with source links.
+
+### Evidence dependencies
+
+Load artifacts from selected papers in **Evidence dependencies**. Trace upstream to see sources, or downstream to see affected findings. The matrix, stress-test and experiment views offer direct links. The explorer shows lifecycle state, relevant change events, exact source links and review actions. If a paper is removed while tracing it, the current view refreshes with identifier-only tombstones.
+
+Use `POST /api/research/impact/catalogue` to list scoped artifacts and `POST /api/research/impact` to trace an artifact by registry ID or native kind and ID. Use `/api/research/impact/review` to acknowledge a reported change or request recomputation review. Select the artifact's original papers when inspecting historical outcomes.

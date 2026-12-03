@@ -57,3 +57,9 @@
 - Begin from a human-reviewed current gap or an explicit researcher question. A directly contradicted or rejected gap requires researcher resolution before becoming the origin of a new plan.
 - Keep exact reported claims and screened counterexample records separate from provisional design ideas, adopted suggestions and researcher-authored predictions. Approving the plan checks design fields and evidence presence. No experiment, licensing, or external access is inferred.
 - Preserve historical plan versions. Changes in originating gap records require a new plan version before review. Delete retained derivatives when a referenced passage or scoped paper is removed.
+
+## Milestone H4
+
+- Maintain one relational provenance registry with native publication, review and deletion triggers. The registry stores identities, scope, edge roles and change events. Existing modules continue to own full research records and citation text.
+- Separate source changes from revision and review navigation. Compute scoped transitive impact at read time with cycle and execution limits. Keep acknowledgments tied to an event and require an explicit rebuild to publish a current result.
+- Preserve identifiers on retirement for deletion impact inspection. Retire table cell identities on layout replacement and require fresh publication for recalculations. Native data erasure remains in force.
