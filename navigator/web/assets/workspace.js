@@ -107,6 +107,7 @@ function makePaper(paper) {
       await request(`/api/papers/${paper.id}`, { method: "DELETE" });
       selected.delete(paper.id);
       forgetGraphPaper(paper.id);
+      forgetNumericalPaper(paper.id);
       searchVersion += 1;
       byId("matches").replaceChildren();
       searchStatus.textContent = "Library updated. Run a new search to refresh results.";
@@ -257,6 +258,7 @@ async function openStructure(paperId) {
     }
     results.append(node("h3", "Sections"), data.sections.length ? sections : node("p", "No headings recognized."));
     results.append(node("h3", "Tables"));
+    setNumericalTables(data.tables, data.paper.filename);
     data.tables.forEach((item, index) => {
       const caption = item.caption_id ? evidence.get(item.caption_id)?.quote : null;
       const table = node("table");

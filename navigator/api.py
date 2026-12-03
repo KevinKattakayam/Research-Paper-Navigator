@@ -28,7 +28,7 @@ from navigator.providers import EmbeddingSettings, OpenAIEmbeddings, ProviderBud
 from navigator.retrieval import RetrievalEngine
 from navigator.orchestration import RetrievalOptions, orchestrate
 from navigator.research_provider import ResearchProvider, ResearchSettings, responses_transport
-from navigator import reproducibility
+from navigator import numerical, reproducibility
 from navigator.store import Corpus, fingerprint
 from navigator.structure import build_structure
 
@@ -797,6 +797,30 @@ def create_app(database_path: Path | None = None, ocr: OCRConfig | None = None, 
             raise HTTPException(404, str(exc)) from exc
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
+
+    @app.post("/api/research/numerical", status_code=201)
+    def run_calculation(request: numerical.Calculation):
+        try:
+            return numerical.run(corpus, request)
+        except numerical.MissingNumberSource as exc:
+            raise HTTPException(404, str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+
+    @app.post("/api/research/numerical/{run_id}/inspect")
+    def inspect_calculation(run_id: PaperID, request: ReproducibilityScope):
+        try:
+            return numerical.inspect(corpus, run_id, request.paper_ids)
+        except numerical.MissingNumberSource as exc:
+            raise HTTPException(404, str(exc)) from exc
+
+    @app.get("/api/research/numerical/cell/{cell_id}/page.png", response_class=Response,
+             responses={200: {"content": {"image/png": {}}}})
+    def calculation_cell_preview(cell_id: Annotated[str, StringConstraints(max_length=96)]):
+        try:
+            return page_image(numerical.cell_preview(corpus, cell_id))
+        except numerical.MissingNumberSource as exc:
+            raise HTTPException(404, str(exc)) from exc
 
     @app.get("/api/evidence/{passage_id}/page.png", response_class=Response,
              responses={200: {"content": {"image/png": {}}}})

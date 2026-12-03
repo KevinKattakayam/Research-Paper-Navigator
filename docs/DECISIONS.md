@@ -35,3 +35,8 @@
 - Score reporting using a versioned per-dimension rubric and distinguish citation coverage, reviewer coverage, practical reproducibility and independent reproduction. A literal candidate may earn partial credit under the configured policy. Full reporting requires a human and an exact source passage.
 - Keep text indicators and structured claim context inspectable. Preserve ambiguous or unavailable information as explicit states. Include a reviewed-only scoring option so users can exclude automatic judgments from the denominator.
 - Bind assessments to content-addressed papers and cited passages. Retain review history and invalidate scoped results when source evidence is deleted. The reporting workflow does not check external artifacts or execute replication steps.
+
+## Milestone G2
+
+- Require source-bound operands and Decimal arithmetic. A reviewer attests experimental comparability for same-paper raw values. Cross-paper arithmetic goes through the existing claim context gate and verifies the exact operand and unit on each side.
+- Keep relative change and percentage-point difference as distinct operations. Leave improvement direction unknown unless selected by the researcher. Parse explicit intervals as reported and defer pooled estimates and significance testing.

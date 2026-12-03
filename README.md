@@ -140,3 +140,9 @@ The scoped API starts at `POST /api/research/gaps/generate`. Use `/api/research/
 Select up to five papers and choose **Assess reproducibility**. The 25-dimension rubric records reported details and open questions using local PDF passages and available claim context. **Configure reporting rubric** controls included dimensions, required evidence, applicability, weights, partial credit and the denominator. Automatic indicators are provisional. Review a dimension with an exact source quote to confirm full reporting. Compare selected papers, reopen saved assessments and export the result as JSON.
 
 The scoped API starts at `POST /api/research/reproducibility`. Use `GET /api/research/reproducibility/rubric` for the default definition, scoped `/history` for saved runs, and `/{run_id}/inspect` and `/{run_id}/reviews` for review. All rubric operations run locally without inference or OCR. Reporting scores do not measure independent reproduction.
+
+### Scientific calculations
+
+Select the source papers and find evidence passages or inspect a paper's table. Refresh calculation sources, choose exact reported operands, and select an operation. For two values from one paper, record why they can be compared. Use **Open cited values in calculator** from a compatible scientific claim comparison when the values come from different papers. Results show the formula, normalized inputs and highlighted source links.
+
+Submit calculations at `POST /api/research/numerical` and reload a saved result with `POST /api/research/numerical/{run_id}/inspect` using the original paper scope. The API also accepts an exact reported relative change for rounding-aware checks. Calculations use reported point values and provide no inference of statistical significance.

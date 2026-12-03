@@ -209,6 +209,36 @@ REPRODUCIBILITY_MIGRATION = (
     )""",
     "CREATE INDEX reproducibility_reviews_history ON reproducibility_reviews(run_id,dimension,id)",
 )
+NUMERICAL_MIGRATION = (
+    """CREATE TABLE numerical_runs (
+        id TEXT PRIMARY KEY, snapshot TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+    )""",
+    """CREATE TABLE numerical_dependencies (
+        run_id TEXT NOT NULL REFERENCES numerical_runs(id) ON DELETE CASCADE,
+        paper_id TEXT NOT NULL REFERENCES papers(id) ON DELETE CASCADE,
+        source_id TEXT NOT NULL, PRIMARY KEY(run_id,source_id)
+    )""",
+    "CREATE INDEX numerical_inputs_paper ON numerical_dependencies(paper_id)",
+    "CREATE INDEX numerical_inputs_source ON numerical_dependencies(source_id)",
+    """CREATE TRIGGER invalidate_numerical_before_paper_delete BEFORE DELETE ON papers BEGIN
+        DELETE FROM numerical_runs WHERE id IN (SELECT run_id FROM numerical_dependencies WHERE paper_id=old.id);
+    END""",
+    """CREATE TRIGGER invalidate_numerical_before_passage_delete BEFORE DELETE ON passages BEGIN
+        DELETE FROM numerical_runs WHERE id IN (SELECT run_id FROM numerical_dependencies WHERE source_id=old.id);
+    END""",
+    """CREATE TRIGGER invalidate_numerical_before_layout_delete BEFORE DELETE ON paper_layouts BEGIN
+        DELETE FROM numerical_runs WHERE id IN (
+            SELECT run_id FROM numerical_dependencies WHERE paper_id=old.paper_id AND source_id LIKE '%.layout1.grid.%'
+        );
+    END""",
+    """CREATE TRIGGER invalidate_numerical_before_layout_update BEFORE UPDATE OF layout ON paper_layouts
+    WHEN old.layout <> new.layout BEGIN
+        DELETE FROM numerical_runs WHERE id IN (
+            SELECT run_id FROM numerical_dependencies WHERE paper_id=old.paper_id AND source_id LIKE '%.layout1.grid.%'
+        );
+    END""",
+)
 PAPER_FIELDS = """id, filename, title, authors, page_count, pages_without_text,
                   parser_version, created_at, ocr"""
 
@@ -283,7 +313,11 @@ class Corpus:
                 for statement in REPRODUCIBILITY_MIGRATION:
                     connection.execute(statement)
                 connection.execute("PRAGMA user_version = 10")
-            elif version != 10:
+            if 0 <= version <= 10:
+                for statement in NUMERICAL_MIGRATION:
+                    connection.execute(statement)
+                connection.execute("PRAGMA user_version = 11")
+            elif version != 11:
                 raise RuntimeError(f"Unsupported corpus schema version: {version}")
 
     def ready(self) -> None:

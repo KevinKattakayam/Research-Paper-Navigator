@@ -47,7 +47,7 @@ def academic_pdf():
             ((48, 622), "Page 2"),
         ]:
             two.insert_text(position, quote)
-        draw_grid(two, 180, [("Metric", "Reading"), ("Signal", "1.25"), ("Noise", "")])
+        draw_grid(two, 180, [("Metric", "Reading"), ("Elapsed time (s)", "1.25"), ("Noise", "")])
         return doc.tobytes(no_new_id=True)
 
 
@@ -90,7 +90,7 @@ def test_structured_document_matches_annotation_and_preserves_citations(tmp_path
         table, = result["tables"]
         assert table["caption_id"] == by_quote["Table 1. Optical response"]["id"]
         assert [(cell["row"], cell["column"], cell["text"]) for cell in table["cells"]] == [
-            (1, 1, "Metric"), (1, 2, "Reading"), (2, 1, "Signal"), (2, 2, "1.25"), (3, 1, "Noise"), (3, 2, ""),
+            (1, 1, "Metric"), (1, 2, "Reading"), (2, 1, "Elapsed time (s)"), (2, 2, "1.25"), (3, 1, "Noise"), (3, 2, ""),
         ]
         assert table["cells"][3]["bbox"] == [180, 204, 300, 228]
         assert client.get(f"/api/papers/{paper_id}/tables/1/page.png").content.startswith(b"\x89PNG")

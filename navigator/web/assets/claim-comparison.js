@@ -147,6 +147,12 @@ function showComparison(comparison, scope) {
   if (result.numeric.status === "compared") {
     const number = result.numeric;
     compareResult.append(node("p", `${number.formula}: ${number.left.original} and ${number.right.original} yield ${number.absolute_difference} ${readable(number.unit)}. ${number.limitation}`));
+    if (!comparison.stale) {
+      const calculate = node("button", "Open cited values in calculator");
+      calculate.type = "button";
+      calculate.addEventListener("click", () => useNumericalComparison(comparison));
+      compareResult.append(calculate);
+    }
   }
   if (result.model_provenance) {
     compareResult.append(node("p", `Model judgment · ${result.model_provenance.model}. Deterministic proposal: ${readable(result.deterministic_relationship)}.`));

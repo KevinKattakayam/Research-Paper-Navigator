@@ -11,6 +11,7 @@
   <script src="/assets/discovery.js" defer></script>
   <script src="/assets/research-gaps.js" defer></script>
   <script src="/assets/reproducibility.js" defer></script>
+  <script src="/assets/numerical.js" defer></script>
 </head>
 <body>
   <header class="topbar"><a href="/">Research Paper Navigator</a><span>Local workspace</span></header>
@@ -188,6 +189,45 @@
           <p id="repro-status" role="status"></p>
           <ul id="repro-history"></ul>
           <div id="repro-results"></div>
+        </section>
+        <section id="numerical" aria-labelledby="numerical-title">
+          <h2 id="numerical-title" tabindex="-1">Scientific calculations</h2>
+          <p>Select papers, then search for passages or inspect a table to choose a value.</p>
+          <button type="button" id="numerical-load-sources">Refresh calculation sources</button>
+          <p id="numerical-claim-status"></p>
+          <form id="numerical-form">
+            <label>Operation <select id="numerical-operation" aria-label="Operation">
+              <option value="absolute_difference">Absolute difference</option>
+              <option value="signed_difference">Signed difference</option>
+              <option value="relative_change">Relative percentage change</option>
+              <option value="percentage_points">Percentage-point difference</option>
+              <option value="ratio">Ratio</option>
+              <option value="sample_size_difference">Sample-size difference</option>
+              <option value="convert">Convert units</option>
+              <option value="reported_interval">Read a reported confidence interval</option>
+            </select></label>
+            <fieldset><legend>Baseline or single value</legend>
+              <label>Baseline source <select id="numerical-baseline-source" aria-label="Baseline source" required></select></label>
+              <label>Baseline exact value <input id="numerical-baseline-token" maxlength="48" required></label>
+              <label>Baseline unit <select id="numerical-baseline-unit" aria-label="Baseline unit"></select></label>
+            </fieldset>
+            <fieldset id="numerical-pair"><legend>Comparison value</legend>
+              <label>Candidate source <select id="numerical-candidate-source" required></select></label>
+              <label>Candidate exact value <input id="numerical-candidate-token" maxlength="48" required></label>
+              <label>Candidate unit <select id="numerical-candidate-unit"></select></label>
+              <label>Metric direction <select id="numerical-direction">
+                <option value="unknown">Unknown or unspecified</option>
+                <option value="higher">Higher is better</option><option value="lower">Lower is better</option>
+              </select></label>
+              <label>Why are the dataset, metric, method and evaluation settings comparable?
+                <textarea id="numerical-context" maxlength="400"></textarea>
+              </label>
+            </fieldset>
+            <label id="numerical-conversion-target">Target unit <select id="numerical-target-unit" aria-label="Target unit"></select></label>
+            <button type="submit">Calculate from evidence</button>
+          </form>
+          <p id="numerical-status" role="status"></p>
+          <div id="numerical-result"></div>
         </section>
       </section>
       <section class="panel inspector" aria-labelledby="inspector-title">

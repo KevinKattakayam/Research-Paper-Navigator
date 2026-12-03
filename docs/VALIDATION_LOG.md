@@ -163,3 +163,15 @@ Verified clean `ed09cfe` on `development/research-intelligence-v2` before editin
 | `PYTHONDONTWRITEBYTECODE=1 /tmp/rpn-api-first/bin/python -m evaluation.reproducibility_fixture` | Seven generated cases, five matched the intended state and all three returned citations resolved. One topic-only match and one paraphrased-seed miss are retained in the raw results. [Raw fixture results](REPRODUCIBILITY_FIXTURE_RESULTS.json) |
 
 The workflow made no external academic or inference requests. Local inference and OCR remained disabled. Reporting-state and extraction accuracy on representative papers are unmeasured. Dependency updates solely to silence the TestClient warning were deferred to avoid changing the validated lockfile without separate compatibility testing.
+
+## Milestone G2 — cited scientific calculations
+
+| Command | Observed result |
+| --- | --- |
+| `env -u RPN_DISCOVERY_ENABLED -u RPN_DISCOVERY_CONTACT -u RPN_OCR_LANGUAGE -u RPN_TEST_TESSDATA -u RPN_RESEARCH_MODEL -u RPN_RESEARCH_OPENAI_API_KEY -u RPN_EMBEDDING_MODEL -u RPN_OPENAI_API_KEY PYTHONDONTWRITEBYTECODE=1 timeout 85 /tmp/rpn-api-first/bin/python -m pytest -q` | 77 passed in 25.19 s, 2 intended OCR skips, 1 existing TestClient warning. Exercises unit mismatch, exact token and cell validation, zero baseline, percent versus percentage-point calculations, metric direction, rounded relative-change verification, interval transcription, incompatible studies, scope, staleness and source invalidation. |
+| `PYTHONDONTWRITEBYTECODE=1 python3 tests/browser_smoke.py --app-python /tmp/rpn-api-first/bin/python --browser-executable /usr/bin/google-chrome` with and without `--mock-provider` | Initial browser runs timed out on a locator for an implicit select label. Added explicit accessible names and reran both successfully, including conversion of a native table's 1.25 seconds to 1250 milliseconds, selection of the actual cell and opening its highlighted region. |
+| `env -u RPN_DISCOVERY_ENABLED -u RPN_RESEARCH_MODEL -u RPN_RESEARCH_OPENAI_API_KEY -u RPN_EMBEDDING_MODEL -u RPN_OPENAI_API_KEY docker compose -p rpn-v2-smoke up --build --wait --wait-timeout 75` | Existing smoke database reached schema 11, readiness returned ready, foreign-key check returned no violations, and the isolated smoke service stopped. |
+| `/tmp/rpn-api-first/bin/python -m pytest -q tests/test_numerical.py tests/test_reproducibility.py` with the same disabled-provider environment | Final focused rerun after adding citation dependencies for claim context passed 6 tests in 3.61 s, with the existing TestClient warning. |
+| `node --check navigator/web/assets/numerical.js` and `git diff --check` | Passed. |
+
+Matched claim context still depends on the quality and completeness of the stored disclosures. Researcher-attested comparisons and units remain explicitly identified. Browser verification covers cell conversion and exact source navigation. API tests cover the cross-paper and reported-change gates. No representative scientific benchmark, local inference, local OCR or live provider request ran.
