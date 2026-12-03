@@ -1,16 +1,17 @@
-version: "3.8"
-
 services:
-  streamlit:
+  navigator:
     build: .
     ports:
-      - "8501:8501"
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: "nvidia"
-              count: all
-              capabilities: [gpu]
+      - "127.0.0.1:8000:8000"
     volumes:
-      - ./sample_papers:/app/sample_papers
+      - navigator-data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/readyz', timeout=2).close()"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  navigator-data:

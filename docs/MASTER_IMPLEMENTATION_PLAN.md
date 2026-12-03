@@ -1,0 +1,17 @@
+# Master implementation plan
+
+| Phase | Scope | Exit gate |
+| --- | --- | --- |
+| 0 | Inventory, resources, startup, risk audit, competitor research | Baseline commands and failures reproduced and documented |
+| 1 | CPU application entry point, locked dependencies, isolated persistent store, CI | Fresh local environment starts and offline regression suite passes |
+| 2 | Bounded ingestion, stable page/region evidence, richer parsing and jobs | Single/batch, duplicate, corrupt, multi-column, scanned, table, caption and job recovery fixtures pass |
+| 3 | Lexical baseline, dense/hybrid comparisons, exact evidence verification | Held-out retrieval metrics and fusion ablations recorded, citations checked and unsupported output withheld |
+| 4 | Structured claims, graph and context-aware contradictions | Paired excerpts and reviewer corrections usable, macro-F1 compared with semantic/NLI baselines |
+| 5 | Research gap candidates and reproducibility rubric | Corpus-scoped hypotheses with counterexample searches and inspectable scores |
+| 6 | Provider adapters and multi-paper workflows | Live and mocked provider tests distinguished, query history and evidence-bearing exports verified |
+| 7 | Responsive research workspace | Browser tests cover actual provenance navigation, keyboard use, responsive layouts and task feedback |
+| 8 | Human-supervised review and bounded workflows | Explicit screening decisions and failure checkpoints survive restart, budgets and cancellation tested |
+| 9 | Deployment, isolation and performance | Access controls, parser isolation, retention, audit, dependency scans, backups and Compose smoke validated |
+| 10 | Evaluation and release | Critical scenarios pass and results, screenshots, limits and instructions match shipped behavior |
+
+First vertical slice covers Phase 1 and initial Phase 2–3 capabilities. Review each slice with the feature matrix and validation log. Release targets remain provisional until a representative baseline exists. Keep original acceptance thresholds in the feature matrix and report measurements regardless of outcome.

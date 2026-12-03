@@ -1,0 +1,124 @@
+"""Optional Chromium smoke test against an actual Uvicorn process."""
+
+import argparse
+import os
+import socket
+import subprocess
+import tempfile
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+from playwright.sync_api import expect, sync_playwright
+
+FIXTURES = """
+import runpy
+import sys
+from pathlib import Path
+
+paper_bytes = runpy.run_path('tests/test_workspace.py')['paper_bytes']
+root = Path(sys.argv[1])
+(root / 'quartz.pdf').write_bytes(paper_bytes('The quartz benchmark uses 32 samples.'))
+(root / 'amber.pdf').write_bytes(paper_bytes('The amber benchmark uses 48 samples.'))
+(root / 'corrupt.pdf').write_bytes(b'%PDF-broken')
+"""
+
+
+def wait_for_server(url, process):
+    for _ in range(80):
+        if process.poll() is not None:
+            break
+        try:
+            with urllib.request.urlopen(f"{url}/readyz", timeout=0.5) as response:
+                if response.status == 200:
+                    return
+        except (urllib.error.URLError, TimeoutError):
+            time.sleep(0.1)
+    raise RuntimeError("Uvicorn failed readiness.")
+
+
+def check_browser(url, directory, executable, screenshot):
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(executable_path=executable)
+        page = browser.new_page(viewport={"width": 1440, "height": 930})
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.goto(url)
+        expect(page.get_by_text("Your library is empty.")).to_be_visible()
+        page.get_by_label("PDF files").set_input_files(
+            [directory / filename for filename in ("quartz.pdf", "amber.pdf", "corrupt.pdf")]
+        )
+        page.get_by_role("button", name="Import PDFs").click()
+        expect(page.get_by_text("quartz.pdf · imported", exact=False)).to_be_visible()
+        expect(page.get_by_text("corrupt.pdf", exact=False)).to_be_visible()
+        page.get_by_label("PDF files").set_input_files(directory / "quartz.pdf")
+        page.get_by_role("button", name="Import PDFs").click()
+        expect(page.get_by_text("quartz.pdf · duplicate")).to_be_visible()
+
+        query = page.get_by_label("Keywords")
+        query.fill("benchmark")
+        query.press("Enter")
+        expect(page.get_by_text("2 matching passages")).to_be_visible()
+        citation = page.get_by_role("link", name="quartz.pdf · Page 1 · 1. Methods")
+        citation.focus()
+        page.keyboard.press("Enter")
+        expect(page.get_by_role("heading", name="Source page")).to_be_focused()
+        expect(page.get_by_role("img", name="Page 1, with the cited passage outlined")).to_be_visible()
+        expect(page.get_by_text("quartz.pdf · Page 1", exact=True)).to_be_visible()
+        if screenshot:
+            page.screenshot(path=screenshot, full_page=True)
+
+        # Exercise a narrow viewport and scoped search.
+        page.set_viewport_size({"width": 390, "height": 844})
+        assert page.locator("body").evaluate("(el) => el.scrollWidth <= window.innerWidth")
+        library = page.get_by_role("complementary", name="Paper library")
+        library.get_by_role("checkbox", name="Fixture paper (quartz.pdf)").check()
+        page.get_by_label("Search scope").select_option("selected")
+        query.press("Enter")
+        expect(page.get_by_text("1 matching passage", exact=True)).to_be_visible()
+        query.fill("unfindable")
+        query.press("Enter")
+        expect(page.get_by_text("No matching evidence in the selected corpus.")).to_be_visible()
+        page.once("dialog", lambda dialog: dialog.accept())
+        library.get_by_role("button", name="Remove Fixture paper (quartz.pdf)").click()
+        expect(library.get_by_role("checkbox", name="Fixture paper")).to_have_count(1)
+        page.reload()
+        expect(library.get_by_role("checkbox", name="Fixture paper")).to_have_count(1)
+        assert not errors, errors
+        browser.close()
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--app-python", required=True)
+    parser.add_argument("--browser-executable")
+    parser.add_argument("--screenshot")
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory(prefix="rpn-browser-") as root, socket.socket() as sock:
+        directory = Path(root)
+        subprocess.run([args.app_python, "-c", FIXTURES, root], check=True)
+        sock.bind(("127.0.0.1", 0))
+        sock.listen()
+        port = sock.getsockname()[1]
+        env = os.environ | {"RPN_DATABASE_PATH": str(directory / "corpus.sqlite3")}
+        log_path = directory / "uvicorn.log"
+        with log_path.open("wb") as log, subprocess.Popen(
+            [args.app_python, "-m", "uvicorn", "navigator.api:app", "--fd", str(sock.fileno())],
+            env=env, pass_fds=(sock.fileno(),), stdout=log, stderr=log,
+        ) as server:
+            try:
+                url = f"http://127.0.0.1:{port}"
+                wait_for_server(url, server)
+                check_browser(url, directory, args.browser_executable, args.screenshot)
+                print("Chromium workspace smoke passed.")
+            except Exception:
+                print(log_path.read_text())
+                raise
+            finally:
+                server.terminate()
+                server.wait(timeout=10)
+
+
+if __name__ == "__main__":
+    main()

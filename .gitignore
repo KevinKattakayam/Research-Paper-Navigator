@@ -1,0 +1,13 @@
+__pycache__/
+.pytest_cache/
+.coverage
+.venv/
+.env
+.env.*
+!.env.example
+.rpn-data/
+chromadb/
+figures/
+sample_papers/
+*.pdf
+*.sqlite3*

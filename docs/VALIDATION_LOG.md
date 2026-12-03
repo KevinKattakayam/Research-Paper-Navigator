@@ -1,0 +1,35 @@
+# Validation log
+
+## Baseline, December 3, 2026
+
+| Command | Observed result |
+| --- | --- |
+| `git status --short --branch` and `git ls-files` | Clean initial checkout, no app entry point or tests |
+| `PYTHONDONTWRITEBYTECODE=1 python3 -m streamlit run app.py` | Failed import, missing `google.protobuf`. `app.py` also absent per inventory. |
+| `PYTHONDONTWRITEBYTECODE=1 python3 -m pytest -p no:cacheprovider -q` | No tests, exit 5 when run independently |
+| `python3 src/chunker.py` | Missing `fitz` |
+| `python3 src/rag_pipeline.py` and `python3 src/crossref.py` | Missing `sentence_transformers` |
+| `python3 src/prompt_chains.py` | Missing `torch`. Full model execution exceeds available RAM based on weight size. |
+| `python3 -m pip check` | Ambient packages inconsistent, including Streamlit without protobuf |
+| `docker compose config --quiet` | Passed with obsolete-version warning |
+| `docker info --format '{{.ServerVersion}}'` | Docker socket permission denied in sandbox |
+| `ollama list` | Sandbox blocked localhost socket access. Runtime inventory unknown. |
+| `tesseract --list-langs` | `eng`, `osd` |
+| SQLite immutable connection to `chromadb/chroma.sqlite3` | Counted stored documents and index rows without displaying private text or writing to the database |
+
+## Local V2 foundation, December 3, 2026
+
+| Command | Observed result |
+| --- | --- |
+| `/tmp/rpn-v2-clean/bin/python -m pip install --no-cache-dir --only-binary=:all: -r requirements-dev.lock` | Fresh Linux Python 3.12 environment installed exact versions. The PyMuPDF wheel is 69 MB and includes transitive CPU packages. No language-model weights were downloaded. |
+| `/tmp/rpn-v2-clean/bin/python -m pip check` | No broken requirements. |
+| `PYTHONDONTWRITEBYTECODE=1 /tmp/rpn-v2-clean/bin/python -m pytest -q` | 8 passed in 0.64 s. Starlette emitted one deprecation warning for its HTTPX TestClient backend. The sandboxed full test process stalled on the event loop, then passed with local socket access. No external providers were mocked or exercised. |
+| `PYTHONDONTWRITEBYTECODE=1 python3 tests/browser_smoke.py --app-python /tmp/rpn-v2-env/bin/python --browser-executable /usr/bin/google-chrome --screenshot docs/workspace.png` | Passed with real Uvicorn and Chromium. Covered batch, partial failure, duplicate, unscoped/scoped search, keyboard citation, actual highlighted image, 390px viewport, explicit deletion and reload. Only synthetic inputs. |
+| `PYTHONDONTWRITEBYTECODE=1 /tmp/rpn-v2-env/bin/python -m evaluation.run` | Three synthetic PDFs, seven queries. Recall@3 1.0, Precision@3 0.4, MRR 1.0, nDCG@3 1.0 across five positive cases. Precision uses a fixed denominator of 3. One query returned a non-relevant passage despite resolving its citation correctly. All seven returned citations matched the gold paper/page/quote and both negative cases returned no result. Median direct ingestion 4.538 ms, median direct search 0.253 ms in the archived run. See [raw results](BASELINE_RESULTS.json). These are fixture measurements. |
+| `/tmp/rpn-v2-env/bin/pip-audit --disable-pip --no-deps -r requirements.lock` | No known vulnerabilities reported by the Python advisory service for the resolved runtime lock. OS packages, native parser hardening, and legacy requirements remain outside this scan. |
+| `docker info --format '{{.ServerVersion}}'` | Docker 29.10.0 with approved daemon access. |
+| `docker compose -p rpn-v2-smoke build` and `docker compose -p rpn-v2-smoke up --wait --wait-timeout 60` | Image built and health check passed. `curl --fail --silent http://127.0.0.1:8000/readyz` returned `{"status":"ready"}`. Container user UID 10001. Smoke instance stopped afterward. |
+| `ollama list` | With local socket access, the CLI reported that it could not connect to the app. No local-model run was attempted. |
+| `node --check navigator/web/assets/workspace.js`, `docker compose config --quiet`, `git diff --check` | Passed. |
+
+GitHub-hosted CI, branch coverage targets, automated accessibility auditing, OCR, real-provider tests, scientific QA quality, load tests and representative benchmark runs remain unverified. The benchmark and browser fixtures are generated code, with no discovered or user papers redistributed.

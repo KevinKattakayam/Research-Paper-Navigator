@@ -1,0 +1,58 @@
+# Feature matrix
+
+The table tracks the new application. Legacy behavior is documented in the audit. A feature marked partial has a working subset with listed gaps. See `VALIDATION_LOG.md` for commands and observed results.
+
+| Capability | Status | Acceptance criteria | Dependencies | Test evidence and known limitations |
+| --- | --- | --- | --- | --- |
+| Startup, migrations, CPU profile | Verified locally | Start clean, migrate and answer readiness checks | Python 3.12, FastAPI, SQLite | Fresh lock install, schema initialization/version rejection, Chromium startup and Compose readiness passed. Optional GPU configuration pending. |
+| Single/batch PDF, fingerprints, deletion, restart | Verified locally | Stable IDs, atomic write, independent errors, persisted retrieval and cascading deletion | SQLite, PyMuPDF | API and browser tests pass. Request-bound imports, with four PDFs per batch. Deletion removes active logical records. |
+| Metadata, sections, provenance, captions | Partial | Exact 1-based page and region, visible missing extraction | PDF parser and fixtures | Tested page, quote, bbox, blank-page reporting, captions and simple two-column order. Metadata comes from the PDF. Section and ordering heuristics need broader gold fixtures. |
+| OCR, tables, equations, multi-column, reference and cross-page extraction | Planned | Annotated layout and scanned fixtures with uncertainty | Parser, Tesseract, gold annotations | Legacy captions only |
+| DOI, arXiv, URL ingestion, versions | Planned | Resolved sources, provenance, allowed egress and explicit revision grouping | Provider contracts, outbound controls | No coverage |
+| Ingestion orchestration | Planned | Progress, cancel, retries and recovery after termination | Durable job state, isolation | No coverage |
+| Lexical retrieval and evidence endpoints | Verified locally | Corpus and section filters, deterministic order and resolvable quotations | SQLite FTS5 | API, Chromium and synthetic benchmark passed. BM25 uses corpus-wide term statistics; representative recall unmeasured. |
+| Hybrid and advanced RAG | Planned | Dense/sparse and advanced ablations on same test split, query handling and context management measured | Embeddings, ranking and evaluation | No comparative evidence |
+| Scientific verification | Partial | Exact citations, unit/dataset compatibility, numerical checks, abstention, publication status | Evidence schema, provider metadata | Source quote and page resolution tested; empty search returns insufficient evidence. Entailment, arithmetic and bibliography checks pending. |
+| Claim/evidence graph, contradiction review | Planned | Traceable context, reviewed typed relationships and baseline comparison | Claim schema, retrieval, annotated pairs | No coverage |
+| Research gaps and reproducibility | Planned | Exact evidence, configurable rubric, scoped hypotheses and challenge searches | Evidence engine, provider discovery | No coverage |
+| Academic discovery | Planned | Contract-checked adapters, rate limits, cache, filtering, deduplication and citation traversal | Provider access and terms | No live calls |
+| Workspace and exports | Planned | Projects, collections, comparisons, annotations, bookmarks, reading status and evidence exports | Storage, evidence engine, frontend | No coverage |
+| Literature review and workflow orchestration | Planned | Persisted human decisions, transparent flow and bounded execution | Workspace and discovery | No coverage |
+| Responsive research UI | Partial | Browser-verified workspace, evidence inspector, accessible responsive interactions | API and frontend | Local library, lexical search and pinned source preview tested on desktop and 390px viewport. Full accessibility audit and specialized research workspaces pending. |
+| Security, deployment, performance | Partial | Isolation, dependency scan, load and Docker smoke, reproducible backups and recovery | Identity, dedicated test and deployment environment | Host/origin/input checks and non-root Compose smoke passed. Python advisory scan clean on runtime lock. Parser isolation, multi-user security, container CVE scan and load tests pending. |
+| Evaluation and release | Partial | All 28 acceptance scenarios classified, representative evaluation, raw outputs and reproducible configurations | Legally usable corpora, human labels | Synthetic lexical benchmark with raw output. No held-out benchmark, baseline comparison or human panel. |
+
+Proposed targets remain 90% citation precision, 85% Recall@10, 80% contradiction macro-F1, 85% critical branch coverage, zero fabricated citation IDs and 100% resolvable internal citations in the acceptance suite, zero open critical security findings, and all critical end-to-end cases passing. Record Recall@K, Precision@K, MRR, nDCG, answer quality, citation validity/precision/recall, grounding, abstention, unsupported statements, contradiction results, numerical/table/parser quality, gap and rubric quality, latency, memory and cost where applicable.
+
+## End-to-end acceptance scenarios
+
+| # | Workflow | Current evidence |
+| --- | --- | --- |
+| 1 | Fresh installation and startup | Passed clean Linux environment and service startup. |
+| 2 | Single paper | Passed API and browser upload. |
+| 3 | Multiple papers | Passed browser and API with a mixed valid/corrupt batch. |
+| 4 | Duplicate detection | Passed API, concurrent storage and browser. |
+| 5 | Structured extraction | Partial. Source text, page bounds, metadata, basic sections and captions verified. |
+| 6 | Scanned PDF | Pending OCR integration. No-text page status verified. |
+| 7 | Single-paper QA | Pending. Single-paper lexical evidence search verified. |
+| 8 | Cross-paper QA | Pending. Corpus-wide lexical evidence search verified. |
+| 9 | Clickable citations | Passed keyboard navigation, matching source metadata and highlighted PDF rendering. |
+| 10 | Table-based numerical QA | Pending structured cells and numerical verification. |
+| 11 | Figure and caption analysis | Partial. Caption extraction verified. Figure interpretation pending. |
+| 12 | Equation explanation | Pending. |
+| 13 | Academic discovery | Pending. |
+| 14 | Multi-paper comparison | Pending. Scoped retrieval available. |
+| 15 | Claim-evidence graph | Pending. |
+| 16 | Contradiction detection | Pending. |
+| 17 | Research gap discovery | Pending. |
+| 18 | Reproducibility assessment | Pending. |
+| 19 | Review screening | Pending. |
+| 20 | Research report export | Pending. |
+| 21 | Local models | Not executed. Ollama service unavailable. |
+| 22 | Model/provider failures | Pending adapters. |
+| 23 | Background job cancellation and recovery | Pending. Storage rollback and restart verified independently. |
+| 24 | Authentication and workspace isolation | Pending multi-user mode. Local host and origin enforcement tested. |
+| 25 | Malicious input and prompt injection resistance | Partial. Invalid/encrypted PDFs and unsafe query syntax exercised. Native parser isolation and model-level prompt injection cases pending. |
+| 26 | Restart preserves data | Passed API restart using the same database file. |
+| 27 | Delete and clean index | Passed citation invalidation, FTS integrity check and browser library refresh. |
+| 28 | Docker deployment | Passed CPU-only image build, readiness and non-root runtime checks. |

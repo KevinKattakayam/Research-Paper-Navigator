@@ -1,39 +1,71 @@
 # Research Paper Navigator
 
-**Research Paper Navigator** is a personal project that leverages AI and modern information retrieval techniques to make it easier to read, explore, and understand complex academic papers in PDF format. It provides conversational question-answering, cross-referencing, and content extraction—right from your own machine.
+Research Paper Navigator is a local research workspace for building a PDF corpus and tracing retrieved passages back to their source pages. The V2 foundation connects a browser workspace, a persistent corpus, and a deterministic retrieval baseline. It runs on CPU without model downloads or API credentials.
 
----
+![Evidence workspace with synthetic PDF fixtures and a highlighted source citation](docs/workspace.png)
 
-## 🔎 Project Overview
+## Run locally
 
-Academic papers are often dense and time-consuming to review. This tool aims to address that challenge by:
-- Parsing research papers (PDFs) automatically.
-- Segmenting content into meaningful sections, tables, and figures.
-- Allowing the user to interact conversationally with the document: ask for explanations, summaries, or clarifications on specific terms, equations, or sections.
-- Supporting advanced features like cross-referencing (e.g., relate methods with results) and citation lookup within the same paper.
+Python 3.12 and SQLite with FTS5 are required. The dependency lock was verified on Linux.
 
----
+```bash
+python3.12 -m venv .venv
+.venv/bin/python -m pip install --only-binary=:all: -r requirements.lock
+.venv/bin/python -m uvicorn navigator.api:app --host 127.0.0.1 --port 8000 --no-access-log --limit-concurrency 24
+```
 
-## ✨ Features
+Open [the local workspace](http://127.0.0.1:8000). Import up to four PDFs per batch, choose all or selected papers, and search for keywords. Open a result to view the cited passage outlined on the PDF page. Files with identical bytes share one paper record. The workspace displays pages without extractable text and reports individual failures within a batch.
 
-- **Conversational Q&A:** Ask natural language questions about any part of an academic PDF and get informed, context-aware answers.
-- **Section, Table & Figure Extraction:** Detects document structure for more precise retrieval and presentation.
-- **Cross-Referencing:** Finds and links related content when asked about specific experiments, results, or methods.
-- **Summarization & Explanation:** Generates section summaries or explains technical terms in simple language.
-- **Custom Prompt Chains:** Specialized prompt design for various academic queries (explanation, summarization, reference, etc.)
-- **Scripted and UI Modules:** Modular code enables both automation and interactive usage.
+The database defaults to `.rpn-data/corpus.sqlite3`. Set `RPN_DATABASE_PATH` before startup to use a different private path. To back up the local corpus, stop the service and copy the database to a private location. To restore, start the service with `RPN_DATABASE_PATH` pointing to a copy of that backup. To troubleshoot startup, check write permissions to the database directory and run `.venv/bin/python -m pip check`. Check `/readyz` for database readiness.
 
----
+## Run with Docker Compose
 
-## 🛠️ Technology Stack
+```bash
+docker compose up --build --wait
+```
 
-- **Python 3.x**
-- **PDF Parsing:** [PyMuPDF](https://github.com/pymupdf/PyMuPDF) (or a compatible library)
-- **Conversational AI / RAG:** LLM integration (OpenAI API or compatible local models)
-- **Vector Database:** [ChromaDB](https://www.trychroma.com/)
-- **Docker & Docker Compose:** For easy environment setup and reproducibility
+Compose publishes the same application on `127.0.0.1:8000` and persists the database in the `navigator-data` volume. The container runs as a non-root user.
 
----
+## API
 
-## 📁 Directory Structure
+The schema is available at `/openapi.json`.
 
+| Method and path | Operation |
+| --- | --- |
+| `GET /healthz`, `GET /readyz` | Liveness and database readiness |
+| `POST /api/papers` | Multipart upload using repeated `files` fields, returning each file’s result |
+| `GET /api/papers` | List paper metadata with `limit` and `offset` |
+| `DELETE /api/papers/{paper_id}` | Remove the original and its indexed passages from the active corpus |
+| `POST /api/evidence/search` | Ranked source passages with optional `paper_ids`, `section`, and `limit` |
+| `GET /api/evidence/{passage_id}` | Resolve a citation to exact extracted text, page and bounding box |
+| `GET /api/evidence/{passage_id}/page.png` | Render the source page with the passage outlined |
+
+```bash
+curl --fail-with-body -F 'files=@paper.pdf' http://127.0.0.1:8000/api/papers
+curl --fail-with-body http://127.0.0.1:8000/api/evidence/search \
+  -H 'Content-Type: application/json' -d '{"query":"evaluation benchmark","limit":5}'
+```
+
+## Validation
+
+```bash
+.venv/bin/python -m pip install -r requirements-dev.lock
+.venv/bin/python -m pytest -q
+.venv/bin/python -m evaluation.run
+```
+
+The synthetic retrieval smoke benchmark resolved all 7 returned citation IDs to the expected paper, page and quotation. The five positive keyword cases returned all labeled passages at rank 3. The two negative cases returned no evidence. See the raw output and method for the fixture scope. [Baseline results](docs/BASELINE_RESULTS.json), [validation log](docs/VALIDATION_LOG.md)
+
+## Scope and privacy
+
+The workspace is designed for one trusted local user. It stores original PDFs and extracted text locally and sends neither to an external service. Removing a paper clears its active corpus entry, citations and searchable content. Backups and physical storage retention are governed separately. Keep the service bound to loopback and use a private database directory.
+
+Search returns keyword-ranked quotations. Section and column ordering are heuristic. The current parser supports text and caption extraction. OCR, structured table cells, generative answers, discovery providers, scientific reasoning modules, and multi-user deployments remain release work.
+
+The existing Streamlit components, Chroma code and local model integration are preserved under `src/`, with `requirements.txt` retained for the legacy code. Their integrated launch was missing from the initial checkout. The supported runtime uses [FastAPI](https://fastapi.tiangolo.com/), [PyMuPDF](https://pymupdf.readthedocs.io/), [Uvicorn](https://www.uvicorn.org/) and [SQLite FTS5](https://www.sqlite.org/fts5.html). PyMuPDF is dual-licensed under AGPL or commercial terms, which must be reviewed for redistribution or a hosted release.
+
+- [Repository audit](docs/REPOSITORY_AUDIT.md)
+- [Architecture](docs/ARCHITECTURE.md)
+- [Feature matrix](docs/FEATURE_MATRIX.md)
+- [Implementation plan](docs/MASTER_IMPLEMENTATION_PLAN.md)
+- [Competitive analysis and research hypotheses](docs/NOVELTY_ANALYSIS.md)

@@ -1,0 +1,38 @@
+# Competitive analysis and research hypotheses
+
+Public documentation reviewed December 3, 2026. These are documented product capabilities. No controlled product trial was run.
+
+| System | Existing approach | Navigator differentiation to evaluate |
+| --- | --- | --- |
+| Elicit | Systematic review workflow with screening and evidence extraction backed by quotations. [Systematic Literature Reviews](https://elicit.com/solutions/systematic-review) | Preserve reviewer revisions and test whether page-region provenance reduces evidence verification time. |
+| SciSpace | PDF chat, paper search, review and extraction workflows. [SciSpace tools](https://scispace.com/) | Independently assess exact quote and citation validity on uploaded files with manually annotated hard negatives. |
+| Scite | Citation-context classification and source sentences indicating citation intent. [Scite paper](https://doi.org/10.1162/qss_a_00146) | Compare the claims themselves using explicit experimental conditions and record reviewer corrections. |
+| Consensus | Groups returned evidence by stance and provides study characteristics. [Consensus Meter](https://help.consensus.app/en/articles/10069920-the-consensus-meter), [Study Snapshot](https://help.consensus.app/en/articles/10065008-using-the-study-snapshot) | Show why specific result pairs are comparable, partially comparable or unresolved and let researchers inspect both exact passages. |
+| ResearchRabbit | Seed-based recommendations, collections and citation network exploration. [Citation map guide](https://learn.researchrabbit.ai/en/articles/17309356-how-to-read-the-citation-map-in-researchrabbit) | Use discovery to challenge a proposed gap and preserve the searched scope, counterexamples and stopping conditions. |
+| Connected Papers | Similarity graph derived from co-citation and bibliographic coupling. [Graph methodology](https://www.connectedpapers.com/about) | Link claim-level relationships to full-text evidence and distinguish graph similarity from empirical comparability. |
+| Semantic Scholar | Academic Graph for paper metadata, authors and citations. [Academic Graph API](https://api.semanticscholar.org/api-docs/), [Platform paper](https://arxiv.org/abs/2301.10140) | Keep metadata provenance separate from extracted text and measured claim verification. |
+| NotebookLM | Source-based chat with citations to source material. [Google Help](https://support.google.com/gemininotebook/answer/16269187?hl=en) | Make citation resolution and provenance checks reproducible offline and record scientific assumptions explicitly. |
+
+## Workflow gaps to investigate
+
+Product documentation suggests that reviewing comparability, challenging corpus-level gaps and tracing reproducibility judgments merit a dedicated evaluation. Documentation alone cannot establish that a competitor lacks these workflows. The strongest proposed contribution combines experiment context, exact bidirectional evidence, reviewer decisions and a replayable evaluation suite. Novelty, priority and superiority remain unestablished.
+
+| Hypothesis | Control | Evaluation |
+| --- | --- | --- |
+| Region-level provenance makes verification faster while preserving accuracy. | Document or page citations | Randomized reviewer crossover with time to verify, correctness and agreement. Include rotated, multicolumn and scanned layouts. |
+| Context checks reduce false contradictions caused by domain shifts. | Embedding similarity and NLI on the same passage pairs | Held-out study families, adjudicated sample/dataset/unit mismatches, per-class precision/recall, macro-F1 and abstention. |
+| Targeted counterexample search improves the defensibility of corpus gap candidates. | Same pipeline without counterexample search | Blinded reviewers judge exact evidence, scope and missed counterexamples using fixed query budgets. |
+| Explicit reproducibility evidence leads to more consistent decisions. | Direct model-generated rubric ratings | Compare per-item precision/recall, weighted agreement and missing/inaccessible/not-applicable confusion. |
+| Hybrid retrieval improves evidence recall within CPU latency constraints. | BM25 and dense retrieval separately | Same corpus and splits, Recall@K, MRR, nDCG, latency and memory. Replay with and without fusion, reranking and context selection. |
+
+## Known related work and evaluation inputs
+
+- SciFact provides scientific claim labels and rationale evidence. It is a candidate for claim verification and has limited coverage of experimental comparability. [SciFact paper](https://aclanthology.org/2020.emnlp-main.609/)
+- QASPER links questions and answers to NLP papers and relevant evidence. Check corpus and paper redistribution terms before using or packaging it. [QASPER paper](https://aclanthology.org/2021.naacl-main.365/)
+- PubMedQA evaluates yes, no and maybe reasoning over biomedical abstracts. It does not directly measure full-text PDF page or bounding-box fidelity. [PubMedQA paper](https://aclanthology.org/D19-1259/)
+
+Use independent annotation and adjudication for critical labels. Split by paper family, prevent annotation leakage into prompts and tuning, archive exact configurations, and compare abstention at matched coverage. Published or licensed datasets require artifact-level license and redistribution review. Use human assessment for scientific interpretation and optional model judges for exploratory triage.
+
+## Experimental evidence and potential publication
+
+See the validation log for synthetic software acceptance evidence. No comparative product measurements, representative benchmark results or reviewer measurements exist yet. A reproducible annotation and evaluation study focused on comparability could support an empirical information retrieval or scholarly-document-processing submission after a larger related-work review and external validation.

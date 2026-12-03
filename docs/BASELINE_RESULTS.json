@@ -1,0 +1,131 @@
+{
+  "fixture": "three synthetic one-page papers",
+  "retrieval": "SQLite FTS5 BM25",
+  "sqlite": "3.45.1",
+  "parser": "1",
+  "pymupdf": "2.2",
+  "k": 3,
+  "positive_query_macro_average": {
+    "precision_at_k": 0.4,
+    "recall_at_k": 1.0,
+    "reciprocal_rank": 1.0,
+    "ndcg_at_k": 1.0
+  },
+  "negative_queries_abstained": 2,
+  "negative_queries": 2,
+  "exact_resolved_citations": 7,
+  "returned_citations": 7,
+  "median_ingestion_ms": 4.538,
+  "median_search_ms": 0.253,
+  "ingestion_ms": [
+    7.939,
+    4.538,
+    3.866
+  ],
+  "cases": [
+    {
+      "query": "quartz",
+      "scope": null,
+      "relevant": [
+        "quartz"
+      ],
+      "ranked": [
+        "quartz"
+      ],
+      "precision_at_k": 0.3333333333333333,
+      "recall_at_k": 1.0,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_k": 1.0,
+      "latency_ms": 0.404
+    },
+    {
+      "query": "benchmark",
+      "scope": null,
+      "relevant": [
+        "amber",
+        "quartz"
+      ],
+      "ranked": [
+        "amber",
+        "quartz"
+      ],
+      "precision_at_k": 0.6666666666666666,
+      "recall_at_k": 1.0,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_k": 1.0,
+      "latency_ms": 0.285
+    },
+    {
+      "query": "cedar experiment",
+      "scope": null,
+      "relevant": [
+        "cedar"
+      ],
+      "ranked": [
+        "cedar"
+      ],
+      "precision_at_k": 0.3333333333333333,
+      "recall_at_k": 1.0,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_k": 1.0,
+      "latency_ms": 0.236
+    },
+    {
+      "query": "benchmark quartz",
+      "scope": null,
+      "relevant": [
+        "quartz"
+      ],
+      "ranked": [
+        "quartz",
+        "amber"
+      ],
+      "precision_at_k": 0.3333333333333333,
+      "recall_at_k": 1.0,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_k": 1.0,
+      "latency_ms": 0.253
+    },
+    {
+      "query": "benchmark",
+      "scope": [
+        "amber"
+      ],
+      "relevant": [
+        "amber"
+      ],
+      "ranked": [
+        "amber"
+      ],
+      "precision_at_k": 0.3333333333333333,
+      "recall_at_k": 1.0,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_k": 1.0,
+      "latency_ms": 0.267
+    },
+    {
+      "query": "oceanic",
+      "scope": null,
+      "relevant": [],
+      "ranked": [],
+      "precision_at_k": 0.0,
+      "recall_at_k": null,
+      "reciprocal_rank": 0,
+      "ndcg_at_k": null,
+      "latency_ms": 0.212
+    },
+    {
+      "query": "quartz",
+      "scope": [
+        "cedar"
+      ],
+      "relevant": [],
+      "ranked": [],
+      "precision_at_k": 0.0,
+      "recall_at_k": null,
+      "reciprocal_rank": 0,
+      "ndcg_at_k": null,
+      "latency_ms": 0.221
+    }
+  ]
+}

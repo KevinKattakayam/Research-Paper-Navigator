@@ -1,0 +1,48 @@
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#f6f5ef, #161c1c);
+  --panel: light-dark(#fffefa, #202827);
+  --ink: light-dark(#182b2b, #ecf3ef);
+  --muted: light-dark(#4d6260, #b4c7c3);
+  --line: light-dark(#d7dfd9, #435552);
+  --brand: light-dark(#0b5950, #97dbc9);
+  --button-ink: light-dark(#fff, #102e28);
+  font-family: system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; color: var(--ink); background: var(--bg); }
+.topbar { background: var(--panel); border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; gap: 1rem; padding: 1rem max(1rem, calc((100vw - 90rem) / 2)); }
+.topbar a { color: var(--brand); font-weight: 700; text-decoration: none; }
+.topbar span, p, small, figcaption { color: var(--muted); }
+main { max-width: 92rem; margin: 0 auto; padding: clamp(1rem, 3vw, 3rem); }
+.intro { margin-bottom: 1.75rem; }
+h1 { font: 600 clamp(2rem, 4vw, 3.75rem)/1.05 Georgia, serif; letter-spacing: -.035em; margin: 0; }
+h2 { font: 600 1.45rem/1.15 Georgia, serif; margin: 0 0 1rem; }
+.workspace { display: grid; grid-template-columns: minmax(13rem, 1fr) minmax(17rem, 1.4fr) minmax(17rem, 1.7fr); gap: 1rem; align-items: start; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: .6rem; padding: 1rem; min-width: 0; }
+form { display: grid; gap: .5rem; }
+label { font-weight: 600; }
+input, select, button { font: inherit; max-width: 100%; }
+input[type=search], select { color: var(--ink); background: var(--bg); padding: .55rem; border: 1px solid var(--line); border-radius: .35rem; width: 100%; }
+button { cursor: pointer; background: var(--brand); color: var(--button-ink); border: 1px solid var(--brand); border-radius: .35rem; padding: .5rem .75rem; width: fit-content; }
+button:disabled { cursor: default; opacity: .6; }
+:focus-visible { outline: 2px solid var(--brand); outline-offset: 3px; }
+.library, .matches { list-style: none; margin: 0; padding: 0; }
+.library li, .matches li { border-top: 1px solid var(--line); padding: .85rem 0; overflow-wrap: anywhere; }
+.library label { display: flex; align-items: start; gap: .4rem; }
+.library small { display: block; margin: .3rem 0 .55rem; }
+.library button, nav button { color: var(--brand); background: transparent; padding: .3rem .6rem; }
+.matches blockquote { white-space: pre-wrap; margin: 0 0 .6rem; line-height: 1.55; }
+.matches a { color: var(--brand); font-size: .9rem; }
+figure { margin: 0; }
+figure img { width: 100%; display: block; border: 1px solid var(--line); }
+figcaption { margin-top: .75rem; overflow-wrap: anywhere; }
+@media (max-width: 860px) {
+  .workspace { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); }
+  .inspector { grid-column: 1 / -1; }
+}
+@media (max-width: 570px) {
+  .workspace { grid-template-columns: minmax(0, 1fr); }
+}
+#library-status { white-space: pre-line; overflow-wrap: anywhere; }

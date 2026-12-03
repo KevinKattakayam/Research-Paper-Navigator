@@ -1,0 +1,186 @@
+"""HTTP interface for the single-user local workspace."""
+
+import os
+import sqlite3
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Annotated, Literal
+
+from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
+from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field, StringConstraints
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from navigator.pdf import MAX_PDF_BYTES, BBox, ElementKind, InvalidPDF, parse_pdf, render_passage
+from navigator.store import Corpus, fingerprint
+
+WEB = Path(__file__).with_name("web")
+MAX_BATCH_BYTES = 32 * 1024 * 1024
+MAX_BATCH_FILES = 4
+PaperID = Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{64}$")]
+PassageID = Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{64}\.[0-9]{1,6}\.[1-9][0-9]{0,5}$")]
+
+
+class PaperMetadata(BaseModel):
+    id: PaperID
+    filename: str
+    title: str | None
+    authors: str | None
+    page_count: int
+    pages_without_text: list[int]
+    parser_version: str
+    created_at: str
+
+
+class ImportResult(BaseModel):
+    filename: str
+    status: Literal["imported", "duplicate", "rejected"]
+    paper: PaperMetadata | None = None
+    error: str | None = None
+
+
+class EvidenceQuery(BaseModel):
+    query: str = Field(min_length=1, max_length=500)
+    paper_ids: list[PaperID] | None = Field(default=None, max_length=100)
+    section: str | None = Field(default=None, min_length=1, max_length=160)
+    limit: int = Field(default=10, ge=1, le=25)
+
+
+class EvidencePassage(BaseModel):
+    id: PassageID
+    paper_id: PaperID
+    ordinal: int
+    page: int
+    bbox: BBox
+    section: str | None
+    kind: ElementKind
+    quote: str
+
+
+class EvidenceMatch(EvidencePassage):
+    filename: str
+
+
+class EvidenceResponse(BaseModel):
+    status: Literal["matches", "insufficient_evidence"]
+    matches: list[EvidenceMatch]
+
+
+def create_app(database_path: Path | None = None) -> FastAPI:
+    corpus = Corpus(database_path or Path(os.environ.get("RPN_DATABASE_PATH", ".rpn-data/corpus.sqlite3")))
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI):
+        corpus.initialize()
+        yield
+
+    app = FastAPI(title="Research Paper Navigator", version="0.1.0", lifespan=lifespan,
+                  docs_url=None, redoc_url=None)
+
+    @app.middleware("http")
+    async def local_request_policy(request: Request, call_next):
+        origin = request.headers.get("origin")
+        if request.method in {"POST", "DELETE"} and origin and origin != f"{request.url.scheme}://{request.url.netloc}":
+            return JSONResponse({"detail": "Request origin is not allowed."}, status_code=403)
+        if request.method == "POST":
+            length = request.headers.get("content-length")
+            if request.headers.get("transfer-encoding") or not length or not length.isascii() or not length.isdecimal():
+                return JSONResponse({"detail": "Content-Length is required."}, status_code=411)
+            limit = MAX_BATCH_BYTES if request.url.path == "/api/papers" else 64 * 1024
+            if len(length) > 10 or int(length) > limit:
+                return JSONResponse({"detail": "Request body exceeds the size limit."}, status_code=413)
+        response = await call_next(request)
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; form-action 'self'"
+        )
+        return response
+
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
+
+    @app.get("/", include_in_schema=False)
+    def index():
+        return FileResponse(WEB / "index.html")
+
+    app.mount("/assets", StaticFiles(directory=WEB / "assets"), name="assets")
+
+    @app.get("/healthz")
+    def health():
+        return {"status": "ok"}
+
+    @app.get("/readyz")
+    def ready():
+        try:
+            corpus.ready()
+        except sqlite3.Error as exc:
+            raise HTTPException(503, "The corpus is unavailable.") from exc
+        return {"status": "ready"}
+
+    @app.get("/api/papers", response_model=list[PaperMetadata])
+    def papers(limit: Annotated[int, Query(ge=1, le=100)] = 25,
+               offset: Annotated[int, Query(ge=0, le=1_000_000)] = 0):
+        return corpus.list_papers(limit, offset)
+
+    @app.post("/api/papers", response_model=list[ImportResult])
+    def import_papers(files: Annotated[list[UploadFile], File()]):
+        if not 1 <= len(files) <= MAX_BATCH_FILES:
+            raise HTTPException(422, f"Upload between 1 and {MAX_BATCH_FILES} PDFs per batch.")
+        results = []
+        for upload in files:
+            filename = (upload.filename or "").replace("\\", "/").rsplit("/", 1)[-1][:255] or "Untitled.pdf"
+            try:
+                data = upload.file.read(MAX_PDF_BYTES + 1)
+                if len(data) > MAX_PDF_BYTES:
+                    raise InvalidPDF("The PDF exceeds the 12 MiB limit.")
+                paper_id = fingerprint(data)
+                existing = corpus.get_paper(paper_id)
+                if existing is not None:
+                    results.append(ImportResult(filename=filename, status="duplicate", paper=existing))
+                    continue
+                inserted = corpus.save(paper_id, filename, data, parse_pdf(data))
+                stored = corpus.get_paper(paper_id)
+                if stored is None:
+                    results.append(ImportResult(filename=filename, status="rejected",
+                                                error="Paper was removed during import. Retry the upload."))
+                    continue
+                results.append(ImportResult(filename=filename, status="imported" if inserted else "duplicate",
+                                            paper=stored))
+            except InvalidPDF as exc:
+                results.append(ImportResult(filename=filename, status="rejected", error=str(exc)))
+        return results
+
+    @app.delete("/api/papers/{paper_id}", status_code=204)
+    def delete_paper(paper_id: PaperID):
+        if not corpus.delete(paper_id):
+            raise HTTPException(404, "Paper not found.")
+
+    @app.post("/api/evidence/search", response_model=EvidenceResponse)
+    def search(query: EvidenceQuery):
+        matches = corpus.search(query.query, query.paper_ids, query.section, query.limit)
+        return {"status": "matches" if matches else "insufficient_evidence", "matches": matches}
+
+    @app.get("/api/evidence/{passage_id}", response_model=EvidencePassage)
+    def evidence(passage_id: PassageID):
+        passage = corpus.get_passage(passage_id)
+        if passage is None:
+            raise HTTPException(404, "Passage not found.")
+        return passage
+
+    @app.get("/api/evidence/{passage_id}/page.png", response_class=Response,
+             responses={200: {"content": {"image/png": {}}}})
+    def source_preview(passage_id: PassageID):
+        source = corpus.source_for_passage(passage_id)
+        if source is None:
+            raise HTTPException(404, "Passage not found.")
+        try:
+            png = render_passage(*source)
+        except (RuntimeError, ValueError, OverflowError) as exc:
+            raise HTTPException(422, "This page could not be rendered.") from exc
+        return Response(png, media_type="image/png")
+
+    return app
+
+
+app = create_app()

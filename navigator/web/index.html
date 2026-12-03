@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Research Paper Navigator</title>
+  <link rel="stylesheet" href="/assets/workspace.css">
+  <script src="/assets/workspace.js" defer></script>
+</head>
+<body>
+  <header class="topbar"><a href="/">Research Paper Navigator</a><span>Local workspace</span></header>
+  <main>
+    <div class="intro"><h1>Evidence workspace</h1><p>Build a paper library and find passages you can trace to the source.</p></div>
+    <div class="workspace">
+      <aside class="panel" aria-labelledby="library-title">
+        <h2 id="library-title">Paper library</h2>
+        <form id="upload-form">
+          <label for="pdfs">PDF files</label>
+          <input id="pdfs" name="files" type="file" accept=".pdf,application/pdf" multiple required>
+          <small>Up to 4 files and 32 MiB per batch. Each PDF can be up to 12 MiB.</small>
+          <button type="submit">Import PDFs</button>
+        </form>
+        <p role="status" id="library-status"></p>
+        <ul id="library" class="library"></ul>
+        <nav id="pagination" aria-label="Paper library pages" hidden>
+          <button id="previous" type="button">Previous</button>
+          <button id="next" type="button">Next</button>
+        </nav>
+      </aside>
+      <section class="panel" aria-labelledby="search-title">
+        <h2 id="search-title">Find evidence</h2>
+        <form id="search-form">
+          <label for="query">Keywords</label>
+          <input id="query" name="query" type="search" maxlength="500" placeholder="e.g. evaluation benchmark" required>
+          <label for="scope">Search scope</label>
+          <select id="scope"><option value="all">All papers</option><option value="selected">Selected papers</option></select>
+          <button type="submit">Search passages</button>
+        </form>
+        <p role="status" id="search-status">Search for keywords to see matching source passages.</p>
+        <ol class="matches" id="matches"></ol>
+      </section>
+      <section class="panel inspector" aria-labelledby="inspector-title">
+        <h2 id="inspector-title" tabindex="-1">Source page</h2>
+        <p role="status" id="source-status">Open a citation to inspect its location in the paper.</p>
+        <figure id="source" hidden>
+          <img id="source-image" alt="">
+          <figcaption id="source-caption"></figcaption>
+        </figure>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

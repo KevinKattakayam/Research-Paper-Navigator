@@ -1,0 +1,195 @@
+"use strict";
+
+const byId = (id) => document.getElementById(id);
+const libraryStatus = byId("library-status");
+const searchStatus = byId("search-status");
+const sourceStatus = byId("source-status");
+const selected = new Set();
+const pageSize = 12;
+let offset = 0;
+let previewVersion = 0;
+let searchVersion = 0;
+
+async function request(path, options) {
+  const response = await fetch(path, options);
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({}));
+    throw new Error(typeof error.detail === "string" ? error.detail : "The request could not be completed.");
+  }
+  return response.status === 204 ? null : response.json();
+}
+
+function node(tag, text) {
+  const element = document.createElement(tag);
+  if (text !== undefined) element.textContent = text;
+  return element;
+}
+
+async function loadLibrary() {
+  const papers = await request(`/api/papers?limit=${pageSize + 1}&offset=${offset}`);
+  if (!papers.length && offset > 0) {
+    offset -= pageSize;
+    return loadLibrary();
+  }
+  byId("library").replaceChildren(...papers.slice(0, pageSize).map(makePaper));
+  byId("pagination").hidden = offset === 0 && papers.length <= pageSize;
+  byId("previous").disabled = offset === 0;
+  byId("next").disabled = papers.length <= pageSize;
+  if (!papers.length && !libraryStatus.textContent) libraryStatus.textContent = "Your library is empty.";
+}
+
+function makePaper(paper) {
+  const row = node("li");
+  const checkbox = node("input");
+  checkbox.type = "checkbox";
+  checkbox.checked = selected.has(paper.id);
+  checkbox.addEventListener("change", () => {
+    if (checkbox.checked) selected.add(paper.id);
+    else selected.delete(paper.id);
+  });
+  const title = paper.title || paper.filename;
+  const displayName = paper.title && paper.title !== paper.filename ? `${title} (${paper.filename})` : title;
+  checkbox.setAttribute("aria-label", displayName);
+  const label = node("label");
+  label.append(checkbox, node("span", title));
+  const emptyCount = paper.pages_without_text.length;
+  const suffix = emptyCount ? ` · ${emptyCount} without extractable text` : "";
+  const filename = displayName !== title ? `${paper.filename} · ` : "";
+  const metadata = node("small", `${filename}${paper.page_count} ${paper.page_count === 1 ? "page" : "pages"}${suffix}`);
+  const remove = node("button", "Remove");
+  remove.type = "button";
+  remove.setAttribute("aria-label", `Remove ${displayName}`);
+  remove.addEventListener("click", async () => {
+    if (!window.confirm(`Remove "${title}" and its indexed passages?`)) return;
+    remove.disabled = true;
+    try {
+      await request(`/api/papers/${paper.id}`, { method: "DELETE" });
+      selected.delete(paper.id);
+      searchVersion += 1;
+      byId("matches").replaceChildren();
+      searchStatus.textContent = "Library updated. Run a new search to refresh results.";
+      clearSource();
+      libraryStatus.textContent = `Removed ${title}.`;
+      await loadLibrary();
+      byId("pdfs").focus();
+    } catch (error) {
+      libraryStatus.textContent = error.message;
+      remove.disabled = false;
+    }
+  });
+  row.append(label, metadata, remove);
+  return row;
+}
+
+function clearSource(message = "Open a citation to inspect its location in the paper.") {
+  previewVersion += 1;
+  byId("source").hidden = true;
+  byId("source-image").removeAttribute("src");
+  sourceStatus.textContent = message;
+}
+
+function openSource(result, url) {
+  clearSource("Rendering the cited page…");
+  const version = previewVersion;
+  byId("inspector-title").focus();
+  const image = node("img");
+  image.alt = `Page ${result.page}, with the cited passage outlined`;
+  image.id = "source-image";
+  image.addEventListener("load", () => {
+    if (version !== previewVersion) return;
+    byId("source-image").replaceWith(image);
+    byId("source-caption").textContent = `${result.filename} · Page ${result.page}`;
+    byId("source").hidden = false;
+    sourceStatus.textContent = "";
+  });
+  image.addEventListener("error", () => {
+    if (version === previewVersion) sourceStatus.textContent = "The cited page could not be loaded.";
+  });
+  image.src = url;
+}
+
+function makeMatch(result) {
+  const line = node("li");
+  const excerpt = node("blockquote", result.quote);
+  const label = [result.filename, `Page ${result.page}`, result.section].filter(Boolean).join(" · ");
+  const link = node("a", label);
+  link.href = `/api/evidence/${encodeURIComponent(result.id)}/page.png`;
+  link.addEventListener("click", (event) => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    openSource(result, link.href);
+  });
+  line.append(excerpt, link);
+  return line;
+}
+
+byId("upload-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const button = form.querySelector("button");
+  const files = Array.from(byId("pdfs").files);
+  if (files.length > 4 || files.some((file) => file.size > 12 * 1024 * 1024)) {
+    libraryStatus.textContent = "Select at most four PDFs, with up to 12 MiB per file.";
+    return;
+  }
+  button.disabled = true;
+  libraryStatus.textContent = "Importing PDFs…";
+  try {
+    const results = await request("/api/papers", { method: "POST", body: new FormData(form) });
+    libraryStatus.textContent = results.map((result) =>
+      `${result.filename} · ${result.error || result.status}`
+    ).join("\n");
+    form.reset();
+    offset = 0;
+    await loadLibrary();
+  } catch (error) {
+    libraryStatus.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+});
+
+byId("search-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const button = event.currentTarget.querySelector("button");
+  const paperIds = byId("scope").value === "selected" ? Array.from(selected) : null;
+  if (paperIds?.length === 0 || paperIds?.length > 100) {
+    searchStatus.textContent = "Select between 1 and 100 papers in the library.";
+    return;
+  }
+  button.disabled = true;
+  const version = ++searchVersion;
+  searchStatus.textContent = "Searching the corpus…";
+  byId("matches").replaceChildren();
+  clearSource();
+  try {
+    const data = await request("/api/evidence/search", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ query: byId("query").value.trim(), paper_ids: paperIds }),
+    });
+    if (version !== searchVersion) return;
+    byId("matches").replaceChildren(...data.matches.map(makeMatch));
+    searchStatus.textContent = data.matches.length
+      ? `${data.matches.length} matching ${data.matches.length === 1 ? "passage" : "passages"}`
+      : "No matching evidence in the selected corpus.";
+  } catch (error) {
+    if (version === searchVersion) searchStatus.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+});
+
+for (const [id, direction] of [["previous", -1], ["next", 1]]) {
+  byId(id).addEventListener("click", async () => {
+    const prior = offset;
+    offset += direction * pageSize;
+    try {
+      await loadLibrary();
+    } catch (error) {
+      offset = prior;
+      libraryStatus.textContent = error.message;
+    }
+  });
+}
+loadLibrary().catch((error) => { libraryStatus.textContent = error.message; });
