@@ -11,6 +11,7 @@ def main():
     parser.add_argument("origin")
     parser.add_argument("--screenshots", type=Path, required=True)
     parser.add_argument("--browser-executable", default="/usr/bin/google-chrome")
+    parser.add_argument("--discovery", action="store_true", help="Exercise the configured discovery transport.")
     args = parser.parse_args()
     args.screenshots.mkdir(parents=True, exist_ok=True)
     with sync_playwright() as playwright:
@@ -31,6 +32,11 @@ def main():
             expect(link).to_be_visible()
             pdf = page.request.get(f"{args.origin}{link.get_attribute('href')}", headers={"Range": "bytes=0-4"})
             assert pdf.status == 206 and pdf.body() == b"%PDF-"
+            if args.discovery:
+                page.get_by_label("Keywords").fill("gravitational waves")
+                page.get_by_role("checkbox").check()
+                page.get_by_role("button", name="Search publications").click()
+                expect(page.get_by_role("link", name="Gravitational waves fixture")).to_be_visible()
             page.get_by_label("Theme").select_option("dark")
             page.get_by_role("button", name="Save settings").click()
             expect(page.locator("html")).to_have_attribute("data-theme", "dark")

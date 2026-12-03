@@ -2,11 +2,14 @@
 
 import getpass
 import json
+import os
 import secrets
 import sys
 from contextlib import ExitStack
+from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request
+from uuid import UUID
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -16,6 +19,7 @@ from evaluation.supabase_acceptance import AuthAdmin, ORIGIN, sign_out, delete_u
 from evaluation.supabase_migrations import query, token_from_file
 from evaluation.supabase_staging import synthetic_pdf
 from navigator.cloud_auth import SupabaseAuth
+from navigator.cloud_ingestion import publish_staged_pdf
 from navigator.cloud_pdf_storage import BUCKET
 from navigator.cloud_workspaces import SupabaseWorkspaces
 from navigator.private_pdf_delivery import PrivatePdfRepository, private_pdf_router
@@ -55,7 +59,7 @@ def direct_rpc_denied(repository, bearer, principal, workspace, document):
         require(error.code in (401, 403, 404), "Direct byte RPC access")
 
 
-def run(key, secret, sql):
+def run(key, secret, sql, *, interpreter=None):
     repo = PrivatePdfRepository(ORIGIN, key, secret)
     app = FastAPI()
     app.include_router(private_pdf_router(repo))
@@ -91,6 +95,19 @@ def run(key, secret, sql):
                         and complete.headers["Cache-Control"] == "private, no-store", "Exact PDF download")
                 partial = browser.get(url, headers=owner_headers | {"Range": "bytes=0-4"})
                 require(partial.status_code == 206 and partial.content == b"%PDF-", "PDF reader byte range")
+            if interpreter is not None:
+                with operation("Confined PDFium extraction and hosted evidence publication"):
+                    principal = repo.identity(owner)
+                    require(principal is not None, "Owner identity for evidence publication")
+                    document = UUID(created.json()["id"])
+                    paper = publish_staged_pdf(repo, principal, workspace, document, interpreter=interpreter)
+                    require(paper is not None, "Evidence source bound to PDF")
+                    require(repo.list_documents(principal, workspace) == [document], "Private PDF catalogue")
+                    citation = f"{paper}.100.1"
+                    result = workspaces.citation(owner, workspace, citation)
+                    require(result is not None and result.page == 1 and result.quote == "RPN staging fixture",
+                            "Exact hosted citation lookup")
+                    require(workspaces.citation(other, workspace, citation) is None, "Cross-account citation denial")
             require(browser.get(url).status_code == 401, "Anonymous application access")
             require(browser.get(url, headers=other_headers).status_code == 404, "Cross-account application access")
             with operation("Direct Storage bypass probes"):
@@ -101,6 +118,8 @@ def run(key, secret, sql):
             require(browser.delete(url, headers=owner_headers).status_code == 204, "Initial application deletion")
             require(browser.get(url, headers=owner_headers).status_code == 404, "Previously obtained application URL")
             require(browser.delete(url, headers=owner_headers).status_code == 204, "Repeated application deletion")
+            if interpreter is not None:
+                require(workspaces.citation(owner, workspace, citation) is None, "Deleted citation no longer resolves")
             require(workspaces.delete(owner, workspace), "Workspace and tombstone cleanup")
             revocation_workspace = workspaces.create(owner, "Backend-only PDF revocation fixture").id
             revocation_base = f"/api/cloud/workspaces/{revocation_workspace}/pdfs"
@@ -139,7 +158,8 @@ select to_regclass('rpn_cloud.private_pdfs') is not null
             require(rows == [{"backend_pdf_ready": True}], "Backend PDF schema and policy readiness")
         key = getpass.getpass("Staging publishable key: ").strip()
         secret = getpass.getpass("Temporary staging backend key: ").strip()
-        run(key, secret, sql)
+        worker = os.environ.get("RPN_STAGING_PDFIUM_INTERPRETER")
+        run(key, secret, sql, interpreter=Path(worker) if worker else None)
     except Exception as error:
         raise SystemExit("\n".join(failure_reports(error)) or f"Hosted acceptance stopped ({type(error).__name__}).") from None
 

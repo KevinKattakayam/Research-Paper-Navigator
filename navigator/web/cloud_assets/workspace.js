@@ -5,6 +5,8 @@ const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 let csrf = null;
 let selected = null;
 let libraryRequest = 0;
+let discoveryRequest = 0;
+let evidenceRequest = 0;
 
 function showSession(signedIn) {
   byId("sign-in").hidden = signedIn;
@@ -12,6 +14,9 @@ function showSession(signedIn) {
   byId("sign-out").hidden = !signedIn;
   if (!signedIn) {
     libraryRequest += 1;
+    discoveryRequest += 1;
+    evidenceRequest += 1;
+    byId("evidence-results").replaceChildren();
     selected = null;
     document.documentElement.removeAttribute("data-theme");
     byId("papers").replaceChildren();
@@ -89,6 +94,12 @@ async function loadLibrary(id) {
 }
 
 async function selectWorkspace(workspace) {
+  discoveryRequest += 1;
+  evidenceRequest += 1;
+  byId("evidence-results").replaceChildren();
+  byId("evidence-status").textContent = "";
+  byId("discovery-results").replaceChildren();
+  byId("discovery-status").textContent = "";
   selected = workspace.id;
   byId("workspace-title").textContent = workspace.title;
   byId("workspace-detail").hidden = false;
@@ -170,9 +181,75 @@ signOut.addEventListener("click", run(signOut, async () => {
   }
 }));
 
+submit(byId("discovery-form"), async ({query, provider, consent}) => {
+  const sequence = ++discoveryRequest;
+  const list = byId("discovery-results");
+  const message = byId("discovery-status");
+  list.replaceChildren();
+  message.textContent = "Searching publications…";
+  try {
+    const result = await api(`/workspaces/${selected}/discovery`, "POST", {
+      filters: {query, providers: [provider]}, allow_external: consent === "on",
+    });
+    if (sequence !== discoveryRequest) return;
+    for (const {primary: item} of result.records) {
+      const row = document.createElement("li");
+      const title = document.createElement("a");
+      const url = new URL(item.landing_url);
+      if (url.protocol !== "https:" || !["arxiv.org", "doi.org"].includes(url.hostname)) continue;
+      title.href = url.href;
+      title.rel = "noopener noreferrer";
+      title.target = "_blank";
+      title.textContent = item.title;
+      const metadata = document.createElement("p");
+      metadata.textContent = [item.authors.join(", "), item.publication_year, item.doi].filter(Boolean).join(" · ");
+      row.append(title, metadata);
+      list.append(row);
+    }
+    const available = result.providers.some(({status}) => status === "ok" || status === "partial");
+    message.textContent = available ? (result.records.length ? "" : "No matching publications.") : "The provider is unavailable. Try again later.";
+  } catch (error) {
+    if (sequence === discoveryRequest) message.textContent = error.message;
+  }
+});
+
+submit(byId("evidence-form"), async ({query}) => {
+  const sequence = ++evidenceRequest;
+  const workspace = selected;
+  const list = byId("evidence-results");
+  const message = byId("evidence-status");
+  list.replaceChildren();
+  message.textContent = "Searching workspace evidence…";
+  try {
+    const items = await api(`/workspaces/${workspace}/evidence-search`, "POST", {query});
+    if (sequence !== evidenceRequest) return;
+    for (const item of items) {
+      const row = document.createElement("li");
+      const quote = document.createElement("blockquote");
+      quote.textContent = item.quote;
+      row.append(quote);
+      if (uuid.test(item.document_id) && Number.isInteger(item.page) && item.page > 0) {
+        const open = document.createElement("a");
+        open.href = `/api/cloud/workspaces/${workspace}/pdfs/${item.document_id}#page=${item.page}`;
+        open.target = "_blank";
+        open.rel = "noopener";
+        open.textContent = `Open PDF at page ${item.page}`;
+        row.append(open);
+      }
+      list.append(row);
+    }
+    message.textContent = items.length ? "" : "No matching stored evidence.";
+  } catch (error) {
+    if (sequence === evidenceRequest) message.textContent = error.message;
+  }
+});
+
 try {
   ({csrf} = await api("/session"));
   showSession(Boolean(csrf));
+  const capabilities = await api("/capabilities");
+  byId("academic-discovery").hidden = !capabilities.discovery;
+  byId("evidence-search").hidden = !capabilities.lexical;
   if (csrf) await dashboard();
 } catch (error) {
   if (!csrf) showSession(false);

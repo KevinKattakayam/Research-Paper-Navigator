@@ -139,3 +139,20 @@ def test_hosted_revocation_invalidates_the_local_workspace_session():
         pdfs.revoked.add("owner-token")
         assert client.get("/api/cloud/workspaces").status_code == 401
         assert client.get("/api/cloud/session").json() == {"csrf": None}
+
+
+def test_cloud_discovery_requires_workspace_ownership_and_explicit_consent():
+    queries = []
+    discovery = SimpleNamespace(search=lambda *args: queries.append(args) or {"records": [], "providers": []})
+    app = create_cloud_app(Auth(), Workspaces(), Pdfs(), origin=ORIGIN, discovery=discovery)
+    with TestClient(app, base_url=ORIGIN) as client:
+        login = sign_in(client)
+        headers = {"Origin": ORIGIN, "X-RPN-CSRF": login.json()["csrf"]}
+        path = f"/api/cloud/workspaces/{WORKSPACE}/discovery"
+        request = {"filters": {"query": "climate"}, "allow_external": True}
+        assert client.post(path, json=request, headers=headers).status_code == 404
+        client.post("/api/cloud/workspaces", json={"title": "Research"}, headers=headers)
+        assert client.post(path, json=request | {"allow_external": False}, headers=headers).status_code == 422
+        assert not queries
+        assert client.post(path, json=request, headers=headers).status_code == 200
+        assert len(queries) == 1

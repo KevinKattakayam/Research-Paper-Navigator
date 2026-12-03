@@ -13,16 +13,19 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from navigator.cloud_auth import CloudAuthUnavailable, CloudSession, SupabaseAuth
+from navigator.cloud_discovery import CloudDiscovery
 from navigator.cloud_workspaces import (
     SupabaseWorkspaces, Theme, WorkspaceNotEmpty, WorkspaceQuotaReached, WorkspaceSessionRequired, WorkspaceUnavailable,
 )
 from navigator.private_pdf_delivery import DeliveryUnavailable, NO_CACHE, PrivatePdfRepository, private_pdf_router
+from navigator.discovery import SearchFilters
+from navigator.discovery_http import DiscoveryError
 
 STATIC = Path(__file__).parent / "web"
 COOKIE = "__Host-rpn-cloud-session"
@@ -40,6 +43,15 @@ class WorkspaceChange(BaseModel):
     theme: Theme = "system"
 
 
+class DiscoveryQuery(BaseModel):
+    filters: SearchFilters
+    allow_external: StrictBool
+
+
+class EvidenceQuery(BaseModel):
+    query: str = Field(min_length=1, max_length=300)
+
+
 @dataclass(frozen=True)
 class BrowserSession:
     provider: CloudSession
@@ -47,7 +59,7 @@ class BrowserSession:
     expires: float
 
 
-def create_cloud_app(auth, workspaces, pdf_repository, *, origin):
+def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None, lexical_enabled=False):
     address = urlsplit(origin)
     if address.scheme != "https" or not address.hostname or origin != f"https://{address.netloc}" or address.username:
         raise ValueError("Set the exact HTTPS application origin.")
@@ -147,6 +159,10 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin):
         session = current(request)
         return JSONResponse({"csrf": session.csrf} if session else {"csrf": None})
 
+    @app.get("/api/cloud/capabilities")
+    async def capabilities():
+        return {"discovery": discovery is not None, "lexical": lexical_enabled}
+
     @app.post("/api/cloud/sign-out")
     async def sign_out(request: Request):
         session = sessions.pop(request.cookies.get(COOKIE), None)
@@ -199,6 +215,27 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin):
             raise HTTPException(404, "Workspace not found.")
         return Response(status_code=204)
 
+    if discovery is not None:
+        @app.post("/api/cloud/workspaces/{workspace}/discovery")
+        async def discover(request: Request, workspace: UUID, data: DiscoveryQuery):
+            session = current(request)
+            if not data.allow_external:
+                raise HTTPException(422, "Confirm that the search terms can be sent to the selected providers.")
+            owned = await workspace_call(request, workspaces.list)
+            if str(workspace) not in {str(item.id if hasattr(item, "id") else item["id"]) for item in owned}:
+                raise HTTPException(404, "Workspace not found.")
+            try:
+                return await run_in_threadpool(discovery.search, session.provider.user_id, workspace, data.filters)
+            except DiscoveryError:
+                raise HTTPException(429, "Discovery is busy or its request limit has been reached.") from None
+
+    if lexical_enabled:
+        @app.post("/api/cloud/workspaces/{workspace}/evidence-search")
+        async def search_evidence(request: Request, workspace: UUID, data: EvidenceQuery):
+            if not data.query.strip():
+                raise HTTPException(422, "Enter text to find in this workspace.")
+            return await workspace_call(request, workspaces.search_evidence, workspace, data.query)
+
     app.include_router(private_pdf_router(
         pdf_repository, browser_session=token, uploads_enabled=False, catalogue_enabled=True,
     ))
@@ -209,5 +246,7 @@ def staging_app():
     origin, publishable, secret = (os.environ[name] for name in (
         "RPN_STAGING_SUPABASE_URL", "RPN_STAGING_SUPABASE_PUBLISHABLE_KEY", "RPN_STAGING_SUPABASE_SECRET_KEY",
     ))
+    discovery = CloudDiscovery() if os.environ.get("RPN_CLOUD_DISCOVERY_ENABLED") == "1" else None
     return create_cloud_app(SupabaseAuth(origin, publishable), SupabaseWorkspaces(origin, publishable),
-                            PrivatePdfRepository(origin, publishable, secret), origin=os.environ["RPN_CLOUD_WEB_ORIGIN"])
+                            PrivatePdfRepository(origin, publishable, secret), origin=os.environ["RPN_CLOUD_WEB_ORIGIN"],
+                            discovery=discovery, lexical_enabled=os.environ.get("RPN_CLOUD_LEXICAL_ENABLED") == "1")

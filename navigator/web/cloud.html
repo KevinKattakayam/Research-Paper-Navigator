@@ -44,6 +44,26 @@
             <p id="empty-library" hidden>This workspace has no PDFs yet.</p>
             <ul id="papers"></ul>
           </section>
+          <section id="evidence-search" aria-labelledby="evidence-heading" hidden>
+            <h2 id="evidence-heading">Search workspace evidence</h2>
+            <form id="evidence-form">
+              <label>Words or phrases<input name="query" required maxlength="300"></label>
+              <button class="primary" type="submit">Search evidence</button>
+            </form>
+            <p id="evidence-status" class="note" role="status"></p>
+            <ul id="evidence-results"></ul>
+          </section>
+          <section id="academic-discovery" aria-labelledby="discovery-heading" hidden>
+            <h2 id="discovery-heading">Academic discovery</h2>
+            <form id="discovery-form">
+              <label>Keywords<input name="query" required maxlength="300"></label>
+              <label>Provider<select name="provider"><option value="crossref">Crossref</option><option value="arxiv">arXiv</option></select></label>
+              <label><span><input name="consent" type="checkbox" required> Send these search terms to the selected provider</span></label>
+              <button class="primary" type="submit">Search publications</button>
+            </form>
+            <p id="discovery-status" class="note" role="status"></p>
+            <ul id="discovery-results"></ul>
+          </section>
           <section aria-labelledby="settings-heading">
             <h2 id="settings-heading">Workspace settings</h2>
             <form id="workspace-settings">

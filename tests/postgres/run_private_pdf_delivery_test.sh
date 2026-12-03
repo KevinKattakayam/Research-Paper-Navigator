@@ -20,11 +20,31 @@ pg=(docker exec "$container" psql -X -q -U postgres -d postgres -v ON_ERROR_STOP
     -f /rpn-sql/migrations/202612030002_cloud_evidence.sql \
     -f /rpn-sql/migrations/202612030003_staging_pdf_storage.sql \
     -f /rpn-sql/proposals/202612030004_private_pdf_delivery.sql \
-    -f /rpn-sql/proposals/202612030006_private_pdf_catalogue.sql \
-    -f /rpn-tests/private_pdf_delivery.sql \
     -f /rpn-sql/proposals/202612030005_private_pdf_account_quota.sql \
     -f /rpn-tests/private_pdf_quota.sql \
+    -f /rpn-sql/proposals/202612030006_private_pdf_catalogue.sql \
+    -f /rpn-tests/private_pdf_delivery.sql \
     -f /rpn-sql/proposals/202612030007_private_pdf_evidence.sql \
-    -f /rpn-tests/private_pdf_evidence.sql >/dev/null
+    -f /rpn-sql/proposals/202612030009_cloud_lexical_evidence.sql \
+    -f /rpn-tests/private_pdf_evidence.sql \
+    -f /rpn-sql/proposals/202612030008_private_pdf_ingestion.sql \
+    -f /rpn-tests/private_pdf_ingestion.sql >/dev/null
 test "$("${pg[@]}" -Atf /rpn-sql/checks/private_pdf_cutover.sql)" = '1|4|t|1|t|t|0'
+test "$("${pg[@]}" -Atf /rpn-sql/checks/private_pdf_followups.sql)" = 't|2|1|1|1|t|t'
+docker restart "$container" >/dev/null
+for _ in $(seq 1 20); do
+    if docker exec "$container" pg_isready -q -h 127.0.0.1 -U postgres; then break; fi
+    sleep 1
+done
+test "$("${pg[@]}" -Atc "select count(*) from rpn_cloud.private_pdf_jobs where state = 'queued'")" = 1
+claims=$(mktemp -d)
+trap 'docker rm -fv "$container" >/dev/null; rm -r "$claims"' EXIT
+claim="set role service_role; select public.rpn_claim_private_pdf_ingestion() is not null"
+"${pg[@]}" -Atc "$claim" > "$claims/first" &
+first=$!
+"${pg[@]}" -Atc "$claim" > "$claims/second" &
+second=$!
+wait "$first"
+wait "$second"
+test "$(sort "$claims/first" "$claims/second" | paste -sd ' ')" = 'f t'
 printf 'Private PDF database acceptance passed.\n'

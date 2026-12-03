@@ -75,6 +75,13 @@ class CloudCitation(BaseModel):
 
 PAPERS = TypeAdapter(Annotated[list[CloudPaper], Field(max_length=25)])
 CITATIONS = TypeAdapter(Annotated[list[CloudCitation], Field(max_length=1)])
+
+
+class SearchCitation(CloudCitation):
+    document_id: UUID | None
+
+
+SEARCH_CITATIONS = TypeAdapter(Annotated[list[SearchCitation], Field(max_length=12)])
 WORKSPACES = TypeAdapter(Annotated[list[CloudWorkspace], Field(max_length=3)])
 
 
@@ -178,6 +185,13 @@ class SupabaseWorkspaces(SupabaseProject):
             raise ValueError("Paper catalogue offset is outside the supported range.")
         return self._rows("rpn_list_papers", token, {"corpus_id": str(workspace_id), "page_offset": offset},
                           adapter=PAPERS, limit=MAX_CORPUS_RESPONSE)
+
+    def search_evidence(self, token, workspace_id: UUID, query):
+        if not isinstance(query, str) or not 1 <= len(query.strip()) <= 300:
+            raise ValueError("Enter a search of 1 to 300 characters.")
+        return self._rows("rpn_search_workspace_evidence", token, {"corpus_id": str(workspace_id),
+                          "query_text": query.strip(), "result_limit": 8}, adapter=SEARCH_CITATIONS,
+                          limit=MAX_CORPUS_RESPONSE)
 
     def citation(self, token, workspace_id: UUID, citation_id: str):
         if not isinstance(citation_id, str) or not CITATION_ID.fullmatch(citation_id):

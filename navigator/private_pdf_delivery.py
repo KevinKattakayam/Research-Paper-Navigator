@@ -150,6 +150,29 @@ class PrivatePdfRepository(SupabaseProject):
             raise DeliveryUnavailable()
         return result
 
+    def enqueue_ingestion(self, actor, workspace, data):
+        result = self._server_rpc("rpn_enqueue_private_pdf", {
+            "actor_id": str(actor.user_id), "actor_session": str(actor.session_id),
+            "corpus_id": str(workspace), "payload": base64.b64encode(data).decode(),
+        })
+        try:
+            return UUID(result) if result is not None else None
+        except (ValueError, AttributeError, TypeError):
+            raise DeliveryUnavailable() from None
+
+    def claim_ingestion(self):
+        return self._server_rpc("rpn_claim_private_pdf_ingestion", {})
+
+    def finish_ingestion(self, document, lease, manifest):
+        return self._server_rpc("rpn_finish_private_pdf_ingestion", {
+            "target": str(document), "lease": str(lease), "evidence": manifest,
+        })
+
+    def ingestion_status(self, actor, workspace):
+        return self._server_rpc("rpn_private_pdf_ingestion_status", {
+            "actor_id": str(actor.user_id), "actor_session": str(actor.session_id), "corpus_id": str(workspace),
+        })
+
 
 def interval(raw, size):
     match = re.fullmatch(r"bytes=([0-9]{0,10})-([0-9]{0,10})", raw)
@@ -162,7 +185,8 @@ def interval(raw, size):
     return (start, end) if start <= end else None
 
 
-def private_pdf_router(repository, *, browser_session=None, uploads_enabled=True, catalogue_enabled=False):
+def private_pdf_router(repository, *, browser_session=None, uploads_enabled=True, catalogue_enabled=False,
+                       ingestion_enabled=False):
     """Mount only after the private PDF schema and isolated acceptance checks pass."""
     router = APIRouter(prefix="/api/cloud/workspaces/{workspace}/pdfs")
     slots = Semaphore(4)
@@ -202,6 +226,20 @@ def private_pdf_router(repository, *, browser_session=None, uploads_enabled=True
             except DeliveryUnavailable:
                 return empty(503)
 
+    if ingestion_enabled:
+        @router.get("/ingestion")
+        async def ingestion_status(request: WebRequest, workspace: UUID):
+            try:
+                principal = await actor(request)
+                if principal is None:
+                    return empty(401)
+                jobs = await call(repository.ingestion_status, principal, workspace)
+                if jobs is None:
+                    return empty(404)
+                return JSONResponse({"jobs": jobs}, headers=NO_CACHE)
+            except DeliveryUnavailable:
+                return empty(503)
+
     @router.post("")
     async def upload(request: WebRequest, workspace: UUID):
         try:
@@ -225,10 +263,12 @@ def private_pdf_router(repository, *, browser_session=None, uploads_enabled=True
                         body.extend(chunk)
                 if not body.startswith(b"%PDF-"):
                     return empty(422)
-                document = await call(repository.put, principal, workspace, bytes(body))
+                submit = repository.enqueue_ingestion if ingestion_enabled else repository.put
+                document = await call(submit, principal, workspace, bytes(body))
             finally:
                 uploads.release()
-            return JSONResponse({"id": str(document)}, status_code=201, headers=NO_CACHE) if document else empty(404)
+            return JSONResponse({"id": str(document)}, status_code=202 if ingestion_enabled else 201,
+                                headers=NO_CACHE) if document else empty(404)
         except TimeoutError:
             return empty(408)
         except DeliveryQuotaReached:

@@ -5,8 +5,10 @@ import json
 import subprocess
 from pathlib import Path
 from tempfile import TemporaryFile
+from uuid import UUID
 
 from navigator.cloud_pdf_storage import MAX_PDF_BYTES
+from navigator.private_pdf_delivery import DeliveryUnavailable, PdfPrincipal
 
 PROJECT = Path(__file__).resolve().parents[1]
 MAX_MANIFEST = 1024 * 1024
@@ -48,3 +50,24 @@ def publish_staged_pdf(repository, principal, workspace, document, *, interprete
         return None
     manifest = confined_manifest(source, interpreter)
     return repository.publish_evidence(principal, workspace, document, manifest)
+
+
+def process_ingestion_job(repository, *, interpreter):
+    """Run one leased job. A dead worker leaves its lease available for a later invocation."""
+    job = repository.claim_ingestion()
+    if job is None:
+        return False
+    try:
+        document, workspace, lease = (UUID(job[key]) for key in ("document", "workspace", "lease"))
+        principal = PdfPrincipal(UUID(job["actor"]), UUID(job["session"]))
+    except (KeyError, TypeError, ValueError, AttributeError):
+        raise DeliveryUnavailable() from None
+    manifest = None
+    try:
+        source = repository.read(principal, workspace, document)
+        if source is not None:
+            manifest = confined_manifest(source, interpreter)
+        repository.finish_ingestion(document, lease, manifest)
+    except ConfinedExtractionFailed:
+        repository.finish_ingestion(document, lease, None)
+    return True

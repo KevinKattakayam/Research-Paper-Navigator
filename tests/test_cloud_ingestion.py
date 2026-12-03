@@ -33,3 +33,24 @@ def test_worker_rejects_evidence_bound_to_other_bytes(monkeypatch):
     monkeypatch.setattr("navigator.cloud_ingestion.subprocess.run", process)
     with pytest.raises(ConfinedExtractionFailed, match="does not match"):
         confined_manifest(PDF, Path("/fixture/python"))
+
+
+def test_worker_processes_one_lease_and_reports_parse_failure_without_evidence(monkeypatch):
+    from uuid import UUID
+    from navigator.cloud_ingestion import process_ingestion_job
+
+    ids = {name: UUID(int=number) for number, name in enumerate(
+        ("document", "workspace", "actor", "session", "lease"), 1)}
+    calls = []
+    repository = SimpleNamespace(
+        claim_ingestion=lambda: {name: str(value) for name, value in ids.items()},
+        read=lambda *args: PDF,
+        finish_ingestion=lambda *args: calls.append(args),
+    )
+
+    def reject(*args, **kwargs):
+        raise ConfinedExtractionFailed("bad PDF")
+
+    monkeypatch.setattr("navigator.cloud_ingestion.confined_manifest", reject)
+    assert process_ingestion_job(repository, interpreter=Path("/fixture/python"))
+    assert calls == [(ids["document"], ids["lease"], None)]

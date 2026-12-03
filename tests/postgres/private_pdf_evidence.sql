@@ -49,6 +49,14 @@ begin
     if entry.quote <> 'Exact test line' or entry.page <> 1 or entry.bbox <> array[10,20,30,40]::double precision[] then
         raise exception 'exact stored citation did not resolve';
     end if;
+    if (select id from public.rpn_search_workspace_evidence(
+        'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'test line')) is distinct from citation then
+        raise exception 'lexical retrieval did not find the exact citation';
+    end if;
+    if exists (select from public.rpn_search_workspace_evidence(
+        'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'test line')) then
+        raise exception 'lexical retrieval crossed the workspace boundary';
+    end if;
 end $$;
 reset role;
 set local role service_role;
