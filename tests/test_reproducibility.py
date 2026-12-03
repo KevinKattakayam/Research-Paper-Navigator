@@ -115,7 +115,7 @@ def test_schema_nine_migrates_without_remapping_sources(tmp_path):
     corpus.initialize()
     assert corpus.get_passage(passage)["quote"].startswith("Original report.")
     with corpus.connect() as db:
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 14
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 15
         assert db.execute("SELECT note FROM claim_reviews").fetchone()[0] == "original review"
         assert db.execute("SELECT passage_id FROM research_gaps").fetchone()[0] == passage
         assert not db.execute("PRAGMA foreign_key_check").fetchall()

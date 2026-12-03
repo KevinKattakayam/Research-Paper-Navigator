@@ -16,6 +16,7 @@
   <script src="/assets/stress.js" defer></script>
   <script src="/assets/experiment.js" defer></script>
   <script src="/assets/impact.js" defer></script>
+  <script src="/assets/literature.js" defer></script>
 </head>
 <body>
   <header class="topbar"><a href="/">Research Paper Navigator</a><span>Local workspace</span></header>
@@ -302,6 +303,20 @@
           </form>
           <p id="impact-status" role="status"></p>
           <div id="impact-graph"></div>
+        </section>
+        <section id="literature-review" aria-labelledby="literature-title">
+          <h2 id="literature-title">Systematic literature review</h2>
+          <div class="paper-actions">
+            <label>Saved review <select id="review-select" aria-label="Saved review"><option value="">Choose a review</option></select></label>
+            <button type="button" id="review-load">Load reviews</button>
+            <button type="button" id="review-new">New review</button>
+          </div>
+          <p id="review-status" role="status"></p>
+          <details id="review-protocol">
+            <summary>Review protocol</summary>
+            <form id="review-protocol-form"></form>
+          </details>
+          <div id="review-work"></div>
         </section>
       </section>
       <section class="panel inspector" aria-labelledby="inspector-title">

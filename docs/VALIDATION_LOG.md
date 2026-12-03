@@ -233,3 +233,19 @@ Verified clean `c820f02` on `development/research-intelligence-v2`. The earlier 
 | `node --check navigator/web/assets/impact.js` and `git diff --check` | Passed. |
 
 No local AI inference, local OCR, live AI or live academic-provider requests ran. Scientific accuracy remains unmeasured. H4 verification covers local corpus scope and metadata-only graph tombstones. Authenticated ownership and tenant isolation are still pending. Literature review, orchestration and report acceptance remain open, so the feature-freeze and release gates have not been reached.
+
+## Milestone I — systematic literature review
+
+Verified clean `8a92ef5` on `development/research-intelligence-v2`. The clean HTTPX2 environment was reused, with provider and OCR settings absent. Baseline host availability was about 4 GiB RAM and 51 GiB workspace disk.
+
+| Command | Observed result |
+| --- | --- |
+| `env -i PATH=/usr/bin:/bin PYTHONDONTWRITEBYTECODE=1 timeout 85 /tmp/rpn-dev-lock-q2rFZQ/bin/python -m pytest -q` | Baseline 88 passed, two intentional OCR skips and no warnings in 26.55 s. |
+| `env -i PATH=/usr/bin:/bin PYTHONDONTWRITEBYTECODE=1 timeout 100 /tmp/rpn-dev-lock-q2rFZQ/bin/python -m pytest -q` | Integrated suite passed 91 tests in 29.97 s and final rerun passed 91 in 29.24 s, with two intentional OCR skips and no warnings. Review tests cover protocol revision, duplicate reuse and cycles, recorded provider coverage, verified preprint linking with mocked discovery, stage validation, explicit confirmation, exact evidence, stale synthesis, source removal, restart and CSV escaping. |
+| `env -i PATH=/usr/bin:/bin PYTHONDONTWRITEBYTECODE=1 python3 tests/browser_smoke.py --app-python /tmp/rpn-dev-lock-q2rFZQ/bin/python --browser-executable /usr/bin/google-chrome` with and without `--mock-provider` | Final credential-free and mocked-provider workflows passed. They exercised local collection, confirmed full-text screening, cited extraction and highlighting, extraction CSV, reload and deletion, plus protocol-based search with mocked coverage in the provider workflow. |
+| `env -i PATH=/usr/bin:/bin docker compose --env-file /dev/null -p rpn-v2-smoke up --build --wait --wait-timeout 75` and the same with project `rpn-v2-review-fresh` | The existing volume was first probed at schema 14. Both upgraded and fresh schema 15 services reached readiness, returned `ok` from `PRAGMA quick_check` and no violations from `PRAGMA foreign_key_check`. Both services stopped. The temporary schema smoke probe found and then verified correction of SQLite constraint ordering before deployment. |
+| `env -i PATH=/usr/bin:/bin timeout 100 /tmp/rpn-v2-env/bin/pip-audit --disable-pip --no-deps --progress-spinner off -r requirements-dev.lock` | No known vulnerabilities reported for pinned Python packages, including the runtime lock referenced by the development lock. The scanner recommended hash-pinning. Native libraries, container OS packages and enterprise authorization are outside the advisory check. |
+
+Initial browser attempts exposed an ambiguous select label, an extraction-panel refresh race and an overbroad source caption selector. The interface now preserves open review panels during updates, controls have explicit accessible names, and source assertions target the actual inspector.
+
+The review counts represent saved local and mocked observations. No live inference, live academic-provider requests, local AI inference or local OCR ran. Formal PRISMA compliance and representative scientific accuracy are unmeasured.

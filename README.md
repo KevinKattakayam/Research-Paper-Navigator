@@ -170,3 +170,11 @@ Use scoped `POST /api/research/experiments` to create or revise a plan, `/histor
 Load artifacts from selected papers in **Evidence dependencies**. Trace upstream to see sources, or downstream to see affected findings. The matrix, stress-test and experiment views offer direct links. The explorer shows lifecycle state, relevant change events, exact source links and review actions. If a paper is removed while tracing it, the current view refreshes with identifier-only tombstones.
 
 Use `POST /api/research/impact/catalogue` to list scoped artifacts and `POST /api/research/impact` to trace an artifact by registry ID or native kind and ID. Use `/api/research/impact/review` to acknowledge a reported change or request recomputation review. Select the artifact's original papers when inspecting historical outcomes.
+
+### Systematic literature review
+
+Create a review protocol with research questions, selection criteria, search terms, the final inclusion stage and extraction fields. Collect selected library PDFs, adopt a saved discovery strategy, or approve a protocol search with configured Crossref or arXiv. Authorize public preprint downloads in the candidate card, then link the completed verified import from the ingestion queue.
+
+Confirm screening decisions with a reason and inspect their protocol versions in history. For included studies, choose exact quotes from the attached PDF or record the field as unavailable. The review shows persisted selection counts, exclusions and source-linked extraction. Select up to five included full-text studies for the existing scientific synthesis and trace its dependencies. Export the review as JSON or the extraction matrix as CSV.
+
+The local API starts at `/api/research/literature`. Saved review details include the active protocol, observed selection counts, current extracted evidence and discovery coverage. Use the candidate `/history` endpoint for prior screening events.

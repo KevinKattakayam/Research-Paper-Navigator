@@ -20,6 +20,7 @@ from navigator.discovery_http import DiscoveryError
 from navigator.discovery_service import DiscoveryService
 from navigator.gaps import GapConflict, GapMissing, GapReview, Verdict, challenge, generate, get_gap, list_gaps, review_candidate, review_gap
 from navigator.jobs import IngestionQueue, QueueFull
+from navigator.literature_api import domain_error, router as literature_router
 from navigator.pdf import (
     MAX_PDF_BYTES, BBox, ElementKind, ExtractionMethod, InvalidPDF, OCRConfig, OCRIssue, has_pdf_header,
 )
@@ -28,7 +29,7 @@ from navigator.providers import EmbeddingSettings, OpenAIEmbeddings, ProviderBud
 from navigator.retrieval import RetrievalEngine
 from navigator.orchestration import RetrievalOptions, orchestrate
 from navigator.research_provider import ResearchProvider, ResearchSettings, responses_transport
-from navigator import experiment, impact, numerical, reproducibility, stress, synthesis
+from navigator import experiment, impact, literature, numerical, reproducibility, stress, synthesis
 from navigator.store import Corpus, fingerprint
 from navigator.structure import build_structure
 
@@ -387,6 +388,18 @@ def create_app(database_path: Path | None = None, ocr: OCRConfig | None = None, 
 
     app = FastAPI(title="Research Paper Navigator", version="0.1.0", lifespan=lifespan,
                   docs_url=None, redoc_url=None)
+    app.add_exception_handler(literature.MissingReview, domain_error(404))
+    app.add_exception_handler(literature.ReviewConflict, domain_error(409))
+    app.include_router(literature_router(corpus, discovery_service))
+
+    @app.exception_handler(DiscoveryError)
+    async def discovery_exception(_request, exc):
+        response = discovery_failure(exc)
+        return JSONResponse({"detail": response.detail}, status_code=response.status_code)
+
+    @app.exception_handler(QueueFull)
+    async def queue_exception(_request, _exc):
+        return JSONResponse({"detail": "The ingestion queue is full."}, status_code=429)
 
     @app.middleware("http")
     async def local_request_policy(request: Request, call_next):

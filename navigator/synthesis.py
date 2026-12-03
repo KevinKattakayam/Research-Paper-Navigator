@@ -3,6 +3,7 @@
 import csv
 import io
 import json
+from contextlib import nullcontext
 from datetime import UTC, datetime
 from typing import Annotated, Literal
 
@@ -187,7 +188,7 @@ def _related(db, groups, included, claims, dimensions):
                                                     gap_id=row["id"], human_review=row["review"] or "not_reviewed"))
 
 
-def build_matrix(corpus, request, *, publish=False):
+def build_matrix(corpus, request, *, publish=False, connection=None):
     scope = list(dict.fromkeys(request.paper_ids))
     if len(scope) < 2:
         raise MatrixScopeError("Select at least two different papers.")
@@ -199,8 +200,9 @@ def build_matrix(corpus, request, *, publish=False):
     indexed = {}
     sampled = {}
     filtered_out = []
-    with corpus.connect() as db:
-        db.execute("BEGIN IMMEDIATE" if publish else "BEGIN")
+    with (corpus.connect() if connection is None else nullcontext(connection)) as db:
+        if connection is None:
+            db.execute("BEGIN IMMEDIATE" if publish else "BEGIN")
         for identity in scope:
             paper = db.execute("SELECT id,filename,title,authors,page_count FROM papers WHERE id=?", (identity,)).fetchone()
             if not paper:

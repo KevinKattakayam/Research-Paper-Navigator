@@ -123,3 +123,13 @@ figcaption { margin-top: .75rem; overflow-wrap: anywhere; }
 .impact-layer { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(15rem,100%),1fr)); gap: .6rem; }
 .impact-card { border: 1px solid var(--line); padding: .65rem; min-width: 0; }
 .impact-identifier, .impact-card button { overflow-wrap: anywhere; }
+
+#literature-review { margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--line); }
+#literature-review label { display: block; margin-block: .4rem; overflow-wrap: anywhere; }
+#literature-review textarea, #literature-review input:not([type=checkbox]), #literature-review select { max-width: 100%; }
+#literature-review blockquote { overflow-wrap: anywhere; }
+.review-candidate { border-bottom: 1px solid var(--line); padding: .55rem 0; }
+.review-flow { display: flex; flex-wrap: wrap; gap: .3rem 1rem; }
+.review-flow p { margin: .4rem 0; }
+.review-flow > section { flex: 1 1 9rem; border-inline-start: 2px solid var(--line); padding-inline-start: .55rem; }
+.review-flow > h4, .review-flow > ul { flex-basis: 100%; }

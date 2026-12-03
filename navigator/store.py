@@ -9,6 +9,7 @@ from pathlib import Path
 
 from navigator.pdf import Paper
 from navigator.impact_schema import install as install_impact
+from navigator.literature_schema import SCHEMA as LITERATURE_MIGRATION
 
 SCHEMA = (
     """CREATE TABLE papers (
@@ -387,7 +388,11 @@ class Corpus:
             if 0 <= version <= 13:
                 install_impact(connection)
                 connection.execute("PRAGMA user_version = 14")
-            elif version != 14:
+            if 0 <= version <= 14:
+                for statement in LITERATURE_MIGRATION:
+                    connection.execute(statement)
+                connection.execute("PRAGMA user_version = 15")
+            elif version != 15:
                 raise RuntimeError(f"Unsupported corpus schema version: {version}")
 
     def ready(self) -> None:

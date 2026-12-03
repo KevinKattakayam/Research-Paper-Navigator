@@ -11,7 +11,8 @@ from pydantic import BaseModel, Field, StringConstraints, model_validator
 from navigator.impact_schema import ARTIFACTS
 from navigator.store import fingerprint
 
-KINDS = tuple(artifact.kind for artifact in ARTIFACTS)
+KINDS = (*tuple(artifact.kind for artifact in ARTIFACTS),
+         "literature_review", "literature_protocol", "literature_screening", "literature_extraction", "literature_synthesis")
 NODE_BUDGET = 80
 EDGE_BUDGET = 240
 STATE_BUDGET = 128
@@ -119,7 +120,7 @@ def _lifecycle(db, node, scope):
                                    own["event_id"], own)
     elif retired:
         state, event_id, source = "missing_source", retired["event_id"], retired
-    elif own["cause"] in {"historical_claim_review_changed", "historical_gap_review_changed"}:
+    elif own["cause"] in {"historical_claim_review_changed", "historical_gap_review_changed", "literature_review_changed"}:
         state, event_id, source = "requires_review", own["event_id"], own
     elif selected:
         state = "stale" if selected["cause"] in {"passage_revised", "claim_revised", "superseded"} else "requires_review"
@@ -254,6 +255,32 @@ def current_status(db, scope, kind, native_id):
         return None
     row = _node(db, scope, kind=kind, native_id=native_id)
     return _lifecycle(db, row, scope)
+
+
+def publish_node(db, kind, native_id, paper_ids, inputs=()):
+    """Publish provenance in the application's native write transaction."""
+    if kind not in KINDS:
+        raise ValueError("Unknown artifact kind.")
+    db.execute(
+        """INSERT OR IGNORE INTO impact_nodes(kind,native_id,born_after)
+           VALUES(?,?,(SELECT coalesce(max(id),0) FROM impact_events))""", (kind, native_id),
+    )
+    identity = db.execute("SELECT id FROM impact_nodes WHERE kind=? AND native_id=? AND retired=0",
+                          (kind, native_id)).fetchone()[0]
+    db.executemany("INSERT OR IGNORE INTO impact_scope VALUES(?,?)", [(identity, paper) for paper in set(paper_ids)])
+    db.executemany(
+        """INSERT OR IGNORE INTO impact_edges(child,parent,role,causal)
+           SELECT ?,id,?,1 FROM impact_nodes WHERE kind=? AND native_id=? AND retired=0""",
+        [(identity, role, parent_kind, parent_id) for parent_kind, parent_id, role in inputs],
+    )
+    return identity
+
+
+def signal(db, kind, native_id, cause):
+    db.execute(
+        """INSERT INTO impact_events(node_id,cause)
+           SELECT id,? FROM impact_nodes WHERE kind=? AND native_id=? AND retired=0""", (cause, kind, native_id),
+    )
 
 
 MATRIX_INPUTS = {"claim_id": "claim", "assessment_id": "reproducibility", "comparison_id": "comparison",

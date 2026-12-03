@@ -63,3 +63,9 @@
 - Maintain one relational provenance registry with native publication, review and deletion triggers. The registry stores identities, scope, edge roles and change events. Existing modules continue to own full research records and citation text.
 - Separate source changes from revision and review navigation. Compute scoped transitive impact at read time with cycle and execution limits. Keep acknowledgments tied to an event and require an explicit rebuild to publish a current result.
 - Preserve identifiers on retirement for deletion impact inspection. Retire table cell identities on layout replacement and require fresh publication for recalculations. Native data erasure remains in force.
+
+## Milestone I
+
+- Version protocols independently of screening. Store the applied revision, decision reason, stage source and timestamp for every confirmed decision. Changing criteria requires explicit reassessment.
+- Use authorized discovery adapters and existing ingestion jobs. Keep independent candidates when identification is ambiguous. Track resolved duplicates and stage-specific source availability.
+- Require exact citations for extracted facts and expose unavailable fields. Publish extraction and synthesis provenance through H4. Report observed selection counts and provider coverage.
