@@ -80,3 +80,7 @@ figcaption { margin-top: .75rem; overflow-wrap: anywhere; }
 #literature-discovery fieldset label { display: block; }
 #literature-discovery .paper-actions { margin-top: 0.5rem; }
 #discovery-results a, #discovery-results button { overflow-wrap: anywhere; }
+#research-gaps { margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--line); }
+#gap-result form { margin-block: 0.75rem; }
+#gap-result blockquote { margin: 0.4rem 0; overflow-wrap: anywhere; }
+#gap-result ol { padding-inline-start: 1.5rem; }

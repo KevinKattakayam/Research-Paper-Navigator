@@ -137,3 +137,15 @@ No live inference or local OCR ran. The deterministic comparison gate uses liter
 | `env -u RPN_DISCOVERY_ENABLED -u RPN_RESEARCH_MODEL -u RPN_RESEARCH_OPENAI_API_KEY -u RPN_EMBEDDING_MODEL -u RPN_OPENAI_API_KEY docker compose -p rpn-v2-smoke up --build --wait --wait-timeout 75` | CPU deployment migrated the existing smoke volume to schema 8, returned readiness and a disabled discovery configuration, and stopped. |
 
 Discovery providers were verified against official contracts and local transport fixtures. Public-provider app requests and real PDF downloads were not executed in this milestone. Legacy arXiv identifiers, explicit open-license resolution, forward-citing-paper enumeration, and additional providers remain open.
+
+## Milestone F — counterexample-aware research gaps
+
+| Command | Observed result |
+| --- | --- |
+| `env -u RPN_DISCOVERY_ENABLED -u RPN_DISCOVERY_CONTACT -u RPN_OCR_LANGUAGE -u RPN_TEST_TESSDATA -u RPN_RESEARCH_MODEL -u RPN_RESEARCH_OPENAI_API_KEY -u RPN_EMBEDDING_MODEL -u RPN_OPENAI_API_KEY PYTHONDONTWRITEBYTECODE=1 timeout 85 /tmp/rpn-api-first/bin/python -m pytest -q` | The restricted invocation timed out before reporting results. The approved rerun passed 71 tests in 13.46 s, with 2 intentional OCR execution skips and 1 existing TestClient deprecation warning. Tests cover partial discovery, selected and provenance-matched citations, rejected source claims, revision and deletion. |
+| `PYTHONDONTWRITEBYTECODE=1 /tmp/rpn-api-first/bin/python -m evaluation.gap_revision` | Seven authored audit states. Candidate-only limitations replay matched 1 of 7 expected states, and the challenge revision policy matched 7 of 7. The raw output reproduced byte-for-byte with `cmp`. [Raw results](GAP_REVISION_FIXTURE_RESULTS.json) |
+| `PYTHONDONTWRITEBYTECODE=1 python3 tests/browser_smoke.py --app-python /tmp/rpn-api-first/bin/python --browser-executable /usr/bin/google-chrome` with and without `--mock-provider` | Both passed on final source. The mocked flow generated a source-linked hypothesis, previewed and authorized the challenge, screened a candidate and downloaded the scoped JSON export. |
+| `env -u RPN_DISCOVERY_ENABLED -u RPN_RESEARCH_MODEL -u RPN_RESEARCH_OPENAI_API_KEY -u RPN_EMBEDDING_MODEL -u RPN_OPENAI_API_KEY docker compose -p rpn-v2-smoke up --build --wait --wait-timeout 75` | The existing smoke volume reached schema 9. Final rebuild returned `{"status":"ready"}` at `/readyz` and reported `PRAGMA user_version=9`. The smoke service was stopped. |
+| `git diff --check` and `node --check navigator/web/assets/research-gaps.js` | Passed. |
+
+No local inference, local OCR, live inference or live discovery requests ran. Counterexample recall, false gap rates, and independent reviewer agreement remain unmeasured. Metadata and abstracts support screening, and decisive reviews require selected full-text evidence from a provenance-matched preprint.

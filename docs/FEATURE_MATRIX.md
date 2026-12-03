@@ -16,7 +16,8 @@ The table tracks the new application. Legacy behavior is documented in the audit
 | Scientific verification | Partial | Exact citations, evidence support, numerical checks, abstention | Evidence schema and optional separate Responses model | IDs, pages, quotations and numeric tokens checked locally. Semantic support classifications are mock-provider verified. Unit normalization, arithmetic, context compatibility and live accuracy remain open. |
 | Claim/evidence graph | Deterministic persistence and mock-provider extraction verified | Versioned claim nodes, exact evidentiary links, structured context and append-only human review | Claim schema, SQLite, optional research API | Tested ingestion-to-graph flow, scope, migration, deletion, context integrity and browser source navigation. Live extraction accuracy unmeasured. |
 | Context-aware contradiction detection | Deterministically verified and mock-provider verified | Scoped pairing, context and numerical gate, semantic reference validation, and durable reviews | Claim graph and optional research API | Synthetic context mismatch, uncertainty, numerical comparisons, blocked model overreach, and browser review verified. Live and representative accuracy unmeasured. |
-| Research gaps and reproducibility | Planned | Exact evidence, configurable rubric, scoped hypotheses and challenge searches | Evidence engine, provider discovery | No coverage |
+| Counterexample-aware research gaps | Deterministically verified and mock-provider verified | Scoped source-backed gaps, bounded challenge searches, full-text proof, review history and provenance export | Claim graph, SQLite, optional discovery | Tests cover scope, rejected source claims, unavailable discovery, partial results, provenance, eligibility and deletion. Chromium exercises review and export. Live discovery and research accuracy unmeasured. |
+| Reproducibility assessment | Planned | Configurable rubric, evidence for scoring and review | Claim graph, normalized study context | Pending |
 | Academic discovery | Mock-provider verified | Contract-checked adapters, request limits, caching, filters, DOI deduplication and safe imports | Crossref and arXiv | Keyword/title/author/year/venue/topic, deposited references, history and saved strategies available. Forward citation counts are metadata only. Live integration and cross-provider coverage unmeasured. |
 | Workspace and exports | Planned | Projects, collections, comparisons, annotations, bookmarks, reading status and evidence exports | Storage, evidence engine, frontend | No coverage |
 | Literature review and workflow orchestration | Planned | Persisted human decisions, transparent flow and bounded execution | Workspace and discovery | No coverage |
@@ -43,13 +44,13 @@ Proposed targets remain 90% citation precision, 85% Recall@10, 80% contradiction
 | 11 | Figure and caption analysis | Partial. Caption extraction verified. Figure interpretation pending. |
 | 12 | Equation explanation | Pending. |
 | 13 | Academic discovery | Mock-provider search, DOI resolution, cached results, recorded provenance and authorized arXiv PDF ingestion passed. |
-| 14 | Multi-paper comparison | Pending. Scoped retrieval available. |
+| 14 | Multi-paper comparison | Pairwise claim comparison and provenance verified. Paper-level synthesis remains pending. |
 | 15 | Claim-evidence graph | Mock-provider extraction and deterministic persistence, review and browser source navigation passed. |
 | 16 | Contradiction detection | Deterministic gate and browser review verified. Semantic classifications verified only with mocked transport. |
-| 17 | Research gap discovery | Pending. |
+| 17 | Research gap discovery | Deterministic hypothesis generation, scope, revision and deletion verified. Mocked discovery, browser screening and export verified. |
 | 18 | Reproducibility assessment | Pending. |
 | 19 | Review screening | Pending. |
-| 20 | Research report export | Pending. |
+| 20 | Research report export | Gap hypothesis and provenance JSON export verified. Full research report export remains pending. |
 | 21 | AI provider operation | OpenAI embedding contract verified using mocked transport. Live calls require user authorization and an agreed budget. |
 | 22 | Model/provider failures | Mocked rate-limit, cooldown, invalid vector, budget exhaustion and unconfigured fallback verified. Answer drafting and verification are mock-provider verified, including malformed output, timeouts and unexpected usage. |
 | 23 | Background job cancellation and recovery | Passed restart recovery and idempotency against a persisted processing record, real child timeout recovery and mocked in-flight cancellation. Browser queue completion verified. |

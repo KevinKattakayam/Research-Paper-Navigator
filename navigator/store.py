@@ -144,6 +144,45 @@ DISCOVERY_MIGRATION = (
         PRIMARY KEY (job_id, arxiv_id)
     )""",
 )
+GAP_MIGRATION = (
+    """CREATE TABLE research_gaps (
+        id TEXT PRIMARY KEY, claim_id TEXT NOT NULL REFERENCES scientific_claims(id) ON DELETE CASCADE,
+        passage_id TEXT NOT NULL REFERENCES passages(id) ON DELETE CASCADE,
+        algorithm TEXT NOT NULL, hypothesis TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+    )""",
+    """CREATE TABLE research_gap_scope (
+        gap_id TEXT NOT NULL REFERENCES research_gaps(id) ON DELETE CASCADE,
+        paper_id TEXT NOT NULL REFERENCES papers(id) ON DELETE CASCADE, PRIMARY KEY (gap_id,paper_id)
+    )""",
+    "CREATE INDEX gap_members_paper ON research_gap_scope(paper_id,gap_id)",
+    """CREATE TRIGGER invalidate_gaps_before_paper_delete BEFORE DELETE ON papers BEGIN
+        DELETE FROM research_gaps WHERE id IN (SELECT gap_id FROM research_gap_scope WHERE paper_id = old.id);
+    END""",
+    """CREATE TABLE gap_search_runs (
+        id INTEGER PRIMARY KEY, gap_id TEXT NOT NULL REFERENCES research_gaps(id) ON DELETE CASCADE,
+        status TEXT NOT NULL, searches TEXT NOT NULL, started_at INTEGER NOT NULL
+    )""",
+    "CREATE INDEX gap_runs_order ON gap_search_runs(gap_id,id)",
+    "CREATE UNIQUE INDEX active_gap_search ON gap_search_runs(gap_id) WHERE status = 'running'",
+    """CREATE TABLE gap_counterexamples (
+        id INTEGER PRIMARY KEY, run_id INTEGER NOT NULL REFERENCES gap_search_runs(id) ON DELETE CASCADE,
+        discovery_record TEXT NOT NULL, matched_terms TEXT NOT NULL, screening_hint TEXT NOT NULL
+    )""",
+    "CREATE INDEX gap_candidates_run ON gap_counterexamples(run_id,id)",
+    """CREATE TABLE gap_screening_reviews (
+        id INTEGER PRIMARY KEY, candidate_id INTEGER NOT NULL REFERENCES gap_counterexamples(id) ON DELETE CASCADE,
+        verdict TEXT NOT NULL, note TEXT NOT NULL, passage_id TEXT REFERENCES passages(id) ON DELETE CASCADE,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+    )""",
+    "CREATE INDEX gap_screenings_candidate ON gap_screening_reviews(candidate_id,id)",
+    """CREATE TABLE gap_reviews (
+        id INTEGER PRIMARY KEY, gap_id TEXT NOT NULL REFERENCES research_gaps(id) ON DELETE CASCADE,
+        decision TEXT NOT NULL, note TEXT NOT NULL, run_id INTEGER REFERENCES gap_search_runs(id) ON DELETE CASCADE,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+    )""",
+    "CREATE INDEX gap_reviews_history ON gap_reviews(gap_id,id)",
+)
 PAPER_FIELDS = """id, filename, title, authors, page_count, pages_without_text,
                   parser_version, created_at, ocr"""
 
@@ -210,7 +249,11 @@ class Corpus:
                 for statement in DISCOVERY_MIGRATION:
                     connection.execute(statement)
                 connection.execute("PRAGMA user_version = 8")
-            elif version != 8:
+            if version in {0, 1, 2, 3, 4, 5, 6, 7, 8}:
+                for statement in GAP_MIGRATION:
+                    connection.execute(statement)
+                connection.execute("PRAGMA user_version = 9")
+            elif version != 9:
                 raise RuntimeError(f"Unsupported corpus schema version: {version}")
 
     def ready(self) -> None:

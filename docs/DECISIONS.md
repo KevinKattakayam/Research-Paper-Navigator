@@ -23,3 +23,9 @@
 | Store versioned claim candidates and append-only review in SQLite | Relational source references preserve paper and passage identity, while reviewer notes and edges leave the original extraction intact. Caption, table and semantic verification remain separate concerns. | Graph traversals exceed bounded local single-user needs. |
 | Gate semantic contradiction classification on cited experimental context | Study, metric, unit and protocol differences can make different results incomparable. Compatibility and reported numerical disagreement remain explicit alongside any model judgment. | A representative annotated comparison establishes which requirements can safely be relaxed. |
 | Start with Crossref and arXiv and restrict server-side imports to known preprints | Crossref offers DOI resolution and deposited journal metadata. arXiv adds fielded preprint discovery and an identifier-derived PDF path. Provider-rendered links cannot turn into arbitrary backend requests. | Additional providers have reviewed access requirements, tests and explicit provenance. |
+
+## Milestone F
+
+- Start hypotheses from exact limitation and future-work disclosures in the claim graph. Deterministic proposals retain the author's wording separately from the suggested research question, search terms and study design, and reject source disclosures flagged by the existing directive filter.
+- Send two inspectable searches only on researcher authorization. Treat metadata and abstracts as screening material. Require currently selected, provenance-matched full-text evidence for direct and partial counterexamples.
+- Preserve screening and hypothesis review history separately from the original proposal. Recompute the scoped decision from available evidence and mark a rejected source claim explicitly. Use an authored state replay for regression and reserve false-gap evaluation for independently screened literature.

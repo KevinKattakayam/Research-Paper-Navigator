@@ -113,5 +113,5 @@ def test_schema_5_migrates_with_existing_citations(tmp_path):
     corpus.initialize()
     assert corpus.get_passage(FIRST + ".1.1")["quote"] == "Existing evidence"
     with corpus.connect() as db:
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 8
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 9
         assert db.execute("PRAGMA foreign_key_check").fetchall() == []

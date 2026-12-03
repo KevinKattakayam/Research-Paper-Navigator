@@ -47,7 +47,8 @@ def mock_research(_key, request):
     citation['quotation'] = evidence['excerpt']
     claim = {'statement': evidence['excerpt'], 'supporting': [citation], 'contradictory': []}
     if extraction:
-        claim['context'] = ([{'kind': 'setting', 'exact_value': 'controlled chamber', 'passage_id': evidence['passage_id']}]
+        claim['context'] = ([{'kind': 'setting', 'exact_value': 'controlled chamber', 'passage_id': evidence['passage_id']},
+                             {'kind': 'limitation', 'exact_value': 'controlled chamber', 'passage_id': evidence['passage_id']}]
                             if 'controlled chamber' in evidence['excerpt'] else [])
     return envelope({'claims': [claim]})
 uvicorn.run(create_app(embedding_settings=SETTINGS, embedding_transport=FakeTransport(),
@@ -197,6 +198,18 @@ def check_browser(url, directory, executable, screenshot, ocr_enabled, mock_prov
             page.once("dialog", lambda dialog: dialog.accept())
             discovery.get_by_role("button", name="Queue public preprint PDF").click()
             expect(discovery.get_by_text("Follow it in the paper library.", exact=False)).to_be_visible()
+            gaps = page.get_by_role("region", name="Research gap explorer")
+            gaps.get_by_role("button", name="Generate hypotheses from cited limitations").click()
+            gaps.get_by_role("button", name="Inspect gap hypothesis").click()
+            expect(gaps.get_by_text("Counterexample search plan", exact=True)).to_be_visible()
+            gaps.get_by_role("button", name="Authorize and run this search").click()
+            expect(gaps.get_by_role("link", name="Corpus study of optical trees")).to_be_visible()
+            gaps.get_by_role("textbox", name="Screening note 1").fill("The abstract needs full-text review.")
+            gaps.get_by_role("button", name="Save screening review").click()
+            expect(gaps.get_by_text("Reviewed: requires full text review", exact=False)).to_be_visible()
+            with page.expect_download() as exported:
+                gaps.get_by_role("button", name="Export hypothesis and provenance").click()
+            assert exported.value.suggested_filename.startswith("research-gap-")
         else:
             expect(page.get_by_text("Semantic search requires an embedding API configuration.")).to_be_visible()
             page.get_by_label("Question", exact=True).fill("What does the benchmark report?")

@@ -24,6 +24,7 @@ function setGraphCandidates(items) {
 
 function forgetGraphPaper(paperId) {
   forgetComparisonPaper(paperId);
+  forgetGapPaper(paperId);
   setGraphCandidates(graphSources.filter((item) => item.paper_id !== paperId));
   if (!graphScope.includes(paperId)) return;
   graphRequest += 1;

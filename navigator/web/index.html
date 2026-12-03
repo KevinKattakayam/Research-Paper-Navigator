@@ -9,6 +9,7 @@
   <script src="/assets/claim-graph.js" defer></script>
   <script src="/assets/claim-comparison.js" defer></script>
   <script src="/assets/discovery.js" defer></script>
+  <script src="/assets/research-gaps.js" defer></script>
 </head>
 <body>
   <header class="topbar"><a href="/">Research Paper Navigator</a><span>Local workspace</span></header>
@@ -154,6 +155,16 @@
           <p id="comparison-status" role="status"></p>
           <ol id="comparison-pairs" class="matches"></ol>
           <div id="comparison-result"></div>
+        </section>
+        <section id="research-gaps" aria-labelledby="gaps-title">
+          <h2 id="gaps-title">Research gap explorer</h2>
+          <div class="paper-actions">
+            <button type="button" id="generate-gaps">Generate hypotheses from cited limitations</button>
+            <button type="button" id="load-gaps">Load hypotheses for selected papers</button>
+          </div>
+          <p id="gaps-status" role="status"></p>
+          <ol id="gap-list" class="matches"></ol>
+          <div id="gap-result"></div>
         </section>
       </section>
       <section class="panel inspector" aria-labelledby="inspector-title">

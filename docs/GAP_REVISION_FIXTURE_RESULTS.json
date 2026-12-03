@@ -1,0 +1,53 @@
+{
+  "cases": [
+    {
+      "name": "limitations_only",
+      "gold": "insufficient_literature_coverage",
+      "limitations_only": "insufficient_literature_coverage",
+      "challenged": "insufficient_literature_coverage"
+    },
+    {
+      "name": "completed_unreviewed",
+      "gold": "unresolved",
+      "limitations_only": "insufficient_literature_coverage",
+      "challenged": "unresolved"
+    },
+    {
+      "name": "reviewed_direct_counterexample",
+      "gold": "contradicted_by_existing_evidence",
+      "limitations_only": "insufficient_literature_coverage",
+      "challenged": "contradicted_by_existing_evidence"
+    },
+    {
+      "name": "reviewed_partial_counterexample",
+      "gold": "weakened_by_counterexamples",
+      "limitations_only": "insufficient_literature_coverage",
+      "challenged": "weakened_by_counterexamples"
+    },
+    {
+      "name": "scope_reviewed",
+      "gold": "supported_within_searched_corpus",
+      "limitations_only": "insufficient_literature_coverage",
+      "challenged": "supported_within_searched_corpus"
+    },
+    {
+      "name": "old_approval",
+      "gold": "unresolved",
+      "limitations_only": "insufficient_literature_coverage",
+      "challenged": "unresolved"
+    },
+    {
+      "name": "human_scope_correction",
+      "gold": "requires_narrower_scope",
+      "limitations_only": "insufficient_literature_coverage",
+      "challenged": "requires_narrower_scope"
+    }
+  ],
+  "total": 7,
+  "exact_matches": {
+    "limitations_only": 1,
+    "challenged": 7
+  },
+  "live_metadata_or_inference_calls": 0,
+  "source": "authored synthetic audit states"
+}

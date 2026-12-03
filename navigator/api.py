@@ -18,6 +18,7 @@ from navigator.comparisons import Classification, ComparisonDecision, PairMissin
 from navigator.discovery import SearchFilters
 from navigator.discovery_http import DiscoveryError
 from navigator.discovery_service import DiscoveryService
+from navigator.gaps import GapConflict, GapMissing, GapReview, Verdict, challenge, generate, get_gap, list_gaps, review_candidate, review_gap
 from navigator.jobs import IngestionQueue, QueueFull
 from navigator.pdf import (
     MAX_PDF_BYTES, BBox, ElementKind, ExtractionMethod, InvalidPDF, OCRConfig, OCRIssue, has_pdf_header,
@@ -260,6 +261,21 @@ class SaveStrategyRequest(BaseModel):
     name: str = Field(min_length=1, max_length=100)
 
 
+class GapSearchRequest(GraphScope):
+    allow_external: Literal[True]
+
+
+class GapReviewRequest(GraphScope):
+    decision: GapReview
+    note: str = Field(min_length=1, max_length=800)
+
+
+class CounterexampleReviewRequest(GraphScope):
+    verdict: Verdict
+    note: str = Field(min_length=1, max_length=800)
+    passage_id: PassageID | None = None
+
+
 def page_image(source: tuple | None) -> Response:
     if source is None:
         raise HTTPException(404, "Source region not found.")
@@ -293,6 +309,10 @@ def discovery_failure(exc: DiscoveryError):
     else:
         status = 503
     return HTTPException(status, exc.code)
+
+
+def gap_failure(exc):
+    return HTTPException(404 if isinstance(exc, GapMissing) else 409 if isinstance(exc, GapConflict) else 422, str(exc))
 
 
 def create_app(database_path: Path | None = None, ocr: OCRConfig | None = None, *,
@@ -684,6 +704,50 @@ def create_app(database_path: Path | None = None, ocr: OCRConfig | None = None, 
         if not saved:
             raise HTTPException(404, "Search run not found.")
         return {"history_id": history_id, "strategy": request.name.strip()}
+
+    @app.post("/api/research/gaps/generate", status_code=201)
+    def generate_gap_proposals(request: GraphScope):
+        try:
+            return generate(corpus, request.paper_ids)
+        except GapMissing as exc:
+            raise gap_failure(exc) from exc
+
+    @app.post("/api/research/gaps")
+    def gap_library(request: GraphScope, limit: Annotated[int, Query(ge=1, le=30)] = 20):
+        return list_gaps(corpus, request.paper_ids, limit)
+
+    @app.post("/api/research/gaps/{gap_id}/inspect")
+    def gap_details(gap_id: PaperID, request: GraphScope):
+        try:
+            return get_gap(corpus, gap_id, request.paper_ids)
+        except GapMissing as exc:
+            raise gap_failure(exc) from exc
+
+    @app.post("/api/research/gaps/{gap_id}/challenge", status_code=201)
+    def gap_challenge(gap_id: PaperID, request: GapSearchRequest):
+        try:
+            return challenge(corpus, app.state.discovery, gap_id, request.paper_ids)
+        except (GapMissing, GapConflict) as exc:
+            raise gap_failure(exc) from exc
+
+    @app.post("/api/research/gaps/{gap_id}/counterexamples/{candidate_id}/reviews", status_code=201)
+    def counterexample_screening(gap_id: PaperID, candidate_id: int, request: CounterexampleReviewRequest):
+        try:
+            if not request.note.strip():
+                raise ValueError("Provide a screening note.")
+            return review_candidate(corpus, gap_id, request.paper_ids, candidate_id, request.verdict,
+                                    request.note.strip(), request.passage_id)
+        except (GapMissing, ValueError) as exc:
+            raise gap_failure(exc) from exc
+
+    @app.post("/api/research/gaps/{gap_id}/reviews", status_code=201)
+    def hypothesis_review(gap_id: PaperID, request: GapReviewRequest):
+        try:
+            if not request.note.strip():
+                raise ValueError("Provide a hypothesis review note.")
+            return review_gap(corpus, gap_id, request.paper_ids, request.decision, request.note.strip())
+        except (GapMissing, ValueError) as exc:
+            raise gap_failure(exc) from exc
 
     @app.get("/api/evidence/{passage_id}/page.png", response_class=Response,
              responses={200: {"content": {"image/png": {}}}})
