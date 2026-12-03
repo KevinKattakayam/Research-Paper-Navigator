@@ -146,3 +146,9 @@ The scoped API starts at `POST /api/research/reproducibility`. Use `GET /api/res
 Select the source papers and find evidence passages or inspect a paper's table. Refresh calculation sources, choose exact reported operands, and select an operation. For two values from one paper, record why they can be compared. Use **Open cited values in calculator** from a compatible scientific claim comparison when the values come from different papers. Results show the formula, normalized inputs and highlighted source links.
 
 Submit calculations at `POST /api/research/numerical` and reload a saved result with `POST /api/research/numerical/{run_id}/inspect` using the original paper scope. The API also accepts an exact reported relative change for rounding-aware checks. Calculations use reported point values and provide no inference of statistical significance.
+
+### Multi-paper evidence matrix
+
+Select two to five papers and choose **Build evidence matrix**. Filter by reported dataset or metric and choose which dimensions to display. Expand entries for exact source citations, reviewed claim comparisons, cited calculations, rubric findings and gap hypotheses. JSON exports the displayed snapshot. CSV rebuilds the matrix for the same selection and filters and includes source IDs.
+
+The local API accepts `POST /api/research/synthesis` with selected paper IDs and optional dimensions, dataset and metric. Use `?format=csv` for a CSV response. Unavailable fields reflect the evidence sampled in the selected papers.

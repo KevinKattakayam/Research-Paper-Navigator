@@ -40,3 +40,8 @@
 
 - Require source-bound operands and Decimal arithmetic. A reviewer attests experimental comparability for same-paper raw values. Cross-paper arithmetic goes through the existing claim context gate and verifies the exact operand and unit on each side.
 - Keep relative change and percentage-point difference as distinct operations. Leave improvement direction unknown unless selected by the researcher. Parse explicit intervals as reported and defer pooled estimates and significance testing.
+
+## Milestone H
+
+- Build the evidence matrix from a single read snapshot. Reuse the same scoped claim graph and reporting review state used by the specialist views. Show comparison decisions only if a researcher reviewed them and those source reviews remain current.
+- Preserve distinct entry categories and source IDs in exports. Treat report timestamps and paper IDs as provenance. Metadata fields unavailable in imported PDFs remain explicit, including unverified publication dates.

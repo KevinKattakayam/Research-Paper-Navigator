@@ -175,3 +175,14 @@ The workflow made no external academic or inference requests. Local inference an
 | `node --check navigator/web/assets/numerical.js` and `git diff --check` | Passed. |
 
 Matched claim context still depends on the quality and completeness of the stored disclosures. Researcher-attested comparisons and units remain explicitly identified. Browser verification covers cell conversion and exact source navigation. API tests cover the cross-paper and reported-change gates. No representative scientific benchmark, local inference, local OCR or live provider request ran.
+
+## Milestone H — multi-paper evidence matrix
+
+| Command | Observed result |
+| --- | --- |
+| `env -u RPN_DISCOVERY_ENABLED -u RPN_DISCOVERY_CONTACT -u RPN_OCR_LANGUAGE -u RPN_TEST_TESSDATA -u RPN_RESEARCH_MODEL -u RPN_RESEARCH_OPENAI_API_KEY -u RPN_EMBEDDING_MODEL -u RPN_OPENAI_API_KEY PYTHONDONTWRITEBYTECODE=1 timeout 85 /tmp/rpn-api-first/bin/python -m pytest -q` | The first run found that a conflicting dataset-version string could make an unrelated paper pass a dataset identity filter. Updated the filter to prefer cited dataset and metric names. Rerun passed 78 tests in 34.60 s with 2 intentional OCR skips and the existing TestClient warning. Integration checks resolve every scientific entry citation and cover unknown cells, stale reviews, scoped calculations and gaps, source deletion and formula-safe CSV. |
+| `PYTHONDONTWRITEBYTECODE=1 python3 tests/browser_smoke.py --app-python /tmp/rpn-api-first/bin/python --browser-executable /usr/bin/google-chrome` with and without `--mock-provider` | Both passed with the final matrix, configurable dimensions, dataset empty state, reporting citation navigation, CSV download and invalidation on paper removal. |
+| `env -u RPN_DISCOVERY_ENABLED -u RPN_RESEARCH_MODEL -u RPN_RESEARCH_OPENAI_API_KEY -u RPN_EMBEDDING_MODEL -u RPN_OPENAI_API_KEY docker compose -p rpn-v2-smoke up --build --wait --wait-timeout 75` | Existing smoke database remained on schema 11, readiness passed and `PRAGMA foreign_key_check` returned no violations. No new migration was required. Smoke service stopped. |
+| `node --check navigator/web/assets/synthesis.js` and `git diff --check` | Passed. |
+
+The matrix samples current scoped evidence and excludes invalidated reviewed comparisons. JSON export is the displayed snapshot and CSV reads current data for the same options. Source availability, population comparability and review status remain explicit. Conclusion stress testing and later browser scenarios are pending. No live provider calls, local inference or OCR ran, and representative research accuracy remains unmeasured.

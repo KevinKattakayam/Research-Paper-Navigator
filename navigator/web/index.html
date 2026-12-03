@@ -12,6 +12,7 @@
   <script src="/assets/research-gaps.js" defer></script>
   <script src="/assets/reproducibility.js" defer></script>
   <script src="/assets/numerical.js" defer></script>
+  <script src="/assets/synthesis.js" defer></script>
 </head>
 <body>
   <header class="topbar"><a href="/">Research Paper Navigator</a><span>Local workspace</span></header>
@@ -228,6 +229,21 @@
           </form>
           <p id="numerical-status" role="status"></p>
           <div id="numerical-result"></div>
+        </section>
+        <section id="synthesis" aria-labelledby="synthesis-title">
+          <h2 id="synthesis-title">Compare papers</h2>
+          <p>Select two to five papers to build a side-by-side evidence matrix.</p>
+          <form id="synthesis-form">
+            <details id="synthesis-options">
+              <summary>Filter and choose dimensions</summary>
+              <label>Dataset <input id="synthesis-dataset" maxlength="120"></label>
+              <label>Metric <input id="synthesis-metric" maxlength="120"></label>
+              <fieldset id="synthesis-dimensions"><legend>Matrix dimensions</legend></fieldset>
+            </details>
+            <button type="submit">Build evidence matrix</button>
+          </form>
+          <p id="synthesis-status" role="status"></p>
+          <div id="synthesis-result"></div>
         </section>
       </section>
       <section class="panel inspector" aria-labelledby="inspector-title">

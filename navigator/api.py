@@ -28,7 +28,7 @@ from navigator.providers import EmbeddingSettings, OpenAIEmbeddings, ProviderBud
 from navigator.retrieval import RetrievalEngine
 from navigator.orchestration import RetrievalOptions, orchestrate
 from navigator.research_provider import ResearchProvider, ResearchSettings, responses_transport
-from navigator import numerical, reproducibility
+from navigator import numerical, reproducibility, synthesis
 from navigator.store import Corpus, fingerprint
 from navigator.structure import build_structure
 
@@ -821,6 +821,21 @@ def create_app(database_path: Path | None = None, ocr: OCRConfig | None = None, 
             return page_image(numerical.cell_preview(corpus, cell_id))
         except numerical.MissingNumberSource as exc:
             raise HTTPException(404, str(exc)) from exc
+
+    @app.get("/api/research/synthesis/dimensions")
+    def synthesis_dimensions():
+        return synthesis.LABELS
+
+    @app.post("/api/research/synthesis")
+    def research_synthesis(request: synthesis.MatrixRequest, format: Literal["json", "csv"] = "json"):
+        try:
+            matrix = synthesis.build_matrix(corpus, request)
+        except synthesis.MatrixScopeError as exc:
+            raise HTTPException(404, str(exc)) from exc
+        if format == "csv":
+            return Response(synthesis.csv_report(matrix), media_type="text/csv",
+                            headers={"Content-Disposition": 'attachment; filename="research-evidence-matrix.csv"'})
+        return matrix
 
     @app.get("/api/evidence/{passage_id}/page.png", response_class=Response,
              responses={200: {"content": {"image/png": {}}}})

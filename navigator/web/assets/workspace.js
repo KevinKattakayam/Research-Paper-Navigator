@@ -108,6 +108,7 @@ function makePaper(paper) {
       selected.delete(paper.id);
       forgetGraphPaper(paper.id);
       forgetNumericalPaper(paper.id);
+      forgetSynthesisPaper(paper.id);
       searchVersion += 1;
       byId("matches").replaceChildren();
       searchStatus.textContent = "Library updated. Run a new search to refresh results.";

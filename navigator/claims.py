@@ -3,6 +3,7 @@
 import json
 import unicodedata
 from collections import defaultdict
+from contextlib import nullcontext
 from typing import Literal
 
 from navigator.answers import DIRECTIVE, MAX_EXCERPT, DraftClaim, _intact_claims
@@ -13,7 +14,7 @@ SCHEMA_VERSION = 1
 ContextKind = Literal["research_question", "method", "dataset", "population", "metric", "unit", "setting",
                       "numerical_result", "assumption", "limitation", "future_work", "citation", "software",
                       "hypothesis", "dataset_version", "sample_size", "baseline", "protocol",
-                      "metric_definition", "uncertainty", "period"]
+                      "metric_definition", "uncertainty", "period", "architecture"]
 Relationship = Literal["supports", "contradicts", "qualifies", "extends", "replicates",
                        "partially_supports", "not_comparable", "insufficient_evidence"]
 ReviewDecision = Literal["confirmed", "rejected", "needs_review"]
@@ -110,11 +111,12 @@ def extract_claims(corpus: Corpus, provider: ResearchProvider, paper_id: str, pa
     return {"created": inserted, "existing": existing, "warnings": warnings}
 
 
-def get_graph(corpus, paper_ids, match, limit, offset, *, claim_ids=None):
+def get_graph(corpus, paper_ids, match, limit, offset, *, claim_ids=None, connection=None):
     placeholders = ",".join("?" for _ in paper_ids)
     id_filter = f" AND c.id IN ({','.join('?' for _ in claim_ids)})" if claim_ids else ""
-    with corpus.connect() as db:
-        db.execute("BEGIN")
+    with (corpus.connect() if connection is None else nullcontext(connection)) as db:
+        if connection is None:
+            db.execute("BEGIN")
         rows = db.execute(
             f"""SELECT c.*, p.filename FROM scientific_claims c JOIN papers p ON p.id = c.paper_id
                 WHERE c.paper_id IN ({placeholders}) AND instr(lower(c.statement), lower(?)) > 0{id_filter}
