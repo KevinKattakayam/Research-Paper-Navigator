@@ -78,6 +78,19 @@ def sign_in(client, email="a@example.test"):
     return response
 
 
+def test_authenticated_json_routes_require_bounded_content():
+    app = create_cloud_app(Auth(), Workspaces(), Pdfs(), origin=ORIGIN, lexical_enabled=True)
+    with TestClient(app, base_url=ORIGIN) as client:
+        login = sign_in(client)
+        headers = {"Origin": ORIGIN, "X-RPN-CSRF": login.json()["csrf"], "Content-Type": "application/json"}
+        assert client.post("/api/cloud/workspaces", content=b" " * 8193, headers=headers).status_code == 413
+        assert client.post("/api/cloud/workspaces", content=iter((b"{}",)), headers=headers).status_code == 413
+        assert client.post("/api/cloud/workspaces", content=b"{}", headers={
+            **headers, "Content-Type": "text/plain",
+        }).status_code == 415
+        assert client.post("/api/cloud/workspaces", json={"title": "Accepted"}, headers=headers).status_code == 201
+
+
 def test_workspace_routes_require_cookie_origin_and_csrf_and_do_not_return_tokens():
     app = create_cloud_app(Auth(), Workspaces(), Pdfs(), origin=ORIGIN)
     with TestClient(app, base_url=ORIGIN) as client:
@@ -178,6 +191,7 @@ def test_approved_upload_uses_queue_and_rejects_other_bytes(monkeypatch):
         assert client.post(base, content=payload, headers=headers).status_code == 202
         assert queued == [payload]
         assert client.get(f"{base}/ingestion").json()["jobs"][0]["state"] == "queued"
+        assert client.get(f"{base}/{PAPER}").headers["content-disposition"] == 'inline; filename="document.pdf"'
 
 
 def test_highlight_requires_exact_source_bytes_and_owner(monkeypatch):

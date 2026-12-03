@@ -16,6 +16,13 @@ declare
     private_id text := repeat('b',64) || '.100.1';
     vector real[] := array[1::real] || array_fill(0::real,array[767]);
 begin
+    if not rpn_cloud.external_fixture_paper(
+        'c40829bf4e9a76917a10de5289b4a08fd33d766743307abff2e93e35b8b4bf07', 'server_verified'
+    ) or rpn_cloud.external_fixture_paper(
+        'c40829bf4e9a76917a10de5289b4a08fd33d766743307abff2e93e35b8b4bf07', 'client_extracted'
+    ) then
+        raise exception 'only the verified fixture may be indexed for external processing';
+    end if;
     if not public.rpn_store_fixture_vector(actor,session,workspace,public_id,vector) then
         raise exception 'approved fixture vector not stored';
     end if;

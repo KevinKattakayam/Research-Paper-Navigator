@@ -15,6 +15,15 @@ revoke all on rpn_cloud.fixture_vectors from public, anon, authenticated, servic
 grant select, insert, update on rpn_cloud.fixture_vectors to service_role;
 grant select on rpn_cloud.passages to service_role;
 
+create function rpn_cloud.external_fixture_paper(paper_id text, provenance text)
+returns boolean language sql immutable strict set search_path = '' as $$
+    select provenance = 'authored_fixture' or (
+        provenance = 'server_verified' and paper_id = 'c40829bf4e9a76917a10de5289b4a08fd33d766743307abff2e93e35b8b4bf07'
+    );
+$$;
+revoke all on function rpn_cloud.external_fixture_paper(text,text) from public, anon, authenticated;
+grant execute on function rpn_cloud.external_fixture_paper(text,text) to service_role;
+
 create function public.rpn_store_fixture_vector(actor_id uuid, actor_session uuid, corpus_id uuid,
     source_id text, vector real[])
 returns boolean language plpgsql security invoker set search_path = '' as $$
@@ -38,7 +47,7 @@ begin
     insert into rpn_cloud.fixture_vectors (workspace_id,citation_id,profile,embedding)
     select p.workspace_id,p.id,'gemini-embedding-2:768:retrieval-v1',vector
     from rpn_cloud.passages p join rpn_cloud.papers d on d.workspace_id = p.workspace_id and d.id = p.paper_id
-    where p.workspace_id = corpus_id and p.id = source_id and d.provenance = 'authored_fixture'
+    where p.workspace_id = corpus_id and p.id = source_id and rpn_cloud.external_fixture_paper(d.id,d.provenance)
     on conflict (workspace_id,citation_id,profile) do update set embedding = excluded.embedding;
     return found;
 end;
@@ -54,7 +63,7 @@ language sql stable security invoker set search_path = '' as $$
     join rpn_cloud.workspaces w on w.id = v.workspace_id
     join rpn_cloud.passages p on p.workspace_id = v.workspace_id and p.id = v.citation_id
     join rpn_cloud.papers d on d.workspace_id = p.workspace_id and d.id = p.paper_id
-    where w.id = corpus_id and w.owner_id = actor_id and d.provenance = 'authored_fixture'
+    where w.id = corpus_id and w.owner_id = actor_id and rpn_cloud.external_fixture_paper(d.id,d.provenance)
         and v.profile = 'gemini-embedding-2:768:retrieval-v1'
         and cardinality(vector) = 768
         and rpn_cloud.private_pdf_active_session(actor_id, actor_session)

@@ -1,10 +1,12 @@
 import json
+from hashlib import sha256
 from types import SimpleNamespace
 from uuid import UUID
 
 import pytest
 
-from navigator.cloud_gemini import CloudGemini, EMBEDDING_DIMENSIONS, EMBEDDING_ENDPOINT, MODEL
+from evaluation.synthetic_pdf import synthetic_pdf
+from navigator.cloud_gemini import APPROVED_PDF_HASH, CloudGemini, EMBEDDING_DIMENSIONS, EMBEDDING_ENDPOINT, MODEL
 from navigator.providers import ProviderBudgetExceeded, ProviderFailure
 
 ACTOR = SimpleNamespace(user_id=UUID(int=1))
@@ -23,7 +25,8 @@ def test_external_answer_requires_consent_and_filters_private_sources():
     calls = []
     provider = CloudGemini("test-key", lambda *args: True,
                           send=lambda request: calls.append(request) or envelope("2.5 C.", [EVIDENCE.id]))
-    private = SimpleNamespace(id="private", quote="private research unpublished", provenance="server_verified")
+    private = SimpleNamespace(id="private", quote="private research unpublished", provenance="server_verified",
+                              paper_id="f" * 64)
     with pytest.raises(ValueError):
         provider.answer(ACTOR, WORKSPACE, "What changed?", [EVIDENCE], consent=False)
     assert provider.answer(ACTOR, WORKSPACE, "What changed?", [private], consent=True) == {"answer": "", "citations": []}
@@ -33,6 +36,17 @@ def test_external_answer_requires_consent_and_filters_private_sources():
     assert b"private research unpublished" not in calls[0].data
     assert provider.answer(ACTOR, WORKSPACE, "What changed?", [EVIDENCE], consent=True) == result
     assert len(calls) == 1
+
+
+def test_confined_staging_fixture_is_eligible_by_verified_source_hash():
+    assert sha256(synthetic_pdf()).hexdigest() == APPROVED_PDF_HASH
+    provider = CloudGemini("test-key", lambda *args: True,
+                          send=lambda request: envelope("Staging fixture.", ["fixture.1"]))
+    parsed = SimpleNamespace(id="fixture.1", quote="RPN staging fixture", provenance="server_verified",
+                             paper_id=APPROVED_PDF_HASH)
+    assert provider.answer(ACTOR, WORKSPACE, "Which fixture is this?", [parsed], consent=True)["citations"] == [parsed.id]
+    parsed.provenance = "client_extracted"
+    assert provider.answer(ACTOR, WORKSPACE, "Which fixture is this?", [parsed], consent=True)["citations"] == []
 
 
 def test_external_answer_refuses_unknown_citations():

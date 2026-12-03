@@ -8,6 +8,7 @@ let libraryRequest = 0;
 let discoveryRequest = 0;
 let evidenceRequest = 0;
 let capabilities = {};
+let evidenceReport = null;
 const toolLinks = [...byId("workspace-tools").querySelectorAll("a")];
 const compactLayout = matchMedia("(max-width: 43rem)");
 
@@ -38,7 +39,20 @@ function clearPreview() {
   byId("citation-image").removeAttribute("src");
   byId("research-answer").hidden = true;
   byId("research-answer-text").textContent = "";
+  evidenceReport = null;
+  byId("evidence-export").hidden = true;
 }
+
+byId("evidence-export").addEventListener("click", () => {
+  if (!evidenceReport) return;
+  const payload = new Blob([JSON.stringify(evidenceReport, null, 2) + "\n"], {type: "application/json"});
+  const url = URL.createObjectURL(payload);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "research-evidence.json";
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
 
 function showSession(signedIn) {
   byId("sign-in").hidden = signedIn;
@@ -300,6 +314,17 @@ submit(byId("evidence-form"), async ({query, external, retrieval}) => {
     });
     if (sequence !== evidenceRequest) return;
     const items = result.evidence;
+    if (items.length) {
+      evidenceReport = {
+        schema_version: 1,
+        workspace_id: workspace,
+        query,
+        retrieval: result.retrieval || "lexical",
+        evidence: items,
+        provider_interpretation: result.mode === "external" ? result.answer : null,
+      };
+      byId("evidence-export").hidden = false;
+    }
     if (result.mode === "external") {
       byId("research-answer-text").textContent = result.answer;
       byId("research-answer").hidden = false;
@@ -330,7 +355,8 @@ submit(byId("evidence-form"), async ({query, external, retrieval}) => {
           row.append(highlight);
         }
       }
-      if (consent && item.provenance === "authored_fixture") {
+      if (consent && (item.provenance === "authored_fixture" ||
+          (item.provenance === "server_verified" && item.paper_id === capabilities.gemini_fixture))) {
         const index = document.createElement("button");
         index.type = "button";
         index.textContent = "Index approved excerpt";

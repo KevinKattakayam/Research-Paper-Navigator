@@ -42,8 +42,18 @@ def disposable_render_origin(value):
     return value
 
 
-def web_pipeline(auth, workspaces, repo, accounts, fixture, interpreter, render_origin=None):
+def _web_sign_in(client, origin, account):
+    email, password = account
+    login = client.post("/api/cloud/sign-in", json={"email": email, "password": password},
+                        headers={"Origin": origin})
+    require(login.status_code == 200, "Browser session sign-in")
+    client.headers.update({"Origin": origin, "X-RPN-CSRF": login.json()["csrf"]})
+
+
+def web_pipeline(auth, workspaces, repo, accounts, fixture, interpreter, render_origin=None, *, restart=None):
     origin = render_origin or "https://localhost"
+    if restart is not None and render_origin is None:
+        raise ValueError("A hosted restart requires a disposable Render origin.")
     digest = hashlib.sha256(fixture).hexdigest()
     with ExitStack() as clients:
         if render_origin:
@@ -59,11 +69,8 @@ def web_pipeline(auth, workspaces, repo, accounts, fixture, interpreter, render_
             observer = create_cloud_app(auth, workspaces, repo, origin=origin, preview_interpreter=interpreter)
             owner = clients.enter_context(TestClient(app, base_url=origin))
             other = clients.enter_context(TestClient(observer, base_url=origin))
-        for browser, (email, password) in zip((owner, other), accounts, strict=True):
-            login = browser.post("/api/cloud/sign-in", json={"email": email, "password": password},
-                                 headers={"Origin": origin})
-            require(login.status_code == 200, "Browser session sign-in")
-            browser.headers.update({"Origin": origin, "X-RPN-CSRF": login.json()["csrf"]})
+        for browser, account in zip((owner, other), accounts, strict=True):
+            _web_sign_in(browser, origin, account)
         response = owner.post("/api/cloud/workspaces", json={"title": "Durable pipeline acceptance fixture"})
         require(response.status_code == 201, "Persistent web workspace creation")
         workspace = UUID(response.json()["id"])
@@ -108,6 +115,30 @@ def web_pipeline(auth, workspaces, repo, accounts, fixture, interpreter, render_
         require(highlight.status_code == 200 and highlight.content.startswith(b"\x89PNG\r\n\x1a\n"),
                 "Confined exact citation preview")
         require(other.get(preview).status_code == 404, "Cross-account preview denied")
+        if restart is not None:
+            restart()
+            deadline = monotonic() + 120
+            while monotonic() < deadline:
+                try:
+                    if owner.get(url, timeout=5).status_code == 401:
+                        break
+                except httpx2.TransportError:
+                    pass
+                sleep(3)
+            else:
+                raise AcceptanceFailure("Render restart", "The replacement instance did not invalidate the old session.")
+            require(owner.get("/readyz").status_code == 200, "Render readiness after restart")
+            for browser, account in zip((owner, other), accounts, strict=True):
+                _web_sign_in(browser, origin, account)
+            listed = owner.get("/api/cloud/workspaces")
+            require(listed.status_code == 200 and any(row["id"] == str(workspace) for row in listed.json()),
+                    "Workspace persisted across Render restart")
+            after = owner.get(url, headers={"Range": "bytes=0-4"})
+            require(after.status_code == 206 and after.content == b"%PDF-", "PDF persisted across Render restart")
+            evidence_after = owner.post(path, json={"query": "staging fixture"})
+            require(evidence_after.status_code == 200 and evidence_after.json() == evidence.json(),
+                    "Exact evidence persisted across Render restart")
+            require(other.get(preview).status_code == 404, "Cross-account access denied after restart")
         require(owner.delete(f"{base}/pdfs/{document}").status_code == 204, "Delete indexed PDF")
         require(owner.get(url).status_code == 404, "Previously obtained application PDF URL denied")
         require(owner.get(preview).status_code == 404 and owner.post(path, json={"query": "staging fixture"}).json() == [],
@@ -147,7 +178,24 @@ def direct_rpc_denied(repository, bearer, principal, workspace, document):
         require(error.code in (401, 403, 404), "Direct byte RPC access")
 
 
-def run(key, secret, sql, *, interpreter=None, render_origin=None):
+def cleanup_fixture_workspaces(auth, workspaces, repo, user, email, password):
+    with operation("Remove remaining disposable workspaces and PDFs"):
+        session = auth.sign_in(email, password)
+        try:
+            require(session.user_id == user, "Disposable cleanup session identity")
+            principal = repo.identity(session.access_token)
+            require(principal is not None, "Disposable cleanup PDF identity")
+            for workspace in workspaces.list(session.access_token):
+                documents = repo.list_documents(principal, workspace.id)
+                require(documents is not None, "Disposable cleanup PDF catalogue")
+                for document in documents:
+                    require(repo.delete(principal, workspace.id, document), "Remove remaining disposable PDF")
+                require(workspaces.delete(session.access_token, workspace.id), "Remove remaining disposable workspace")
+        finally:
+            sign_out(auth, [session])
+
+
+def run(key, secret, sql, *, interpreter=None, render_origin=None, restart=None):
     repo = PrivatePdfRepository(ORIGIN, key, secret)
     app = FastAPI()
     app.include_router(private_pdf_router(repo))
@@ -164,6 +212,8 @@ def run(key, secret, sql, *, interpreter=None, render_origin=None):
                 session = [auth.sign_in(email, password)]
                 if session[0].user_id != user:
                     raise AcceptanceFailure("Hosted sign-in", "Identity did not match the created test account.")
+                if render_origin or interpreter:
+                    stack.callback(cleanup_fixture_workspaces, auth, workspaces, repo, user, email, password)
                 stack.callback(lambda holder=session: sign_out(auth, holder) if holder else None)
                 sessions.append(session)
                 accounts.append((email, password))
@@ -176,7 +226,8 @@ def run(key, secret, sql, *, interpreter=None, render_origin=None):
         fixture = synthetic_pdf()
         pipeline_workspace = None
         if render_origin or interpreter:
-            pipeline_workspace = web_pipeline(auth, workspaces, repo, accounts, fixture, interpreter, render_origin)
+            pipeline_workspace = web_pipeline(auth, workspaces, repo, accounts, fixture, interpreter, render_origin,
+                                              restart=restart)
         with TestClient(app) as browser:
             with operation("Owner upload and range viewing"):
                 created = browser.post(base, headers=owner_headers | {"Content-Type": "application/pdf"}, content=fixture)
@@ -235,6 +286,8 @@ select not exists (select 1 from rpn_cloud.private_pdf_jobs where workspace_id =
 """, read_only=True)
         require(rows == [{"cleaned": True}], "Durable pipeline cleanup postflight")
         print("Hosted Auth, durable fixture ingestion, exact searchable evidence and citation preview passed.")
+        if restart is not None:
+            print("Render restart preserved workspace, PDF and exact evidence with fresh sign-in and isolation.")
     print("Hosted backend PDF delivery, exact bytes, range, authorization, deletion and cleanup passed.")
 
 

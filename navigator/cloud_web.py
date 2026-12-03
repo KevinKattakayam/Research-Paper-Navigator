@@ -24,7 +24,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from navigator.cloud_auth import CloudAuthUnavailable, CloudSession, SupabaseAuth
 from navigator.cloud_discovery import CloudDiscovery
-from navigator.cloud_gemini import CloudGemini
+from navigator.cloud_gemini import APPROVED_PDF_HASH, CloudGemini, allows_external_evidence
 from navigator.cloud_ingestion import ConfinedExtractionFailed, process_ingestion_job, render_stored_citation
 from navigator.cloud_workspaces import (
     CITATION_ID,
@@ -40,6 +40,8 @@ STATIC = Path(__file__).parent / "web"
 COOKIE = "__Host-rpn-cloud-session"
 SESSION_SECONDS = 900
 MAX_SESSIONS = 128
+MAX_JSON_BYTES = 8192
+PDF_UPLOAD_PATH = re.compile(r"/api/cloud/workspaces/[a-fA-F0-9-]{36}/pdfs")
 LOGGER = logging.getLogger(__name__)
 
 
@@ -87,6 +89,7 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
         raise ValueError("Set the exact HTTPS application origin.")
     if allowed_upload_hashes and (not ingestion_enabled or preview_interpreter is None or not preview_interpreter.is_absolute()):
         raise ValueError("Approved fixture uploads require a configured absolute PDFium worker path.")
+    parser = Semaphore(1)
 
     @asynccontextmanager
     async def lifespan(app):
@@ -98,9 +101,10 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
         async def drain():
             while not stopped.is_set():
                 try:
-                    processed = await run_in_threadpool(lambda: process_ingestion_job(
-                        pdf_repository, interpreter=preview_interpreter, approved_hashes=allowed_upload_hashes,
-                    ))
+                    async with parser:
+                        processed = await run_in_threadpool(lambda: process_ingestion_job(
+                            pdf_repository, interpreter=preview_interpreter, approved_hashes=allowed_upload_hashes,
+                        ))
                 except DeliveryUnavailable:
                     LOGGER.warning("Staging PDF worker could not reach the queue.")
                     processed = False
@@ -122,7 +126,6 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
     sessions = {}
     logins = Semaphore(2)
     workspace_requests = Semaphore(4)
-    previews = Semaphore(1)
 
     @app.exception_handler(RequestValidationError)
     async def invalid_request(request, error):
@@ -133,19 +136,22 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
         if request.method not in ("GET", "HEAD"):
             if request.headers.get("origin") != origin:
                 return JSONResponse({"error": "Request origin not accepted."}, 403, headers=NO_CACHE)
-            if request.url.path == "/api/cloud/sign-in":
-                if request.headers.get("content-type") != "application/json":
-                    return Response(status_code=415, headers=NO_CACHE)
-                size = request.headers.get("content-length", "")
-                if not size.isascii() or not size.isdecimal() or len(size) > 5 or int(size) > 8192:
-                    return Response(status_code=413, headers=NO_CACHE)
-            else:
+            path = request.url.path
+            if path != "/api/cloud/sign-in":
                 session = current(request)
                 if not session:
                     return JSONResponse({"error": "Sign in to continue."}, 401, headers=NO_CACHE)
                 supplied = request.headers.get("x-rpn-csrf", "")
                 if not supplied.isascii() or not compare_digest(supplied, session.csrf):
                     return JSONResponse({"error": "Request verification failed."}, 403, headers=NO_CACHE)
+            if (request.method in ("POST", "PATCH") and path != "/api/cloud/sign-out"
+                    and PDF_UPLOAD_PATH.fullmatch(path) is None):
+                content_type = request.headers.get("content-type", "").partition(";")[0].strip().lower()
+                if content_type != "application/json":
+                    return Response(status_code=415, headers=NO_CACHE)
+                size = request.headers.get("content-length", "")
+                if not size.isascii() or not size.isdecimal() or len(size) > 5 or int(size) > MAX_JSON_BYTES:
+                    return Response(status_code=413, headers=NO_CACHE)
         response = await call_next(request)
         response.headers.update(NO_CACHE)
         response.headers["Referrer-Policy"] = "no-referrer"
@@ -221,7 +227,8 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
     async def capabilities():
         return {"discovery": discovery is not None, "lexical": lexical_enabled, "ingestion": ingestion_enabled,
                 "fixture_uploads": ingestion_enabled and bool(allowed_upload_hashes),
-                "citation_preview": preview_interpreter is not None, "gemini": research_provider is not None}
+                "citation_preview": preview_interpreter is not None, "gemini": research_provider is not None,
+                "gemini_fixture": APPROVED_PDF_HASH if research_provider is not None else None}
 
     @app.post("/api/cloud/sign-out")
     async def sign_out(request: Request):
@@ -313,7 +320,7 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                         actor, workspace, data.query, purpose="query", consent=True,
                     ))
                     rows = await run_in_threadpool(pdf_repository.search_fixture_vectors, actor, workspace, vector)
-                    dense = [row.model_dump() for row in rows if row.provenance == "authored_fixture"]
+                    dense = [row.model_dump() for row in rows if allows_external_evidence(row)]
                     lexical = [row.model_dump() for row in evidence]
                     results = dense if data.retrieval == "dense" else fuse(lexical, dense, limit=8)
                     return {"mode": "evidence", "answer": "", "evidence": results,
@@ -341,7 +348,7 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                 if not data.allow_external or CITATION_ID.fullmatch(data.citation_id) is None:
                     raise HTTPException(422, "Approve external processing of a valid fixture citation.")
                 citation = await workspace_call(request, workspaces.citation, workspace, data.citation_id)
-                if citation is None or citation.provenance != "authored_fixture":
+                if citation is None or not allows_external_evidence(citation):
                     raise HTTPException(404, "An approved public fixture citation was not found.")
                 try:
                     actor = await run_in_threadpool(pdf_repository.identity, token(request))
@@ -368,7 +375,7 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
             if citation is None:
                 raise HTTPException(404, "Citation not found.")
             try:
-                await wait_for(previews.acquire(), timeout=1)
+                await wait_for(parser.acquire(), timeout=1)
             except TimeoutError:
                 raise HTTPException(429, "Citation preview is busy.") from None
             try:
@@ -380,7 +387,7 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
             except (DeliveryUnavailable, ConfinedExtractionFailed):
                 raise HTTPException(503, "Citation preview is unavailable.") from None
             finally:
-                previews.release()
+                parser.release()
             if preview is None:
                 raise HTTPException(404, "The cited source PDF was not found.")
             return Response(preview, media_type="image/png", headers=NO_CACHE)

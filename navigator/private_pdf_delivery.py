@@ -23,7 +23,7 @@ from navigator.cloud_pdf_storage import MAX_PDF_BYTES
 from navigator.cloud_workspaces import SEARCH_CITATIONS, SupabaseProject, _user_jwt
 
 NO_CACHE = {"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"}
-PDF_HEADERS = NO_CACHE | {"Content-Disposition": 'inline; filename="document.pdf"', "Accept-Ranges": "bytes"}
+PDF_HEADERS = NO_CACHE | {"Accept-Ranges": "bytes", "Cross-Origin-Resource-Policy": "same-origin"}
 MAX_RPC_BYTES = 3 * MAX_PDF_BYTES // 2
 
 
@@ -321,6 +321,8 @@ def private_pdf_router(repository, *, browser_session=None, uploads_enabled=True
             return empty(404)
         start, end = 0, len(data) - 1
         headers = PDF_HEADERS.copy()
+        inline = allowed_upload_hashes is not None and hashlib.sha256(data).hexdigest() in allowed_upload_hashes
+        headers["Content-Disposition"] = f'{"inline" if inline else "attachment"}; filename="document.pdf"'
         status = 200
         if "range" in request.headers:
             bounds = interval(request.headers["range"], len(data))

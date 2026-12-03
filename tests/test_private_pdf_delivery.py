@@ -55,9 +55,12 @@ def test_pdf_routes_recheck_access_and_never_cache_bytes():
         original = client.get(path, headers=owner)
         assert original.content == PDF
         assert original.headers["cache-control"] == NO_CACHE["Cache-Control"]
+        assert original.headers["content-disposition"] == 'attachment; filename="document.pdf"'
+        assert original.headers["cross-origin-resource-policy"] == "same-origin"
         result = client.get(path, headers=owner | {"Range": "bytes=0-4"})
         assert result.status_code == 206 and result.content == b"%PDF-"
         assert result.headers["content-range"] == f"bytes 0-4/{len(PDF)}"
+        assert result.headers["content-disposition"] == original.headers["content-disposition"]
         assert client.get(path, headers=owner | {"Range": "bytes=9999-"}).status_code == 416
         repository.owner = OTHER
         assert client.get(path, headers=owner).status_code == 404

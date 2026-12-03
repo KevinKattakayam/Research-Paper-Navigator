@@ -25,7 +25,6 @@ def main():
         RPN_CLOUD_INGESTION_STATUS_ENABLED="1",
         RPN_CLOUD_LEXICAL_ENABLED="1",
         RPN_CLOUD_GEMINI_FREE_CONFIRMED="0",
-        RPN_CLOUD_DISCOVERY_ENABLED="0",
     )
     uvicorn.run(staging_app(), host="0.0.0.0", port=int(os.environ.get("PORT", "10000")),
                 proxy_headers=False, access_log=False, timeout_keep_alive=5, timeout_graceful_shutdown=20,
