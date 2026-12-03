@@ -1,0 +1,49 @@
+"""Chromium acceptance for the cloud web app against disposable fixture transports."""
+
+import argparse
+from pathlib import Path
+
+from playwright.sync_api import expect, sync_playwright
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("origin")
+    parser.add_argument("--screenshots", type=Path, required=True)
+    parser.add_argument("--browser-executable", default="/usr/bin/google-chrome")
+    args = parser.parse_args()
+    args.screenshots.mkdir(parents=True, exist_ok=True)
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(executable_path=args.browser_executable)
+        for width in (1440, 768, 390):
+            context = browser.new_context(viewport={"width": width, "height": 900}, ignore_https_errors=True)
+            page = context.new_page()
+            page.goto(args.origin)
+            expect(page.get_by_role("heading", name="Your research, in one workspace.")).to_be_visible()
+            page.screenshot(path=args.screenshots / f"login-{width}.png")
+            page.get_by_label("Email").fill("a@example.test")
+            page.get_by_label("Password").fill("fixture")
+            page.get_by_role("button", name="Sign in").click()
+            page.get_by_label("New workspace").fill("Evidence review")
+            page.get_by_role("button", name="Create workspace").click()
+            expect(page.get_by_role("heading", name="Evidence review")).to_be_visible()
+            link = page.get_by_role("link", name="Open PDF 1")
+            expect(link).to_be_visible()
+            pdf = page.request.get(f"{args.origin}{link.get_attribute('href')}", headers={"Range": "bytes=0-4"})
+            assert pdf.status == 206 and pdf.body() == b"%PDF-"
+            page.get_by_label("Theme").select_option("dark")
+            page.get_by_role("button", name="Save settings").click()
+            expect(page.locator("html")).to_have_attribute("data-theme", "dark")
+            page.reload()
+            expect(page.locator("html")).to_have_attribute("data-theme", "dark")
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            page.screenshot(path=args.screenshots / f"workspace-{width}.png", full_page=True)
+            page.get_by_role("button", name="Sign out").click()
+            expect(page.get_by_role("heading", name="Sign in")).to_be_visible()
+            context.close()
+        browser.close()
+    print("Cloud web workspace Chromium checks passed at 1440, 768, and 390 px.")
+
+
+if __name__ == "__main__":
+    main()

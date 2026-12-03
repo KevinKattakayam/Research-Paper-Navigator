@@ -84,12 +84,26 @@ class PrivatePdfRepository(SupabaseProject):
         return None
 
     def _rpc(self, operation, actor, workspace, **params):
-        request = Request(f"{self._origin}/rest/v1/rpc/rpn_private_pdf_{operation}", data=json.dumps({
+        return self._server_rpc(f"rpn_private_pdf_{operation}", {
             "actor_id": str(actor.user_id), "actor_session": str(actor.session_id), "corpus_id": str(workspace), **params,
-        }).encode(), headers={
+        })
+
+    def _server_rpc(self, function, payload):
+        request = Request(f"{self._origin}/rest/v1/rpc/{function}", data=json.dumps(payload).encode(), headers={
             "apikey": self._secret_key, "Content-Type": "application/json", "Cache-Control": "no-store",
         })
         return self._json(request)
+
+    def active_web_session(self, access_token):
+        actor = self.identity(access_token)
+        if actor is None:
+            return False
+        active = self._server_rpc("rpn_cloud_web_session_active", {
+            "actor_id": str(actor.user_id), "actor_session": str(actor.session_id),
+        })
+        if type(active) is not bool:
+            raise DeliveryUnavailable()
+        return active
 
     def put(self, actor, workspace, data):
         result = self._rpc("put", actor, workspace, payload=base64.b64encode(data).decode())
@@ -116,6 +130,26 @@ class PrivatePdfRepository(SupabaseProject):
             raise DeliveryUnavailable()
         return result
 
+    def list_documents(self, actor, workspace):
+        result = self._rpc("list", actor, workspace)
+        if result is None:
+            return None
+        try:
+            if isinstance(result, list) and len(result) <= 8:
+                return [UUID(value) for value in result]
+        except (ValueError, AttributeError, TypeError):
+            pass
+        raise DeliveryUnavailable()
+
+    def publish_evidence(self, actor, workspace, document, manifest):
+        result = self._server_rpc("rpn_publish_private_pdf_evidence", {
+            "actor_id": str(actor.user_id), "actor_session": str(actor.session_id),
+            "corpus_id": str(workspace), "document_id": str(document), "manifest": manifest,
+        })
+        if result is not None and (not isinstance(result, str) or re.fullmatch(r"[a-f0-9]{64}", result) is None):
+            raise DeliveryUnavailable()
+        return result
+
 
 def interval(raw, size):
     match = re.fullmatch(r"bytes=([0-9]{0,10})-([0-9]{0,10})", raw)
@@ -128,7 +162,7 @@ def interval(raw, size):
     return (start, end) if start <= end else None
 
 
-def private_pdf_router(repository):
+def private_pdf_router(repository, *, browser_session=None, uploads_enabled=True, catalogue_enabled=False):
     """Mount only after the private PDF schema and isolated acceptance checks pass."""
     router = APIRouter(prefix="/api/cloud/workspaces/{workspace}/pdfs")
     slots = Semaphore(4)
@@ -145,11 +179,28 @@ def private_pdf_router(repository):
             slots.release()
 
     async def actor(request):
+        if browser_session is not None:
+            token = browser_session(request)
+            return await call(repository.identity, token) if token else None
         scheme, _, token = request.headers.get("authorization", "").partition(" ")
         return await call(repository.identity, token) if scheme.lower() == "bearer" else None
 
     def empty(status):
         return Response(status_code=status, headers=NO_CACHE)
+
+    if catalogue_enabled:
+        @router.get("")
+        async def list_documents(request: WebRequest, workspace: UUID):
+            try:
+                principal = await actor(request)
+                if principal is None:
+                    return empty(401)
+                documents = await call(repository.list_documents, principal, workspace)
+                if documents is None:
+                    return empty(404)
+                return JSONResponse({"documents": [str(document) for document in documents]}, headers=NO_CACHE)
+            except DeliveryUnavailable:
+                return empty(503)
 
     @router.post("")
     async def upload(request: WebRequest, workspace: UUID):
@@ -157,6 +208,8 @@ def private_pdf_router(repository):
             principal = await actor(request)
             if principal is None:
                 return empty(401)
+            if not uploads_enabled:
+                return empty(403)
             if request.headers.get("content-type") != "application/pdf":
                 return empty(415)
             try:

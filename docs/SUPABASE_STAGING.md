@@ -97,6 +97,8 @@ The original fixture run confirmed an authenticated CDN hit after deletion. Pres
 
 Run `python -m evaluation.private_pdf_delivery_acceptance` in the locked development environment. It prompts locally for the staging publishable key and existing temporary backend key, then runs the actual FastAPI router against real Supabase users and byte RPCs. No S3 key or new project is needed. The runner uses generated PDFs and does not parse them. Exact citation binding and end-to-end document ingestion remain separate checks.
 
+The same-origin staging web app requires the reviewed `202612030006_private_pdf_catalogue.sql` proposal before connecting to Supabase. Use the existing staging configuration and set `RPN_CLOUD_WEB_ORIGIN` to the exact HTTPS staging origin. Run `uvicorn navigator.cloud_web:staging_app --factory` behind its staging TLS endpoint. Browser sessions are process-local and expire after 15 minutes. Workspaces, preferences, and listed PDF records are persistent. Publishable and backend credentials are configured only in the server environment. Keep arbitrary upload routes disabled until parser confinement is verified. Use the separate Auth Admin acceptance runner for disposable provisioning.
+
 ### Use existing fixture accounts
 
 In **Authentication → Users**, provision two disposable, confirmed email/password test users with unique passwords. Keep public and anonymous signup disabled. Set these values in your **local staging shell**. The publishable key is the `sb_publishable_…` value from the staging project's **API Keys** page. Do not use the secret key or the service-role key. Never configure these values on the existing Render service during this stage.

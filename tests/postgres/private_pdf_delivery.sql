@@ -19,6 +19,7 @@ do $$
 begin
     if has_function_privilege('public.rpn_private_pdf_read(uuid,uuid,uuid,uuid)', 'EXECUTE')
         or has_function_privilege('rpn_cloud.private_pdf_active_session(uuid,uuid)', 'EXECUTE')
+        or has_function_privilege('public.rpn_private_pdf_list(uuid,uuid,uuid)', 'EXECUTE')
         or has_function_privilege('anon','public.rpn_private_pdf_read(uuid,uuid,uuid,uuid)', 'EXECUTE') then
         raise exception 'browser can call private PDF RPC';
     end if;
@@ -58,6 +59,10 @@ begin
     document := public.rpn_private_pdf_put(owner_id, session_id, workspace, 'JVBERi1maXh0dXJl');
     if document is null or public.rpn_private_pdf_read(owner_id, session_id, workspace, document)
         is distinct from 'JVBERi1maXh0dXJl' then raise exception 'exact owner download failed'; end if;
+    if public.rpn_private_pdf_list(owner_id, session_id, workspace) is distinct from jsonb_build_array(document)
+        or public.rpn_private_pdf_list(other_id, other_session, workspace) is not null then
+        raise exception 'PDF catalogue ownership failed';
+    end if;
     if public.rpn_private_pdf_read(other_id, other_session, workspace, document) is not null
         or public.rpn_private_pdf_read(owner_id, other_session, workspace, document) is not null
         or public.rpn_private_pdf_delete(other_id, other_session, workspace, document) then
@@ -79,6 +84,9 @@ begin
     end if;
     if public.rpn_private_pdf_read(owner_id, session_id, workspace, document) is not null then
         raise exception 'read after deletion returned bytes';
+    end if;
+    if public.rpn_private_pdf_list(owner_id, session_id, workspace) is distinct from '[]'::jsonb then
+        raise exception 'deleted PDF remained in the catalogue';
     end if;
     next_document := public.rpn_private_pdf_put(owner_id, session_id, workspace, 'JVBERi1maXh0dXJl');
     if next_document is null or next_document = document then raise exception 'document ID was reused'; end if;

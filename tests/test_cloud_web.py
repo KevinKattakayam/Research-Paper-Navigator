@@ -1,0 +1,141 @@
+from types import SimpleNamespace
+from uuid import UUID
+
+from fastapi.testclient import TestClient
+
+from navigator.cloud_auth import CloudSession
+from navigator.cloud_web import COOKIE, create_cloud_app
+from navigator.cloud_workspaces import WorkspaceSessionRequired
+
+ORIGIN = "https://localhost"
+PAPER = UUID(int=10)
+WORKSPACE = UUID(int=9)
+
+
+class Auth:
+    def sign_in(self, email, password):
+        if password != "fixture":
+            raise WorkspaceSessionRequired()
+        return CloudSession(UUID(int=1), "owner-token" if email.startswith("a@") else "other-token", "refresh-token")
+
+    def sign_out(self, token):
+        pass
+
+
+class Workspaces:
+    def __init__(self):
+        self.rows = {}
+
+    def list(self, token):
+        return [row for (owner, _), row in self.rows.items() if owner == token]
+
+    def create(self, token, title):
+        self.rows[token, WORKSPACE] = row = {"id": str(WORKSPACE), "title": title, "theme": "system"}
+        return row
+
+    def update(self, token, workspace, title, theme):
+        row = self.rows.get((token, workspace))
+        if row:
+            row.update(title=title, theme=theme)
+        return row
+
+    def delete(self, token, workspace):
+        return self.rows.pop((token, workspace), None) is not None
+
+
+class Pdfs:
+    def __init__(self):
+        self.live = True
+        self.revoked = set()
+
+    def active_web_session(self, token):
+        return token not in self.revoked
+
+    def identity(self, token):
+        return SimpleNamespace(user=token)
+
+    def list_documents(self, actor, workspace):
+        if actor.user == "owner-token" and workspace == WORKSPACE:
+            return [PAPER] if self.live else []
+        return None
+
+    def read(self, actor, workspace, document):
+        if document in (self.list_documents(actor, workspace) or []):
+            return b"%PDF-1.4"
+        return None
+
+    def delete(self, actor, workspace, document):
+        if document in (self.list_documents(actor, workspace) or []):
+            self.live = False
+            return True
+        return False
+
+
+def sign_in(client, email="a@example.test"):
+    response = client.post("/api/cloud/sign-in", json={"email": email, "password": "fixture"},
+                           headers={"Origin": ORIGIN})
+    assert response.status_code == 200
+    return response
+
+
+def test_workspace_routes_require_cookie_origin_and_csrf_and_do_not_return_tokens():
+    app = create_cloud_app(Auth(), Workspaces(), Pdfs(), origin=ORIGIN)
+    with TestClient(app, base_url=ORIGIN) as client:
+        assert client.get("/").status_code == 200
+        assert client.get("/api/cloud/workspaces").status_code == 401
+        login = sign_in(client)
+        assert set(login.json()) == {"csrf"}
+        cookie = login.headers["set-cookie"]
+        assert COOKIE in cookie and all(flag in cookie for flag in ("HttpOnly", "Secure", "SameSite=strict"))
+        assert "owner-token" not in cookie and "refresh-token" not in cookie
+        csrf = login.json()["csrf"]
+        endpoint = "/api/cloud/workspaces"
+        form = {"title": "Research"}
+        assert client.post(endpoint, json=form, headers={"Origin": ORIGIN}).status_code == 403
+        assert client.post(endpoint, json=form, headers={"Origin": "https://other.test", "X-RPN-CSRF": csrf}).status_code == 403
+        headers = {"Origin": ORIGIN, "X-RPN-CSRF": csrf}
+        assert client.post(endpoint, json=form, headers=headers).status_code == 201
+        assert client.patch(f"{endpoint}/{WORKSPACE}", json={"title": "Updated", "theme": "dark"}, headers=headers).status_code == 200
+        assert client.get(endpoint).json()[0]["title"] == "Updated"
+        assert client.post("/api/cloud/sign-out", headers=headers).status_code == 204
+        assert client.get(endpoint).status_code == 401
+
+
+def test_private_pdf_checks_identity_and_blocks_uploads_in_the_web_app():
+    app = create_cloud_app(Auth(), Workspaces(), Pdfs(), origin=ORIGIN)
+    base = f"/api/cloud/workspaces/{WORKSPACE}/pdfs"
+    with TestClient(app, base_url=ORIGIN) as owner, TestClient(app, base_url=ORIGIN) as other:
+        assert owner.get(f"{base}/{PAPER}").status_code == 401
+        login = sign_in(owner)
+        sign_in(other, "b@example.test")
+        headers = {"Origin": ORIGIN, "X-RPN-CSRF": login.json()["csrf"]}
+        assert owner.get(base).json() == {"documents": [str(PAPER)]}
+        assert other.get(base).status_code == 404
+        assert other.get(f"{base}/{PAPER}").status_code == 404
+        result = owner.get(f"{base}/{PAPER}", headers={"Range": "bytes=0-4"})
+        assert result.status_code == 206 and result.content == b"%PDF-"
+        assert result.headers["cache-control"] == "private, no-store"
+        assert owner.post(base, content=b"%PDF-1.4", headers=headers | {"Content-Type": "application/pdf"}).status_code == 403
+        assert owner.delete(f"{base}/{PAPER}", headers=headers).status_code == 204
+        assert owner.get(f"{base}/{PAPER}").status_code == 404
+
+
+def test_invalid_password_is_not_echoed_in_validation_errors():
+    app = create_cloud_app(Auth(), Workspaces(), Pdfs(), origin=ORIGIN)
+    with TestClient(app, base_url=ORIGIN) as client:
+        password = "secret-" * 160
+        result = client.post("/api/cloud/sign-in", json={"email": "a@example.test", "password": password},
+                             headers={"Origin": ORIGIN})
+        assert result.status_code == 422
+        assert "secret-" not in result.text
+
+
+def test_hosted_revocation_invalidates_the_local_workspace_session():
+    pdfs = Pdfs()
+    app = create_cloud_app(Auth(), Workspaces(), pdfs, origin=ORIGIN)
+    with TestClient(app, base_url=ORIGIN) as client:
+        sign_in(client)
+        assert client.get("/api/cloud/workspaces").status_code == 200
+        pdfs.revoked.add("owner-token")
+        assert client.get("/api/cloud/workspaces").status_code == 401
+        assert client.get("/api/cloud/session").json() == {"csrf": None}

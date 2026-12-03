@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Research Paper Navigator</title>
+  <link rel="stylesheet" href="/cloud-assets/workspace.css">
+  <script type="module" src="/cloud-assets/workspace.js"></script>
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">R</span> Research Paper Navigator</a>
+    <button id="sign-out" type="button" hidden>Sign out</button>
+  </header>
+  <main>
+    <section id="sign-in" class="login" aria-labelledby="login-title" hidden>
+      <div><h1 id="login-title">Your research, in one workspace.</h1>
+      <p>Keep your papers organized and open your private library from any browser.</p></div>
+      <form id="sign-in-form">
+        <h2>Sign in</h2>
+        <label>Email<input name="email" type="email" autocomplete="username" required maxlength="254"></label>
+        <label>Password<input name="password" type="password" autocomplete="current-password" required maxlength="1024"></label>
+        <button class="primary" type="submit">Sign in</button>
+        <p class="note">Staging access is available to provisioned accounts.</p>
+      </form>
+    </section>
+    <section id="dashboard" class="dashboard" aria-label="Research dashboard" hidden>
+      <aside>
+        <h2>Workspaces</h2>
+        <nav id="workspaces" aria-label="Workspaces"></nav>
+        <form id="create-workspace">
+          <label for="workspace-name">New workspace</label>
+          <input id="workspace-name" name="title" maxlength="100" required placeholder="Workspace name">
+          <button class="primary" type="submit">Create workspace</button>
+        </form>
+      </aside>
+      <div class="workspace">
+        <h1 id="workspace-title">Research dashboard</h1>
+        <p id="empty-workspaces">Create a workspace to get started.</p>
+        <div id="workspace-detail" hidden>
+          <section aria-labelledby="library-heading">
+            <h2 id="library-heading">Paper library</h2>
+            <p class="note">Uploads will be available after hosted document parsing passes validation.</p>
+            <p id="empty-library" hidden>This workspace has no PDFs yet.</p>
+            <ul id="papers"></ul>
+          </section>
+          <section aria-labelledby="settings-heading">
+            <h2 id="settings-heading">Workspace settings</h2>
+            <form id="workspace-settings">
+              <label>Name<input name="title" maxlength="100" required></label>
+              <label>Theme<select name="theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+              <div class="actions"><button class="primary" type="submit">Save settings</button><button id="delete-workspace" type="button">Delete empty workspace</button></div>
+            </form>
+          </section>
+        </div>
+      </div>
+    </section>
+    <p id="status" class="status" role="status" aria-live="polite"></p>
+  </main>
+</body>
+</html>

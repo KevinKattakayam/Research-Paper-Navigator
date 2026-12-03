@@ -1,0 +1,213 @@
+"""Same-origin staging web application for hosted workspaces and private PDF viewing."""
+
+import os
+from asyncio import Semaphore, wait_for
+from dataclasses import dataclass
+from pathlib import Path
+from secrets import compare_digest, token_urlsafe
+from time import monotonic
+from urllib.parse import urlsplit
+from uuid import UUID
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
+from starlette.exceptions import HTTPException
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from navigator.cloud_auth import CloudAuthUnavailable, CloudSession, SupabaseAuth
+from navigator.cloud_workspaces import (
+    SupabaseWorkspaces, Theme, WorkspaceNotEmpty, WorkspaceQuotaReached, WorkspaceSessionRequired, WorkspaceUnavailable,
+)
+from navigator.private_pdf_delivery import DeliveryUnavailable, NO_CACHE, PrivatePdfRepository, private_pdf_router
+
+STATIC = Path(__file__).parent / "web"
+COOKIE = "__Host-rpn-cloud-session"
+SESSION_SECONDS = 900
+MAX_SESSIONS = 128
+
+
+class Credentials(BaseModel):
+    email: str = Field(min_length=1, max_length=254)
+    password: str = Field(min_length=1, max_length=1024, repr=False)
+
+
+class WorkspaceChange(BaseModel):
+    title: str = Field(min_length=1, max_length=100)
+    theme: Theme = "system"
+
+
+@dataclass(frozen=True)
+class BrowserSession:
+    provider: CloudSession
+    csrf: str
+    expires: float
+
+
+def create_cloud_app(auth, workspaces, pdf_repository, *, origin):
+    address = urlsplit(origin)
+    if address.scheme != "https" or not address.hostname or origin != f"https://{address.netloc}" or address.username:
+        raise ValueError("Set the exact HTTPS application origin.")
+    app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None)
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=[address.hostname])
+    app.mount("/cloud-assets", StaticFiles(directory=STATIC / "cloud_assets"), name="cloud-assets")
+    sessions = {}
+    logins = Semaphore(2)
+    workspace_requests = Semaphore(4)
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid_request(request, error):
+        return JSONResponse({"error": "Check the submitted fields."}, 422, headers=NO_CACHE)
+
+    @app.middleware("http")
+    async def protect(request, call_next):
+        if request.method not in ("GET", "HEAD"):
+            if request.headers.get("origin") != origin:
+                return JSONResponse({"error": "Request origin not accepted."}, 403, headers=NO_CACHE)
+            if request.url.path == "/api/cloud/sign-in":
+                if request.headers.get("content-type") != "application/json":
+                    return Response(status_code=415, headers=NO_CACHE)
+                size = request.headers.get("content-length", "")
+                if not size.isascii() or not size.isdecimal() or len(size) > 5 or int(size) > 8192:
+                    return Response(status_code=413, headers=NO_CACHE)
+            else:
+                session = current(request)
+                if not session:
+                    return JSONResponse({"error": "Sign in to continue."}, 401, headers=NO_CACHE)
+                supplied = request.headers.get("x-rpn-csrf", "")
+                if not supplied.isascii() or not compare_digest(supplied, session.csrf):
+                    return JSONResponse({"error": "Request verification failed."}, 403, headers=NO_CACHE)
+        response = await call_next(request)
+        response.headers.update(NO_CACHE)
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+        )
+        return response
+
+    def current(request):
+        key = request.cookies.get(COOKIE)
+        session = sessions.get(key)
+        if session and session.expires <= monotonic():
+            sessions.pop(key, None)
+            return None
+        return session
+
+    def token(request):
+        session = current(request)
+        return session.provider.access_token if session else None
+
+    @app.get("/")
+    async def index():
+        return FileResponse(STATIC / "cloud.html")
+
+    @app.post("/api/cloud/sign-in")
+    async def sign_in(request: Request, credentials: Credentials):
+        try:
+            await wait_for(logins.acquire(), timeout=1)
+        except TimeoutError:
+            return JSONResponse({"error": "Sign-in is busy. Try again."}, 429)
+        try:
+            provider = await run_in_threadpool(auth.sign_in, credentials.email, credentials.password)
+        except (WorkspaceSessionRequired, ValueError):
+            return JSONResponse({"error": "Sign-in was not accepted."}, 401)
+        except CloudAuthUnavailable:
+            return JSONResponse({"error": "Sign-in is temporarily unavailable."}, 503)
+        finally:
+            logins.release()
+        for key, session in tuple(sessions.items()):
+            if session.expires <= monotonic():
+                sessions.pop(key, None)
+        previous = sessions.pop(request.cookies.get(COOKIE), None)
+        if previous is not None:
+            await revoke(previous)
+        if len(sessions) >= MAX_SESSIONS:
+            await revoke(BrowserSession(provider, "", 0))
+            return JSONResponse({"error": "Session capacity reached. Try again later."}, 503)
+        key, csrf = token_urlsafe(32), token_urlsafe(32)
+        sessions[key] = BrowserSession(provider, csrf, monotonic() + SESSION_SECONDS)
+        response = JSONResponse({"csrf": csrf})
+        response.set_cookie(COOKIE, key, secure=True, httponly=True, samesite="strict", max_age=SESSION_SECONDS)
+        return response
+
+    async def revoke(session):
+        try:
+            await run_in_threadpool(auth.sign_out, session.provider.access_token)
+            return True
+        except WorkspaceSessionRequired:
+            return True
+        except CloudAuthUnavailable:
+            return False
+
+    @app.get("/api/cloud/session")
+    async def session_status(request: Request):
+        session = current(request)
+        return JSONResponse({"csrf": session.csrf} if session else {"csrf": None})
+
+    @app.post("/api/cloud/sign-out")
+    async def sign_out(request: Request):
+        session = sessions.pop(request.cookies.get(COOKIE), None)
+        response = Response(status_code=204)
+        if session and not await revoke(session):
+            response = JSONResponse({"error": "Signed out here. The identity service could not confirm remote sign-out."}, 503)
+        response.delete_cookie(COOKIE, secure=True, httponly=True, samesite="strict")
+        return response
+
+    async def workspace_call(request, method, *args):
+        bearer = token(request)
+        if not bearer:
+            raise HTTPException(401, "Sign in to continue.")
+        try:
+            await wait_for(workspace_requests.acquire(), timeout=1)
+            try:
+                if not await run_in_threadpool(pdf_repository.active_web_session, bearer):
+                    raise WorkspaceSessionRequired()
+                return await run_in_threadpool(method, bearer, *args)
+            finally:
+                workspace_requests.release()
+        except WorkspaceSessionRequired:
+            sessions.pop(request.cookies.get(COOKIE), None)
+            raise HTTPException(401, "Your session has ended. Sign in again.") from None
+        except (WorkspaceNotEmpty, WorkspaceQuotaReached) as error:
+            raise HTTPException(409, str(error)) from None
+        except ValueError:
+            raise HTTPException(422, "Use a workspace name of 1 to 100 characters.") from None
+        except (WorkspaceUnavailable, DeliveryUnavailable, TimeoutError):
+            raise HTTPException(503, "Workspace storage is temporarily unavailable.") from None
+
+    @app.get("/api/cloud/workspaces")
+    async def list_workspaces(request: Request):
+        return await workspace_call(request, workspaces.list)
+
+    @app.post("/api/cloud/workspaces", status_code=201)
+    async def create_workspace(request: Request, data: WorkspaceChange):
+        return await workspace_call(request, workspaces.create, data.title)
+
+    @app.patch("/api/cloud/workspaces/{workspace}")
+    async def update_workspace(request: Request, workspace: UUID, data: WorkspaceChange):
+        result = await workspace_call(request, workspaces.update, workspace, data.title, data.theme)
+        if result is None:
+            raise HTTPException(404, "Workspace not found.")
+        return result
+
+    @app.delete("/api/cloud/workspaces/{workspace}", status_code=204)
+    async def delete_workspace(request: Request, workspace: UUID):
+        if not await workspace_call(request, workspaces.delete, workspace):
+            raise HTTPException(404, "Workspace not found.")
+        return Response(status_code=204)
+
+    app.include_router(private_pdf_router(
+        pdf_repository, browser_session=token, uploads_enabled=False, catalogue_enabled=True,
+    ))
+    return app
+
+
+def staging_app():
+    origin, publishable, secret = (os.environ[name] for name in (
+        "RPN_STAGING_SUPABASE_URL", "RPN_STAGING_SUPABASE_PUBLISHABLE_KEY", "RPN_STAGING_SUPABASE_SECRET_KEY",
+    ))
+    return create_cloud_app(SupabaseAuth(origin, publishable), SupabaseWorkspaces(origin, publishable),
+                            PrivatePdfRepository(origin, publishable, secret), origin=os.environ["RPN_CLOUD_WEB_ORIGIN"])
