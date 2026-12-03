@@ -21,6 +21,12 @@ Optional OCR runs only on image pages with no extracted native text. It recogniz
 
 The HTTP service is for a trusted local user. Network exposure and team deployments depend on identity, workspace isolation, audit and retention controls, abuse limits, and parser isolation. External fetching and model calls require opt-in adapters with their own boundaries. PostgreSQL becomes a candidate when concurrent multi-user workload warrants it. Dense retrieval should be evaluated as a separately configurable adapter before fusion is enabled by default.
 
+## Backend-only cloud PDF pilot
+
+Supabase's authenticated Storage CDN served fixture bytes after the object had been deleted. The opt-in pilot stores bounded PDF bytes in the existing PostgreSQL project and serves them only through FastAPI. Each byte operation checks a verified Auth user, a current session row and current workspace ownership. The SQL byte RPCs require a server-held key and deny direct anonymous and authenticated calls. The staged Storage policy denies browser access to the legacy pilot bucket after it is empty. Existing cached legacy URLs have a separate invalidation lifecycle.
+
+The database allocates eight global 2 MiB slots. Each upload receives a new immutable UUID. Delete atomically clears the PDF bytes and releases its slot while preserving a temporary tombstone for repeat requests. A rolled-back delete preserves the original. Workspace/account removal can cascade to the byte records where no other artifact prevents workspace deletion. The application emits private, no-store responses and supports a single byte range. It buffers up to one bounded PDF per read and streams the response in chunks. Deployments that need larger files or significant read throughput require a separate capacity and security decision. The pilot has no parser or citation binding. Evidence integration, full account deletion orchestration, hosted acceptance and performance tests are release prerequisites.
+
 ## API-first boundary
 
 V2 ships deterministic parsing, rendering, structured inspection and lexical retrieval on ordinary hardware. The legacy ML dependencies are confined to the historical installation manifest. PyMuPDF 1.28.2 provides native PDF primitives. OCR remains an explicitly enabled exception and runs outside routine tests.

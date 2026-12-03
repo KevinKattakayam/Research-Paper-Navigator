@@ -1,0 +1,232 @@
+"""Opt-in backend-only private PDF pilot, with no object/CDN URL in its contract."""
+
+import base64
+import json
+import os
+import re
+from asyncio import Semaphore, wait_for, timeout
+from dataclasses import dataclass
+from http.client import HTTPException
+from urllib.error import HTTPError
+from urllib.request import Request
+from uuid import UUID
+
+from fastapi import APIRouter, FastAPI, Request as WebRequest
+from fastapi.responses import JSONResponse, Response, StreamingResponse
+from starlette.concurrency import run_in_threadpool
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from navigator.cloud_errors import http_diagnostic
+from navigator.cloud_pdf_storage import MAX_PDF_BYTES
+from navigator.cloud_workspaces import SupabaseProject, _user_jwt
+
+NO_CACHE = {"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"}
+PDF_HEADERS = NO_CACHE | {"Content-Disposition": 'inline; filename="document.pdf"', "Accept-Ranges": "bytes"}
+MAX_RPC_BYTES = 3 * MAX_PDF_BYTES // 2
+
+
+class DeliveryUnavailable(RuntimeError):
+    pass
+
+
+class DeliveryQuotaReached(RuntimeError):
+    pass
+
+
+@dataclass(frozen=True)
+class PdfPrincipal:
+    user_id: UUID
+    session_id: UUID
+
+
+class PrivatePdfRepository(SupabaseProject):
+    """Verify user identity via Auth. Only server-held credentials can invoke byte RPCs."""
+
+    def __init__(self, origin, publishable_key, secret_key, *, open_response=None):
+        super().__init__(origin, publishable_key, open_response=open_response)
+        if not re.fullmatch(r"sb_secret_[A-Za-z0-9_-]{12,1024}", secret_key):
+            raise ValueError("Configure the dedicated Supabase backend key.")
+        self._secret_key = secret_key
+
+    def _json(self, request, *, failure_statuses=()):
+        try:
+            with self._open(request, timeout=8) as response:
+                raw = response.read(MAX_RPC_BYTES + 1)
+            if len(raw) <= MAX_RPC_BYTES:
+                return json.loads(raw)
+        except HTTPError as error:
+            status, code = http_diagnostic(error)
+            if status in failure_statuses:
+                return None
+            if code == "P0001":
+                raise DeliveryQuotaReached() from None
+        except (OSError, HTTPException, ValueError):
+            pass
+        raise DeliveryUnavailable()
+
+    def identity(self, access_token):
+        if not _user_jwt(access_token):
+            return None
+        request = Request(f"{self._origin}/auth/v1/user", headers={
+            "apikey": self._key, "Authorization": f"Bearer {access_token}", "Cache-Control": "no-store",
+        })
+        data = self._json(request, failure_statuses=(401, 403))
+        if data is None:
+            return None
+        try:
+            subject = UUID(data["id"])
+            if data.get("is_anonymous") is not True and _user_jwt(access_token, subject=subject):
+                claims = access_token.split(".")[1]
+                decoded = json.loads(base64.urlsafe_b64decode(claims + "=" * (-len(claims) % 4)))
+                return PdfPrincipal(subject, UUID(decoded["session_id"]))
+        except (ValueError, TypeError, KeyError):
+            pass
+        return None
+
+    def _rpc(self, operation, actor, workspace, **params):
+        request = Request(f"{self._origin}/rest/v1/rpc/rpn_private_pdf_{operation}", data=json.dumps({
+            "actor_id": str(actor.user_id), "actor_session": str(actor.session_id), "corpus_id": str(workspace), **params,
+        }).encode(), headers={
+            "apikey": self._secret_key, "Content-Type": "application/json", "Cache-Control": "no-store",
+        })
+        return self._json(request)
+
+    def put(self, actor, workspace, data):
+        result = self._rpc("put", actor, workspace, payload=base64.b64encode(data).decode())
+        try:
+            return UUID(result) if result is not None else None
+        except (ValueError, AttributeError, TypeError):
+            raise DeliveryUnavailable() from None
+
+    def read(self, actor, workspace, document):
+        result = self._rpc("read", actor, workspace, document_id=str(document))
+        if result is None:
+            return None
+        try:
+            raw = base64.b64decode(result.replace("\n", ""), validate=True)
+        except (AttributeError, ValueError):
+            raise DeliveryUnavailable() from None
+        if not raw.startswith(b"%PDF-") or len(raw) > MAX_PDF_BYTES:
+            raise DeliveryUnavailable()
+        return raw
+
+    def delete(self, actor, workspace, document):
+        result = self._rpc("delete", actor, workspace, document_id=str(document))
+        if type(result) is not bool:
+            raise DeliveryUnavailable()
+        return result
+
+
+def interval(raw, size):
+    match = re.fullmatch(r"bytes=([0-9]{0,10})-([0-9]{0,10})", raw)
+    if match is None:
+        return None
+    first, last = match.groups()
+    if not first:
+        return (max(0, size - int(last)), size - 1) if last and int(last) else None
+    start, end = int(first), min(size - 1, int(last)) if last else size - 1
+    return (start, end) if start <= end else None
+
+
+def private_pdf_router(repository):
+    """Mount only after the private PDF schema and isolated acceptance checks pass."""
+    router = APIRouter(prefix="/api/cloud/workspaces/{workspace}/pdfs")
+    slots = Semaphore(4)
+    uploads = Semaphore(2)
+
+    async def call(function, *args):
+        try:
+            await wait_for(slots.acquire(), timeout=1)
+        except TimeoutError:
+            raise DeliveryUnavailable() from None
+        try:
+            return await run_in_threadpool(function, *args)
+        finally:
+            slots.release()
+
+    async def actor(request):
+        scheme, _, token = request.headers.get("authorization", "").partition(" ")
+        return await call(repository.identity, token) if scheme.lower() == "bearer" else None
+
+    def empty(status):
+        return Response(status_code=status, headers=NO_CACHE)
+
+    @router.post("")
+    async def upload(request: WebRequest, workspace: UUID):
+        try:
+            principal = await actor(request)
+            if principal is None:
+                return empty(401)
+            if request.headers.get("content-type") != "application/pdf":
+                return empty(415)
+            try:
+                await wait_for(uploads.acquire(), timeout=1)
+            except TimeoutError:
+                return empty(503)
+            try:
+                body = bytearray()
+                async with timeout(10):
+                    async for chunk in request.stream():
+                        if len(body) + len(chunk) > MAX_PDF_BYTES:
+                            return empty(413)
+                        body.extend(chunk)
+                if not body.startswith(b"%PDF-"):
+                    return empty(422)
+                document = await call(repository.put, principal, workspace, bytes(body))
+            finally:
+                uploads.release()
+            return JSONResponse({"id": str(document)}, status_code=201, headers=NO_CACHE) if document else empty(404)
+        except TimeoutError:
+            return empty(408)
+        except DeliveryQuotaReached:
+            return empty(429)
+        except DeliveryUnavailable:
+            return empty(503)
+
+    @router.get("/{document}")
+    async def download(request: WebRequest, workspace: UUID, document: UUID):
+        try:
+            principal = await actor(request)
+            if principal is None:
+                return empty(401)
+            data = await call(repository.read, principal, workspace, document)
+        except DeliveryUnavailable:
+            return empty(503)
+        if data is None:
+            return empty(404)
+        start, end = 0, len(data) - 1
+        headers = PDF_HEADERS.copy()
+        status = 200
+        if "range" in request.headers:
+            bounds = interval(request.headers["range"], len(data))
+            if bounds is None:
+                return Response(status_code=416, headers=headers | {"Content-Range": f"bytes */{len(data)}"})
+            start, end = bounds
+            headers["Content-Range"] = f"bytes {start}-{end}/{len(data)}"
+            status = 206
+        headers["Content-Length"] = str(end - start + 1)
+        chunks = (data[offset:min(offset + 65536, end + 1)] for offset in range(start, end + 1, 65536))
+        return StreamingResponse(chunks, status_code=status, media_type="application/pdf", headers=headers)
+
+    @router.delete("/{document}")
+    async def delete(request: WebRequest, workspace: UUID, document: UUID):
+        try:
+            principal = await actor(request)
+            if principal is None:
+                return empty(401)
+            return empty(204 if await call(repository.delete, principal, workspace, document) else 404)
+        except DeliveryUnavailable:
+            return empty(503)
+
+    return router
+
+
+def staging_app():
+    """Local staging entry point. The production application does not mount this router."""
+    settings = [os.environ[name] for name in (
+        "RPN_STAGING_SUPABASE_URL", "RPN_STAGING_SUPABASE_PUBLISHABLE_KEY", "RPN_STAGING_SUPABASE_SECRET_KEY",
+    )]
+    app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None)
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
+    app.include_router(private_pdf_router(PrivatePdfRepository(*settings)))
+    return app
