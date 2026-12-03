@@ -21,9 +21,26 @@ async function loadRetrievalStatus() {
     const config = await request("/api/retrieval/status");
     if (config.embedding_status === "configured") {
       byId("semantic-controls").hidden = false;
+      byId("external-consent-label").hidden = false;
       target.textContent = `${config.provider} · ${config.model}`;
     } else {
       target.textContent = config.detail || "Semantic search requires an embedding API configuration.";
+    }
+  } catch (error) {
+    target.textContent = error.message;
+  }
+}
+
+async function loadResearchStatus() {
+  const target = byId("research-status");
+  try {
+    const config = await request("/api/research/status");
+    if (config.status === "configured") {
+      byId("research-controls").hidden = false;
+      byId("external-consent-label").hidden = false;
+      target.textContent = `Research API · ${config.model}`;
+    } else {
+      target.textContent = config.detail || "External research tasks require configuration.";
     }
   } catch (error) {
     target.textContent = error.message;
@@ -148,6 +165,9 @@ function makeMatch(result) {
   const label = [result.filename, `Page ${result.page}`, result.section, extraction].filter(Boolean).join(" · ");
   const link = sourceLink(label, result);
   line.append(excerpt, link);
+  if (result.selection?.length) {
+    line.append(node("small", `Selected by ${result.selection.map((step) => step.stage.replaceAll("_", " ")).join(", ")}`));
+  }
   return line;
 }
 
@@ -312,6 +332,16 @@ byId("search-form").addEventListener("submit", async (event) => {
   const paperIds = byId("scope").value === "selected" ? Array.from(selected) : null;
   const mode = byId("retrieval-mode").value;
   const consent = byId("external-consent").checked;
+  const options = { adaptive: byId("adaptive").checked, parent: byId("expand").checked,
+    balanced: byId("balance").checked, decompose: byId("decompose").checked, rerank: byId("rerank").checked };
+  const title = byId("title-filter").value.trim() || null;
+  const advanced = title || Object.values(options).some(Boolean);
+  if ((options.decompose || options.rerank) && (!consent || !paperIds?.length)) {
+    searchStatus.textContent = "Select papers and allow external processing before using the research API.";
+    return;
+  }
+  options.neighbors = options.parent ? 1 : 0;
+  options.section_priority = options.caption_priority = options.deduplicate = options.adaptive;
   if (paperIds?.length === 0 || paperIds?.length > 100) {
     searchStatus.textContent = "Select between 1 and 100 papers in the library.";
     return;
@@ -324,16 +354,23 @@ byId("search-form").addEventListener("submit", async (event) => {
   const version = ++searchVersion;
   searchStatus.textContent = "Searching the corpus…";
   byId("matches").replaceChildren();
+  byId("context-details").hidden = true;
+  byId("context-matches").replaceChildren();
   clearSource();
   try {
-    const data = await request(mode === "lexical" ? "/api/evidence/search" : "/api/retrieval/search", {
+    const path = advanced ? "/api/retrieval/orchestrate" : mode === "lexical" ? "/api/evidence/search" : "/api/retrieval/search";
+    const data = await request(path, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ query: byId("query").value.trim(), paper_ids: paperIds,
-        section: byId("section-filter").value.trim() || null, mode, allow_external: consent }),
+        section: byId("section-filter").value.trim() || null, mode, allow_external: consent, title, options }),
     });
     if (version !== searchVersion) return;
     byId("matches").replaceChildren(...data.matches.map(makeMatch));
+    if (data.context?.length) {
+      byId("context-matches").replaceChildren(...data.context.map(makeMatch));
+      byId("context-details").hidden = false;
+    }
     searchStatus.textContent = data.matches.length
       ? `${data.matches.length} matching ${data.matches.length === 1 ? "passage" : "passages"}`
       : "No matching evidence in the selected corpus.";
@@ -348,6 +385,8 @@ byId("search-form").addEventListener("submit", async (event) => {
       const fallback = data.effective_mode === "lexical" ? " Showing keyword results." : "";
       searchStatus.textContent = `${explanations[data.reason] || "Semantic retrieval was unavailable."}${fallback}`;
     }
+    if (data.sufficiency === "partial") searchStatus.textContent += " Comparison evidence covers one paper.";
+    if (data.stages?.some((stage) => stage.state === "unavailable")) searchStatus.textContent += " An external refinement was unavailable.";
   } catch (error) {
     if (version === searchVersion) searchStatus.textContent = error.message;
   } finally {
@@ -396,3 +435,4 @@ loadLibrary().catch((error) => { libraryStatus.textContent = error.message; });
 byId("refresh-jobs").addEventListener("click", loadJobs);
 loadJobs();
 loadRetrievalStatus();
+loadResearchStatus();

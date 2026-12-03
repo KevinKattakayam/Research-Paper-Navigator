@@ -1,0 +1,1215 @@
+{
+  "queries": 7,
+  "peak_process_rss_kib": 72548,
+  "results": {
+    "A_BM25": {
+      "status": "measured",
+      "recall_at_5": 1.0,
+      "recall_at_10": 1.0,
+      "mrr": 1.0,
+      "ndcg_at_10": 1.0,
+      "precision": 0.9,
+      "negative_no_results": 2,
+      "negative_cases": 2,
+      "latency_median_ms": 0.449,
+      "resolved_citations": 7,
+      "returned_citations": 7,
+      "usage": {
+        "requests": 0,
+        "estimated_upper_microusd": 0,
+        "reported_usage_cost_microusd": 0,
+        "input_tokens": 0
+      },
+      "cases": [
+        {
+          "name": "fixture-1",
+          "ranked": [
+            "763128e3f5d9272ba1d3299a5db996cd5a2b02951391599ff2acb77bf2e37c7a.1.1"
+          ],
+          "effective_mode": "baseline",
+          "reason": null,
+          "context": [],
+          "gold": [
+            "763128e3f5d9272ba1d3299a5db996cd5a2b02951391599ff2acb77bf2e37c7a.1.1"
+          ],
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 1.0,
+          "ndcg_at_10": 1.0,
+          "precision": 1.0,
+          "evidence_returned": 1,
+          "evidence_resolved": 1,
+          "latency_ms": 1.284,
+          "usage": {
+            "requests": 0,
+            "estimated_upper_microusd": 0,
+            "reported_usage_cost_microusd": 0,
+            "input_tokens": 0
+          }
+        },
+        {
+          "name": "fixture-2",
+          "ranked": [
+            "20348a6e02500699fa6f592dcd5bdd0134c36f6537f565b6c95f55a0110e38fd.1.1",
+            "763128e3f5d9272ba1d3299a5db996cd5a2b02951391599ff2acb77bf2e37c7a.1.1"
+          ],
+          "effective_mode": "baseline",
+          "reason": null,
+          "context": [],
+          "gold": [
+            "20348a6e02500699fa6f592dcd5bdd0134c36f6537f565b6c95f55a0110e38fd.1.1",
+            "763128e3f5d9272ba1d3299a5db996cd5a2b02951391599ff2acb77bf2e37c7a.1.1"
+          ],
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 1.0,
+          "ndcg_at_10": 1.0,
+          "precision": 1.0,
+          "evidence_returned": 2,
+          "evidence_resolved": 2,
+          "latency_ms": 0.477,
+          "usage": {
+            "requests": 0,
+            "estimated_upper_microusd": 0,
+            "reported_usage_cost_microusd": 0,
+            "input_tokens": 0
+          }
+        },
+        {
+          "name": "fixture-3",
+          "ranked": [
+            "633821092904a2bc8d43208ddc055ed309c702fd0b6ad420176daec776a73e8b.1.1"
+          ],
+          "effective_mode": "baseline",
+          "reason": null,
+          "context": [],
+          "gold": [
+            "633821092904a2bc8d43208ddc055ed309c702fd0b6ad420176daec776a73e8b.1.1"
+          ],
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 1.0,
+          "ndcg_at_10": 1.0,
+          "precision": 1.0,
+          "evidence_returned": 1,
+          "evidence_resolved": 1,
+          "latency_ms": 0.45,
+          "usage": {
+            "requests": 0,
+            "estimated_upper_microusd": 0,
+            "reported_usage_cost_microusd": 0,
+            "input_tokens": 0
+          }
+        },
+        {
+          "name": "fixture-4",
+          "ranked": [
+            "763128e3f5d9272ba1d3299a5db996cd5a2b02951391599ff2acb77bf2e37c7a.1.1",
+            "20348a6e02500699fa6f592dcd5bdd0134c36f6537f565b6c95f55a0110e38fd.1.1"
+          ],
+          "effective_mode": "baseline",
+          "reason": null,
+          "context": [],
+          "gold": [
+            "763128e3f5d9272ba1d3299a5db996cd5a2b02951391599ff2acb77bf2e37c7a.1.1"
+          ],
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 1.0,
+          "ndcg_at_10": 1.0,
+          "precision": 0.5,
+          "evidence_returned": 2,
+          "evidence_resolved": 2,
+          "latency_ms": 0.449,
+          "usage": {
+            "requests": 0,
+            "estimated_upper_microusd": 0,
+            "reported_usage_cost_microusd": 0,
+            "input_tokens": 0
+          }
+        },
+        {
+          "name": "fixture-5",
+          "ranked": [
+            "20348a6e02500699fa6f592dcd5bdd0134c36f6537f565b6c95f55a0110e38fd.1.1"
+          ],
+          "effective_mode": "baseline",
+          "reason": null,
+          "context": [],
+          "gold": [
+            "20348a6e02500699fa6f592dcd5bdd0134c36f6537f565b6c95f55a0110e38fd.1.1"
+          ],
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 1.0,
+          "ndcg_at_10": 1.0,
+          "precision": 1.0,
+          "evidence_returned": 1,
+          "evidence_resolved": 1,
+          "latency_ms": 0.426,
+          "usage": {
+            "requests": 0,
+            "estimated_upper_microusd": 0,
+            "reported_usage_cost_microusd": 0,
+            "input_tokens": 0
+          }
+        },
+        {
+          "name": "fixture-6",
+          "ranked": [],
+          "effective_mode": "baseline",
+          "reason": null,
+          "context": [],
+          "gold": [],
+          "recall_at_5": null,
+          "recall_at_10": null,
+          "mrr": null,
+          "ndcg_at_10": null,
+          "precision": 0.0,
+          "evidence_returned": 0,
+          "evidence_resolved": 0,
+          "latency_ms": 0.34,
+          "usage": {
+            "requests": 0,
+            "estimated_upper_microusd": 0,
+            "reported_usage_cost_microusd": 0,
+            "input_tokens": 0
+          }
+        },
+        {
+          "name": "fixture-7",
+          "ranked": [],
+          "effective_mode": "baseline",
+          "reason": null,
+          "context": [],
+          "gold": [],
+          "recall_at_5": null,
+          "recall_at_10": null,
+          "mrr": null,
+          "ndcg_at_10": null,
+          "precision": 0.0,
+          "evidence_returned": 0,
+          "evidence_resolved": 0,
+          "latency_ms": 0.376,
+          "usage": {
+            "requests": 0,
+            "estimated_upper_microusd": 0,
+            "reported_usage_cost_microusd": 0,
+            "input_tokens": 0
+          }
+        }
+      ]
+    },
+    "B_semantic": {
+      "status": "measured",
+      "recall_at_5": 1.0,
+      "recall_at_10": 1.0,
+      "mrr": 0.7667,
+      "ndcg_at_10": 0.8262,
+      "precision": 0.6667,
+      "negative_no_results": 1,
+      "negative_cases": 2,
+      "latency_median_ms": 6.116,
+      "resolved_citations": 11,
+      "returned_citations": 11,
+      "usage": {
+        "requests": 5,
+        "estimated_upper_microusd": 5,
+        "reported_usage_cost_microusd": 5,
+        "input_tokens": 5
+      },
+      "cases": [
+        {
+          "name": "fixture-1",
+          "ranked": [
+            "763128e3f5d9272ba1d3299a5db996cd5a2b02951391599ff2acb77bf2e37c7a.1.1",
+            "20348a6e02500699fa6f592dcd5bdd0134c36f6537f565b6c95f55a0110e38fd.1.1"
+          ],
+          "effective_mode": "dense",
+          "reason": null,
+          "context": [],
+          "gold": [
+            "763128e3f5d9272ba1d3299a5db996cd5a2b02951391599ff2acb77bf2e37c7a.1.1"
+          ],
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 1.0,
+          "ndcg_at_10": 1.0,
+          "precision": 0.5,
+          "evidence_returned": 2,
+          "evidence_resolved": 2,
+          "latency_ms": 6.608,
+          "usage": {
+            "requests": 1,
+            "estimated_upper_microusd": 1,
+            "reported_usage_cost_microusd": 1,
+            "input_tokens": 1
+          }
+        },
+        {
+          "name": "fixture-2",
+          "ranked": [
+            "20348a6e02500699fa6f592dcd5bdd0134c36f6537f565b6c95f55a0110e38fd.1.1",
+            "763128e3f5d9272ba1d3299a5db996cd5a2b02951391599ff2acb77bf2e37c7a.1.1"
+          ],
+          "effective_mode": "dense",
+          "reason": null,
+          "context": [],
+          "gold": [
+            "20348a6e02500699fa6f592dcd5bdd0134c36f6537f565b6c95f55a0110e38fd.1.1",
+            "763128e3f5d9272ba1d3299a5db996cd5a2b02951391599ff2acb77bf2e37c7a.1.1"
+          ],
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 1.0,
+          "ndcg_at_10": 1.0,
+          "precision": 1.0,
+          "evidence_returned": 2,
+          "evidence_resolved": 2,
+          "latency_ms": 6.116,
+          "usage": {
+            "requests": 1,
+            "estimated_upper_microusd": 1,
+            "reported_usage_cost_microusd": 1,
+            "input_tokens": 1
+          }
+        },
+        {
+          "name": "fixture-3",
+          "ranked": [
+            "763128e3f5d9272ba1d3299a5db996cd5a2b02951391599ff2acb77bf2e37c7a.1.1",
+            "20348a6e02500699fa6f592dcd5bdd0134c36f6537f565b6c95f55a0110e38fd.1.1",
+            "633821092904a2bc8d43208ddc055ed309c702fd0b6ad420176daec776a73e8b.1.1"
+          ],
+          "effective_mode": "dense",
+          "reason": null,
+          "context": [],
+          "gold": [
+            "633821092904a2bc8d43208ddc055ed309c702fd0b6ad420176daec776a73e8b.1.1"
+          ],
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 0.3333333333333333,
+          "ndcg_at_10": 0.5,
+          "precision": 0.3333333333333333,
+          "evidence_returned": 3,
+          "evidence_resolved": 3,
+          "latency_ms": 5.914,
+          "usage": {
+            "requests": 1,
+            "estimated_upper_microusd": 1,
+            "reported_usage_cost_microusd": 1,
+            "input_tokens": 1
+          }
+        },
+        {
+          "name": "fixture-4",
+          "ranked": [
+            "20348a6e02500699fa6f592dcd5bdd0134c36f6537f565b6c95f55a0110e38fd.1.1",
+            "763128e3f5d9272ba1d3299a5db996cd5a2b02951391599ff2acb77bf2e37c7a.1.1"
+          ],
+          "effective_mode": "dense",
+          "reason": null,
+          "context": [],
+          "gold": [
+            "763128e3f5d9272ba1d3299a5db996cd5a2b02951391599ff2acb77bf2e37c7a.1.1"
+          ],
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 0.5,
+          "ndcg_at_10": 0.6309297535714575,
+          "precision": 0.5,
+          "evidence_returned": 2,
+          "evidence_resolved": 2,
+          "latency_ms": 6.73,
+          "usage": {
+            "requests": 1,
+            "estimated_upper_microusd": 1,
+            "reported_usage_cost_microusd": 1,
+            "input_tokens": 1
+          }
+        },
+        {
+          "name": "fixture-5",
+          "ranked": [
+            "20348a6e02500699fa6f592dcd5bdd0134c36f6537f565b6c95f55a0110e38fd.1.1"
+          ],
+          "effective_mode": "dense",
+          "reason": null,
+          "context": [],
+          "gold": [
+            "20348a6e02500699fa6f592dcd5bdd0134c36f6537f565b6c95f55a0110e38fd.1.1"
+          ],
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 1.0,
+          "ndcg_at_10": 1.0,
+          "precision": 1.0,
+          "evidence_returned": 1,
+          "evidence_resolved": 1,
+          "latency_ms": 0.712,
+          "usage": {
+            "requests": 0,
+            "estimated_upper_microusd": 0,
+            "reported_usage_cost_microusd": 0,
+            "input_tokens": 0
+          }
+        },
+        {
+          "name": "fixture-6",
+          "ranked": [
+            "633821092904a2bc8d43208ddc055ed309c702fd0b6ad420176daec776a73e8b.1.1"
+          ],
+          "effective_mode": "dense",
+          "reason": null,
+          "context": [],
+          "gold": [],
+          "recall_at_5": null,
+          "recall_at_10": null,
+          "mrr": null,
+          "ndcg_at_10": null,
+          "precision": 0.0,
+          "evidence_returned": 1,
+          "evidence_resolved": 1,
+          "latency_ms": 7.687,
+          "usage": {
+            "requests": 1,
+            "estimated_upper_microusd": 1,
+            "reported_usage_cost_microusd": 1,
+            "input_tokens": 1
+          }
+        },
+        {
+          "name": "fixture-7",
+          "ranked": [],
+          "effective_mode": "dense",
+          "reason": null,
+          "context": [],
+          "gold": [],
+          "recall_at_5": null,
+          "recall_at_10": null,
+          "mrr": null,
+          "ndcg_at_10": null,
+          "precision": 0.0,
+          "evidence_returned": 0,
+          "evidence_resolved": 0,
+          "latency_ms": 0.702,
+          "usage": {
+            "requests": 0,
+            "estimated_upper_microusd": 0,
+            "reported_usage_cost_microusd": 0,
+            "input_tokens": 0
+          }
+        }
+      ]
+    },
+    "C_RRF": {
+      "status": "measured",
+      "recall_at_5": 1.0,
+      "recall_at_10": 1.0,
+      "mrr": 0.9,
+      "ndcg_at_10": 0.9262,
+      "precision": 0.6667,
+      "negative_no_results": 1,
+      "negative_cases": 2,
+      "latency_median_ms": 7.467,
+      "resolved_citations": 11,
+      "returned_citations": 11,
+      "usage": {
+        "requests": 5,
+        "estimated_upper_microusd": 5,
+        "reported_usage_cost_microusd": 5,
+        "input_tokens": 5
+      },
+      "cases": [
+        {
+          "name": "fixture-1",
+          "ranked": [
+            "763128e3f5d9272ba1d3299a5db996cd5a2b02951391599ff2acb77bf2e37c7a.1.1",
+            "20348a6e02500699fa6f592dcd5bdd0134c36f6537f565b6c95f55a0110e38fd.1.1"
+          ],
+          "effective_mode": "hybrid",
+          "reason": null,
+          "context": [],
+          "gold": [
+            "763128e3f5d9272ba1d3299a5db996cd5a2b02951391599ff2acb77bf2e37c7a.1.1"
+          ],
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 1.0,
+          "ndcg_at_10": 1.0,
+          "precision": 0.5,
+          "evidence_returned": 2,
+          "evidence_resolved": 2,
+          "latency_ms": 7.467,
+          "usage": {
+            "requests": 1,
+            "estimated_upper_microusd": 1,
+            "reported_usage_cost_microusd": 1,
+            "input_tokens": 1
+          }
+        },
+        {
+          "name": "fixture-2",
+          "ranked": [
+            "20348a6e02500699fa6f592dcd5bdd0134c36f6537f565b6c95f55a0110e38fd.1.1",
+            "763128e3f5d9272ba1d3299a5db996cd5a2b02951391599ff2acb77bf2e37c7a.1.1"
+          ],
+          "effective_mode": "hybrid",
+          "reason": null,
+          "context": [],
+          "gold": [
+            "20348a6e02500699fa6f592dcd5bdd0134c36f6537f565b6c95f55a0110e38fd.1.1",
+            "763128e3f5d9272ba1d3299a5db996cd5a2b02951391599ff2acb77bf2e37c7a.1.1"
+          ],
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 1.0,
+          "ndcg_at_10": 1.0,
+          "precision": 1.0,
+          "evidence_returned": 2,
+          "evidence_resolved": 2,
+          "latency_ms": 7.449,
+          "usage": {
+            "requests": 1,
+            "estimated_upper_microusd": 1,
+            "reported_usage_cost_microusd": 1,
+            "input_tokens": 1
+          }
+        },
+        {
+          "name": "fixture-3",
+          "ranked": [
+            "633821092904a2bc8d43208ddc055ed309c702fd0b6ad420176daec776a73e8b.1.1",
+            "763128e3f5d9272ba1d3299a5db996cd5a2b02951391599ff2acb77bf2e37c7a.1.1",
+            "20348a6e02500699fa6f592dcd5bdd0134c36f6537f565b6c95f55a0110e38fd.1.1"
+          ],
+          "effective_mode": "hybrid",
+          "reason": null,
+          "context": [],
+          "gold": [
+            "633821092904a2bc8d43208ddc055ed309c702fd0b6ad420176daec776a73e8b.1.1"
+          ],
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 1.0,
+          "ndcg_at_10": 1.0,
+          "precision": 0.3333333333333333,
+          "evidence_returned": 3,
+          "evidence_resolved": 3,
+          "latency_ms": 8.42,
+          "usage": {
+            "requests": 1,
+            "estimated_upper_microusd": 1,
+            "reported_usage_cost_microusd": 1,
+            "input_tokens": 1
+          }
+        },
+        {
+          "name": "fixture-4",
+          "ranked": [
+            "20348a6e02500699fa6f592dcd5bdd0134c36f6537f565b6c95f55a0110e38fd.1.1",
+            "763128e3f5d9272ba1d3299a5db996cd5a2b02951391599ff2acb77bf2e37c7a.1.1"
+          ],
+          "effective_mode": "hybrid",
+          "reason": null,
+          "context": [],
+          "gold": [
+            "763128e3f5d9272ba1d3299a5db996cd5a2b02951391599ff2acb77bf2e37c7a.1.1"
+          ],
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 0.5,
+          "ndcg_at_10": 0.6309297535714575,
+          "precision": 0.5,
+          "evidence_returned": 2,
+          "evidence_resolved": 2,
+          "latency_ms": 7.756,
+          "usage": {
+            "requests": 1,
+            "estimated_upper_microusd": 1,
+            "reported_usage_cost_microusd": 1,
+            "input_tokens": 1
+          }
+        },
+        {
+          "name": "fixture-5",
+          "ranked": [
+            "20348a6e02500699fa6f592dcd5bdd0134c36f6537f565b6c95f55a0110e38fd.1.1"
+          ],
+          "effective_mode": "hybrid",
+          "reason": null,
+          "context": [],
+          "gold": [
+            "20348a6e02500699fa6f592dcd5bdd0134c36f6537f565b6c95f55a0110e38fd.1.1"
+          ],
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 1.0,
+          "ndcg_at_10": 1.0,
+          "precision": 1.0,
+          "evidence_returned": 1,
+          "evidence_resolved": 1,
+          "latency_ms": 1.573,
+          "usage": {
+            "requests": 0,
+            "estimated_upper_microusd": 0,
+            "reported_usage_cost_microusd": 0,
+            "input_tokens": 0
+          }
+        },
+        {
+          "name": "fixture-6",
+          "ranked": [
+            "633821092904a2bc8d43208ddc055ed309c702fd0b6ad420176daec776a73e8b.1.1"
+          ],
+          "effective_mode": "hybrid",
+          "reason": null,
+          "context": [],
+          "gold": [],
+          "recall_at_5": null,
+          "recall_at_10": null,
+          "mrr": null,
+          "ndcg_at_10": null,
+          "precision": 0.0,
+          "evidence_returned": 1,
+          "evidence_resolved": 1,
+          "latency_ms": 9.333,
+          "usage": {
+            "requests": 1,
+            "estimated_upper_microusd": 1,
+            "reported_usage_cost_microusd": 1,
+            "input_tokens": 1
+          }
+        },
+        {
+          "name": "fixture-7",
+          "ranked": [],
+          "effective_mode": "hybrid",
+          "reason": null,
+          "context": [],
+          "gold": [],
+          "recall_at_5": null,
+          "recall_at_10": null,
+          "mrr": null,
+          "ndcg_at_10": null,
+          "precision": 0.0,
+          "evidence_returned": 0,
+          "evidence_resolved": 0,
+          "latency_ms": 1.618,
+          "usage": {
+            "requests": 0,
+            "estimated_upper_microusd": 0,
+            "reported_usage_cost_microusd": 0,
+            "input_tokens": 0
+          }
+        }
+      ]
+    },
+    "D_section_context": {
+      "status": "measured",
+      "recall_at_5": 1.0,
+      "recall_at_10": 1.0,
+      "mrr": 0.9,
+      "ndcg_at_10": 0.9262,
+      "precision": 0.6667,
+      "negative_no_results": 1,
+      "negative_cases": 2,
+      "latency_median_ms": 8.991,
+      "resolved_citations": 11,
+      "returned_citations": 11,
+      "usage": {
+        "requests": 5,
+        "estimated_upper_microusd": 5,
+        "reported_usage_cost_microusd": 5,
+        "input_tokens": 5
+      },
+      "cases": [
+        {
+          "name": "fixture-1",
+          "ranked": [
+            "763128e3f5d9272ba1d3299a5db996cd5a2b02951391599ff2acb77bf2e37c7a.1.1",
+            "20348a6e02500699fa6f592dcd5bdd0134c36f6537f565b6c95f55a0110e38fd.1.1"
+          ],
+          "effective_mode": "hybrid",
+          "reason": null,
+          "context": [],
+          "gold": [
+            "763128e3f5d9272ba1d3299a5db996cd5a2b02951391599ff2acb77bf2e37c7a.1.1"
+          ],
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 1.0,
+          "ndcg_at_10": 1.0,
+          "precision": 0.5,
+          "evidence_returned": 2,
+          "evidence_resolved": 2,
+          "latency_ms": 10.516,
+          "usage": {
+            "requests": 1,
+            "estimated_upper_microusd": 1,
+            "reported_usage_cost_microusd": 1,
+            "input_tokens": 1
+          }
+        },
+        {
+          "name": "fixture-2",
+          "ranked": [
+            "20348a6e02500699fa6f592dcd5bdd0134c36f6537f565b6c95f55a0110e38fd.1.1",
+            "763128e3f5d9272ba1d3299a5db996cd5a2b02951391599ff2acb77bf2e37c7a.1.1"
+          ],
+          "effective_mode": "hybrid",
+          "reason": null,
+          "context": [],
+          "gold": [
+            "20348a6e02500699fa6f592dcd5bdd0134c36f6537f565b6c95f55a0110e38fd.1.1",
+            "763128e3f5d9272ba1d3299a5db996cd5a2b02951391599ff2acb77bf2e37c7a.1.1"
+          ],
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 1.0,
+          "ndcg_at_10": 1.0,
+          "precision": 1.0,
+          "evidence_returned": 2,
+          "evidence_resolved": 2,
+          "latency_ms": 9.775,
+          "usage": {
+            "requests": 1,
+            "estimated_upper_microusd": 1,
+            "reported_usage_cost_microusd": 1,
+            "input_tokens": 1
+          }
+        },
+        {
+          "name": "fixture-3",
+          "ranked": [
+            "633821092904a2bc8d43208ddc055ed309c702fd0b6ad420176daec776a73e8b.1.1",
+            "763128e3f5d9272ba1d3299a5db996cd5a2b02951391599ff2acb77bf2e37c7a.1.1",
+            "20348a6e02500699fa6f592dcd5bdd0134c36f6537f565b6c95f55a0110e38fd.1.1"
+          ],
+          "effective_mode": "hybrid",
+          "reason": null,
+          "context": [],
+          "gold": [
+            "633821092904a2bc8d43208ddc055ed309c702fd0b6ad420176daec776a73e8b.1.1"
+          ],
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 1.0,
+          "ndcg_at_10": 1.0,
+          "precision": 0.3333333333333333,
+          "evidence_returned": 3,
+          "evidence_resolved": 3,
+          "latency_ms": 10.294,
+          "usage": {
+            "requests": 1,
+            "estimated_upper_microusd": 1,
+            "reported_usage_cost_microusd": 1,
+            "input_tokens": 1
+          }
+        },
+        {
+          "name": "fixture-4",
+          "ranked": [
+            "20348a6e02500699fa6f592dcd5bdd0134c36f6537f565b6c95f55a0110e38fd.1.1",
+            "763128e3f5d9272ba1d3299a5db996cd5a2b02951391599ff2acb77bf2e37c7a.1.1"
+          ],
+          "effective_mode": "hybrid",
+          "reason": null,
+          "context": [],
+          "gold": [
+            "763128e3f5d9272ba1d3299a5db996cd5a2b02951391599ff2acb77bf2e37c7a.1.1"
+          ],
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 0.5,
+          "ndcg_at_10": 0.6309297535714575,
+          "precision": 0.5,
+          "evidence_returned": 2,
+          "evidence_resolved": 2,
+          "latency_ms": 8.991,
+          "usage": {
+            "requests": 1,
+            "estimated_upper_microusd": 1,
+            "reported_usage_cost_microusd": 1,
+            "input_tokens": 1
+          }
+        },
+        {
+          "name": "fixture-5",
+          "ranked": [
+            "20348a6e02500699fa6f592dcd5bdd0134c36f6537f565b6c95f55a0110e38fd.1.1"
+          ],
+          "effective_mode": "hybrid",
+          "reason": null,
+          "context": [],
+          "gold": [
+            "20348a6e02500699fa6f592dcd5bdd0134c36f6537f565b6c95f55a0110e38fd.1.1"
+          ],
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 1.0,
+          "ndcg_at_10": 1.0,
+          "precision": 1.0,
+          "evidence_returned": 1,
+          "evidence_resolved": 1,
+          "latency_ms": 2.076,
+          "usage": {
+            "requests": 0,
+            "estimated_upper_microusd": 0,
+            "reported_usage_cost_microusd": 0,
+            "input_tokens": 0
+          }
+        },
+        {
+          "name": "fixture-6",
+          "ranked": [
+            "633821092904a2bc8d43208ddc055ed309c702fd0b6ad420176daec776a73e8b.1.1"
+          ],
+          "effective_mode": "hybrid",
+          "reason": null,
+          "context": [],
+          "gold": [],
+          "recall_at_5": null,
+          "recall_at_10": null,
+          "mrr": null,
+          "ndcg_at_10": null,
+          "precision": 0.0,
+          "evidence_returned": 1,
+          "evidence_resolved": 1,
+          "latency_ms": 8.336,
+          "usage": {
+            "requests": 1,
+            "estimated_upper_microusd": 1,
+            "reported_usage_cost_microusd": 1,
+            "input_tokens": 1
+          }
+        },
+        {
+          "name": "fixture-7",
+          "ranked": [],
+          "effective_mode": "hybrid",
+          "reason": null,
+          "context": [],
+          "gold": [],
+          "recall_at_5": null,
+          "recall_at_10": null,
+          "mrr": null,
+          "ndcg_at_10": null,
+          "precision": 0.0,
+          "evidence_returned": 0,
+          "evidence_resolved": 0,
+          "latency_ms": 1.357,
+          "usage": {
+            "requests": 0,
+            "estimated_upper_microusd": 0,
+            "reported_usage_cost_microusd": 0,
+            "input_tokens": 0
+          }
+        }
+      ]
+    },
+    "E_API_rerank": {
+      "status": "measured",
+      "recall_at_5": 1.0,
+      "recall_at_10": 1.0,
+      "mrr": 0.7667,
+      "ndcg_at_10": 0.8262,
+      "precision": 0.6667,
+      "negative_no_results": 1,
+      "negative_cases": 2,
+      "latency_median_ms": 15.505,
+      "resolved_citations": 11,
+      "returned_citations": 11,
+      "usage": {
+        "requests": 11,
+        "estimated_upper_microusd": 11,
+        "reported_usage_cost_microusd": 11,
+        "input_tokens": 605
+      },
+      "cases": [
+        {
+          "name": "fixture-1",
+          "ranked": [
+            "20348a6e02500699fa6f592dcd5bdd0134c36f6537f565b6c95f55a0110e38fd.1.1",
+            "763128e3f5d9272ba1d3299a5db996cd5a2b02951391599ff2acb77bf2e37c7a.1.1"
+          ],
+          "effective_mode": "hybrid",
+          "reason": null,
+          "context": [],
+          "gold": [
+            "763128e3f5d9272ba1d3299a5db996cd5a2b02951391599ff2acb77bf2e37c7a.1.1"
+          ],
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 0.5,
+          "ndcg_at_10": 0.6309297535714575,
+          "precision": 0.5,
+          "evidence_returned": 2,
+          "evidence_resolved": 2,
+          "latency_ms": 17.06,
+          "usage": {
+            "requests": 2,
+            "estimated_upper_microusd": 2,
+            "reported_usage_cost_microusd": 2,
+            "input_tokens": 101
+          }
+        },
+        {
+          "name": "fixture-2",
+          "ranked": [
+            "763128e3f5d9272ba1d3299a5db996cd5a2b02951391599ff2acb77bf2e37c7a.1.1",
+            "20348a6e02500699fa6f592dcd5bdd0134c36f6537f565b6c95f55a0110e38fd.1.1"
+          ],
+          "effective_mode": "hybrid",
+          "reason": null,
+          "context": [],
+          "gold": [
+            "20348a6e02500699fa6f592dcd5bdd0134c36f6537f565b6c95f55a0110e38fd.1.1",
+            "763128e3f5d9272ba1d3299a5db996cd5a2b02951391599ff2acb77bf2e37c7a.1.1"
+          ],
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 1.0,
+          "ndcg_at_10": 1.0,
+          "precision": 1.0,
+          "evidence_returned": 2,
+          "evidence_resolved": 2,
+          "latency_ms": 14.444,
+          "usage": {
+            "requests": 2,
+            "estimated_upper_microusd": 2,
+            "reported_usage_cost_microusd": 2,
+            "input_tokens": 101
+          }
+        },
+        {
+          "name": "fixture-3",
+          "ranked": [
+            "20348a6e02500699fa6f592dcd5bdd0134c36f6537f565b6c95f55a0110e38fd.1.1",
+            "763128e3f5d9272ba1d3299a5db996cd5a2b02951391599ff2acb77bf2e37c7a.1.1",
+            "633821092904a2bc8d43208ddc055ed309c702fd0b6ad420176daec776a73e8b.1.1"
+          ],
+          "effective_mode": "hybrid",
+          "reason": null,
+          "context": [],
+          "gold": [
+            "633821092904a2bc8d43208ddc055ed309c702fd0b6ad420176daec776a73e8b.1.1"
+          ],
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 0.3333333333333333,
+          "ndcg_at_10": 0.5,
+          "precision": 0.3333333333333333,
+          "evidence_returned": 3,
+          "evidence_resolved": 3,
+          "latency_ms": 15.505,
+          "usage": {
+            "requests": 2,
+            "estimated_upper_microusd": 2,
+            "reported_usage_cost_microusd": 2,
+            "input_tokens": 101
+          }
+        },
+        {
+          "name": "fixture-4",
+          "ranked": [
+            "763128e3f5d9272ba1d3299a5db996cd5a2b02951391599ff2acb77bf2e37c7a.1.1",
+            "20348a6e02500699fa6f592dcd5bdd0134c36f6537f565b6c95f55a0110e38fd.1.1"
+          ],
+          "effective_mode": "hybrid",
+          "reason": null,
+          "context": [],
+          "gold": [
+            "763128e3f5d9272ba1d3299a5db996cd5a2b02951391599ff2acb77bf2e37c7a.1.1"
+          ],
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 1.0,
+          "ndcg_at_10": 1.0,
+          "precision": 0.5,
+          "evidence_returned": 2,
+          "evidence_resolved": 2,
+          "latency_ms": 16.003,
+          "usage": {
+            "requests": 2,
+            "estimated_upper_microusd": 2,
+            "reported_usage_cost_microusd": 2,
+            "input_tokens": 101
+          }
+        },
+        {
+          "name": "fixture-5",
+          "ranked": [
+            "20348a6e02500699fa6f592dcd5bdd0134c36f6537f565b6c95f55a0110e38fd.1.1"
+          ],
+          "effective_mode": "hybrid",
+          "reason": null,
+          "context": [],
+          "gold": [
+            "20348a6e02500699fa6f592dcd5bdd0134c36f6537f565b6c95f55a0110e38fd.1.1"
+          ],
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 1.0,
+          "ndcg_at_10": 1.0,
+          "precision": 1.0,
+          "evidence_returned": 1,
+          "evidence_resolved": 1,
+          "latency_ms": 9.178,
+          "usage": {
+            "requests": 1,
+            "estimated_upper_microusd": 1,
+            "reported_usage_cost_microusd": 1,
+            "input_tokens": 100
+          }
+        },
+        {
+          "name": "fixture-6",
+          "ranked": [
+            "633821092904a2bc8d43208ddc055ed309c702fd0b6ad420176daec776a73e8b.1.1"
+          ],
+          "effective_mode": "hybrid",
+          "reason": null,
+          "context": [],
+          "gold": [],
+          "recall_at_5": null,
+          "recall_at_10": null,
+          "mrr": null,
+          "ndcg_at_10": null,
+          "precision": 0.0,
+          "evidence_returned": 1,
+          "evidence_resolved": 1,
+          "latency_ms": 16.082,
+          "usage": {
+            "requests": 2,
+            "estimated_upper_microusd": 2,
+            "reported_usage_cost_microusd": 2,
+            "input_tokens": 101
+          }
+        },
+        {
+          "name": "fixture-7",
+          "ranked": [],
+          "effective_mode": "hybrid",
+          "reason": null,
+          "context": [],
+          "gold": [],
+          "recall_at_5": null,
+          "recall_at_10": null,
+          "mrr": null,
+          "ndcg_at_10": null,
+          "precision": 0.0,
+          "evidence_returned": 0,
+          "evidence_resolved": 0,
+          "latency_ms": 1.426,
+          "usage": {
+            "requests": 0,
+            "estimated_upper_microusd": 0,
+            "reported_usage_cost_microusd": 0,
+            "input_tokens": 0
+          }
+        }
+      ]
+    },
+    "F_adaptive": {
+      "status": "measured",
+      "recall_at_5": 1.0,
+      "recall_at_10": 1.0,
+      "mrr": 1.0,
+      "ndcg_at_10": 1.0,
+      "precision": 0.9,
+      "negative_no_results": 2,
+      "negative_cases": 2,
+      "latency_median_ms": 1.737,
+      "resolved_citations": 7,
+      "returned_citations": 7,
+      "usage": {
+        "requests": 0,
+        "estimated_upper_microusd": 0,
+        "reported_usage_cost_microusd": 0,
+        "input_tokens": 0
+      },
+      "cases": [
+        {
+          "name": "fixture-1",
+          "ranked": [
+            "763128e3f5d9272ba1d3299a5db996cd5a2b02951391599ff2acb77bf2e37c7a.1.1"
+          ],
+          "effective_mode": "lexical",
+          "reason": null,
+          "context": [],
+          "gold": [
+            "763128e3f5d9272ba1d3299a5db996cd5a2b02951391599ff2acb77bf2e37c7a.1.1"
+          ],
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 1.0,
+          "ndcg_at_10": 1.0,
+          "precision": 1.0,
+          "evidence_returned": 1,
+          "evidence_resolved": 1,
+          "latency_ms": 1.664,
+          "usage": {
+            "requests": 0,
+            "estimated_upper_microusd": 0,
+            "reported_usage_cost_microusd": 0,
+            "input_tokens": 0
+          }
+        },
+        {
+          "name": "fixture-2",
+          "ranked": [
+            "20348a6e02500699fa6f592dcd5bdd0134c36f6537f565b6c95f55a0110e38fd.1.1",
+            "763128e3f5d9272ba1d3299a5db996cd5a2b02951391599ff2acb77bf2e37c7a.1.1"
+          ],
+          "effective_mode": "lexical",
+          "reason": null,
+          "context": [],
+          "gold": [
+            "20348a6e02500699fa6f592dcd5bdd0134c36f6537f565b6c95f55a0110e38fd.1.1",
+            "763128e3f5d9272ba1d3299a5db996cd5a2b02951391599ff2acb77bf2e37c7a.1.1"
+          ],
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 1.0,
+          "ndcg_at_10": 1.0,
+          "precision": 1.0,
+          "evidence_returned": 2,
+          "evidence_resolved": 2,
+          "latency_ms": 2.071,
+          "usage": {
+            "requests": 0,
+            "estimated_upper_microusd": 0,
+            "reported_usage_cost_microusd": 0,
+            "input_tokens": 0
+          }
+        },
+        {
+          "name": "fixture-3",
+          "ranked": [
+            "633821092904a2bc8d43208ddc055ed309c702fd0b6ad420176daec776a73e8b.1.1"
+          ],
+          "effective_mode": "lexical",
+          "reason": null,
+          "context": [],
+          "gold": [
+            "633821092904a2bc8d43208ddc055ed309c702fd0b6ad420176daec776a73e8b.1.1"
+          ],
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 1.0,
+          "ndcg_at_10": 1.0,
+          "precision": 1.0,
+          "evidence_returned": 1,
+          "evidence_resolved": 1,
+          "latency_ms": 2.18,
+          "usage": {
+            "requests": 0,
+            "estimated_upper_microusd": 0,
+            "reported_usage_cost_microusd": 0,
+            "input_tokens": 0
+          }
+        },
+        {
+          "name": "fixture-4",
+          "ranked": [
+            "763128e3f5d9272ba1d3299a5db996cd5a2b02951391599ff2acb77bf2e37c7a.1.1",
+            "20348a6e02500699fa6f592dcd5bdd0134c36f6537f565b6c95f55a0110e38fd.1.1"
+          ],
+          "effective_mode": "lexical",
+          "reason": null,
+          "context": [],
+          "gold": [
+            "763128e3f5d9272ba1d3299a5db996cd5a2b02951391599ff2acb77bf2e37c7a.1.1"
+          ],
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 1.0,
+          "ndcg_at_10": 1.0,
+          "precision": 0.5,
+          "evidence_returned": 2,
+          "evidence_resolved": 2,
+          "latency_ms": 2.759,
+          "usage": {
+            "requests": 0,
+            "estimated_upper_microusd": 0,
+            "reported_usage_cost_microusd": 0,
+            "input_tokens": 0
+          }
+        },
+        {
+          "name": "fixture-5",
+          "ranked": [
+            "20348a6e02500699fa6f592dcd5bdd0134c36f6537f565b6c95f55a0110e38fd.1.1"
+          ],
+          "effective_mode": "lexical",
+          "reason": null,
+          "context": [],
+          "gold": [
+            "20348a6e02500699fa6f592dcd5bdd0134c36f6537f565b6c95f55a0110e38fd.1.1"
+          ],
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 1.0,
+          "ndcg_at_10": 1.0,
+          "precision": 1.0,
+          "evidence_returned": 1,
+          "evidence_resolved": 1,
+          "latency_ms": 1.737,
+          "usage": {
+            "requests": 0,
+            "estimated_upper_microusd": 0,
+            "reported_usage_cost_microusd": 0,
+            "input_tokens": 0
+          }
+        },
+        {
+          "name": "fixture-6",
+          "ranked": [],
+          "effective_mode": "lexical",
+          "reason": null,
+          "context": [],
+          "gold": [],
+          "recall_at_5": null,
+          "recall_at_10": null,
+          "mrr": null,
+          "ndcg_at_10": null,
+          "precision": 0.0,
+          "evidence_returned": 0,
+          "evidence_resolved": 0,
+          "latency_ms": 0.726,
+          "usage": {
+            "requests": 0,
+            "estimated_upper_microusd": 0,
+            "reported_usage_cost_microusd": 0,
+            "input_tokens": 0
+          }
+        },
+        {
+          "name": "fixture-7",
+          "ranked": [],
+          "effective_mode": "lexical",
+          "reason": null,
+          "context": [],
+          "gold": [],
+          "recall_at_5": null,
+          "recall_at_10": null,
+          "mrr": null,
+          "ndcg_at_10": null,
+          "precision": 0.0,
+          "evidence_returned": 0,
+          "evidence_resolved": 0,
+          "latency_ms": 0.755,
+          "usage": {
+            "requests": 0,
+            "estimated_upper_microusd": 0,
+            "reported_usage_cost_microusd": 0,
+            "input_tokens": 0
+          }
+        }
+      ]
+    }
+  },
+  "evaluation": "synthetic with prescribed API responses"
+}

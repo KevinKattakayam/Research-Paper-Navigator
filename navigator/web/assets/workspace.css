@@ -55,3 +55,7 @@ figcaption { margin-top: .75rem; overflow-wrap: anywhere; }
 .table-scroll table { width: 100%; border-collapse: collapse; }
 .table-scroll caption { text-align: left; font-weight: 600; }
 .table-scroll td { border: 1px solid var(--line); padding: 0.35rem; white-space: pre-wrap; }
+
+#search-form details label { display: block; margin-top: 0.45rem; }
+.matches small { display: block; margin-top: 0.25rem; }
+#context-details { margin-top: 1rem; }

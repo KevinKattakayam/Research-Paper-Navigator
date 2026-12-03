@@ -96,3 +96,9 @@ For Compose, use `docker compose --env-file .env up --build --wait`. For the hos
 - `POST /api/retrieval/index` accepts selected `paper_ids` and `allow_external: true`.
 - `POST /api/retrieval/search` accepts the evidence search fields plus `mode` and `allow_external`.
 - `.venv/bin/python -m evaluation.hybrid_fixture` reproduces the A–D workflow fixture with prescribed vectors.
+
+### Evidence settings and retrieval evaluation
+
+Open **Evidence settings** to expand within the same section, adapt retrieval to the question, or balance results across papers. The browser shows how each result was selected. The original keyword search remains the default. Optionally configure the separate Responses API variables in `.env.example` for decomposition and reranking. Select papers and explicitly allow external processing before using either operation.
+
+Run `.venv/bin/python -m evaluation.research_retrieval` for the six-profile synthetic replay. Provide `--corpus /path/to/corpus.sqlite3 --manifest /path/to/reviewed.jsonl` to run the lexical profiles on a separately prepared corpus. Each manifest line contains `name`, `question`, `paper_ids`, and independently reviewed `relevant_ids`. The harness checks all gold passage IDs against the selected papers. It reports ranks and expanded context separately.

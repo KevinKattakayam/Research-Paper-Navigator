@@ -19,6 +19,8 @@ from navigator.pdf import (
 from navigator.pdf_process import WorkerFailure, extract_in_worker, render_in_worker
 from navigator.providers import EmbeddingSettings, OpenAIEmbeddings, ProviderBudgetExceeded, ProviderFailure, openai_transport
 from navigator.retrieval import RetrievalEngine
+from navigator.orchestration import RetrievalOptions, orchestrate
+from navigator.research_provider import ResearchProvider, ResearchSettings, responses_transport
 from navigator.store import Corpus, fingerprint
 from navigator.structure import build_structure
 
@@ -117,6 +119,33 @@ class RetrievalResponse(EvidenceResponse):
     eligible_passages: int | None = None
 
 
+class OrchestrationRequest(RetrievalRequest):
+    title: str | None = Field(default=None, max_length=160)
+    author: str | None = Field(default=None, max_length=160)
+    options: RetrievalOptions = Field(default_factory=RetrievalOptions)
+
+
+class Selection(BaseModel):
+    stage: str
+    rank: int | None = None
+    anchor_id: PassageID | None = None
+
+
+class TracedMatch(EvidenceMatch):
+    selection: list[Selection]
+
+
+class OrchestrationResponse(BaseModel):
+    mode: str
+    effective_mode: str | None
+    reason: str | None
+    intent: str
+    sufficiency: Literal["candidate", "partial", "insufficient"]
+    matches: list[TracedMatch]
+    context: list[TracedMatch]
+    stages: list[dict[str, str]]
+
+
 def page_image(source: tuple | None) -> Response:
     if source is None:
         raise HTTPException(404, "Source region not found.")
@@ -141,7 +170,8 @@ def read_pdf(upload: UploadFile) -> bytes:
 
 
 def create_app(database_path: Path | None = None, ocr: OCRConfig | None = None, *,
-               embedding_settings: EmbeddingSettings | None = None, embedding_transport=openai_transport) -> FastAPI:
+               embedding_settings: EmbeddingSettings | None = None, embedding_transport=openai_transport,
+               research_settings: ResearchSettings | None = None, research_transport=responses_transport) -> FastAPI:
     corpus = Corpus(database_path or Path(os.environ.get("RPN_DATABASE_PATH", ".rpn-data/corpus.sqlite3")))
     queue = IngestionQueue(corpus)
 
@@ -165,6 +195,15 @@ def create_app(database_path: Path | None = None, ocr: OCRConfig | None = None, 
             settings = None
         if settings is not None:
             app.state.retrieval = RetrievalEngine(corpus, OpenAIEmbeddings(settings, corpus, embedding_transport))
+        app.state.research = None
+        app.state.research_error = None
+        try:
+            research_config = research_settings or ResearchSettings.from_environment()
+        except ValueError as exc:
+            app.state.research_error = str(exc)
+            research_config = None
+        if research_config is not None:
+            app.state.research = ResearchProvider(corpus, research_config, research_transport)
         with queue.running(config):
             yield
 
@@ -351,6 +390,23 @@ def create_app(database_path: Path | None = None, ocr: OCRConfig | None = None, 
         if passage is None:
             raise HTTPException(404, "Passage not found.")
         return passage
+
+    @app.get("/api/research/status")
+    def research_status():
+        provider = app.state.research
+        if provider is None:
+            return {"status": "configuration_required", "detail": app.state.research_error}
+        return {"status": "configured", "model": provider.settings.model, "daily_usage": provider.usage()}
+
+    @app.post("/api/retrieval/orchestrate", response_model=OrchestrationResponse)
+    def orchestrated_search(request: OrchestrationRequest):
+        try:
+            return orchestrate(corpus, app.state.retrieval, question=request.query, paper_ids=request.paper_ids,
+                               section=request.section, title=request.title, author=request.author, mode=request.mode,
+                               limit=request.limit, allow_external=request.allow_external, options=request.options,
+                               assistant=app.state.research)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
 
     @app.get("/api/evidence/{passage_id}/page.png", response_class=Response,
              responses={200: {"content": {"image/png": {}}}})

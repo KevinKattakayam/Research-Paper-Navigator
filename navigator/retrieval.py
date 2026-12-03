@@ -145,9 +145,14 @@ class RetrievalEngine:
             lexical = self.corpus.search(query, paper_ids, section, depth)
             matches = fuse(lexical, dense, limit=limit)
         else:
+            lexical = []
             matches = dense[:limit]
+        sources = defaultdict(list)
+        for stage, ranked in (("bm25", lexical), ("dense", dense)):
+            for rank, item in enumerate(ranked, 1):
+                sources[item["id"]].append({"stage": stage, "rank": rank})
         return {"requested_mode": mode, "effective_mode": mode, "matches": matches,
-                "indexed_candidates": len(rows), "eligible_passages": eligible}
+                "indexed_candidates": len(rows), "eligible_passages": eligible, "sources": dict(sources)}
 
     def _fallback(self, query, paper_ids, section, limit, mode, eligible, reason):
         matches = self.corpus.search(query, paper_ids, section, limit) if mode == "hybrid" else []

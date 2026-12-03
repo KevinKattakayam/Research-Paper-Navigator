@@ -52,14 +52,28 @@
               <option value="hybrid">Hybrid search</option>
               <option value="dense">Semantic search</option>
             </select>
-            <label class="consent"><input id="external-consent" type="checkbox"> Allow sending selected passages or search queries to the configured provider</label>
             <button type="button" id="index-selected">Send selected passages for indexing</button>
           </div>
+          <label class="consent" id="external-consent-label" hidden><input id="external-consent" type="checkbox"> Allow sending selected passages or search queries to the configured provider</label>
+          <details>
+            <summary>Evidence settings</summary>
+            <label><input type="checkbox" id="adaptive"> Adapt search to the question</label>
+            <label><input type="checkbox" id="expand"> Include nearby passages from the same section</label>
+            <label><input type="checkbox" id="balance"> Balance results across papers</label>
+            <label for="title-filter">Paper title (optional)</label>
+            <input id="title-filter" type="text" maxlength="160">
+            <div id="research-controls" hidden>
+              <label><input type="checkbox" id="decompose"> Refine the query with the research API</label>
+              <label><input type="checkbox" id="rerank"> Rerank selected-paper evidence with the research API</label>
+            </div>
+            <p id="research-status" role="status"></p>
+          </details>
           <p role="status" id="retrieval-status"></p>
           <button type="submit">Search passages</button>
         </form>
         <p role="status" id="search-status">Search for keywords to see matching source passages.</p>
         <ol class="matches" id="matches"></ol>
+        <details id="context-details" hidden><summary>Additional section context</summary><ol class="matches" id="context-matches"></ol></details>
       </section>
       <section class="panel inspector" aria-labelledby="inspector-title">
         <h2 id="inspector-title" tabindex="-1">Source page</h2>

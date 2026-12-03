@@ -89,7 +89,13 @@ class NoRedirect(HTTPRedirectHandler):
 
 
 def openai_transport(key: str, payload: dict) -> dict:
-    request = Request("https://api.openai.com/v1/embeddings", data=json.dumps(payload).encode(), headers={
+    return openai_json("embeddings", key, payload)
+
+
+def openai_json(resource: str, key: str, payload: dict) -> dict:
+    if resource not in {"embeddings", "responses"}:
+        raise ValueError("Unknown OpenAI resource")
+    request = Request(f"https://api.openai.com/v1/{resource}", data=json.dumps(payload).encode(), headers={
         "Authorization": f"Bearer {key}", "Content-Type": "application/json",
     })
     opener = build_opener(ProxyHandler({}), NoRedirect())
@@ -99,7 +105,7 @@ def openai_transport(key: str, payload: dict) -> dict:
         with opener.open(request, timeout=10) as response:
             while len(content) <= MAX_RESPONSE_BYTES:
                 if monotonic() >= deadline:
-                    raise ProviderBusy("The embedding provider timed out.")
+                    raise ProviderBusy("The provider timed out.")
                 block = response.read1(min(65536, MAX_RESPONSE_BYTES + 1 - len(content)))
                 if not block:
                     break
@@ -109,16 +115,16 @@ def openai_transport(key: str, payload: dict) -> dict:
         exc.close()
         if exc.code == 429 or 500 <= exc.code < 600:
             delay = min(int(retry_after), 60) if retry_after.isascii() and retry_after.isdecimal() and len(retry_after) < 6 else 0
-            raise ProviderBusy("The embedding provider is temporarily unavailable.", delay) from None
-        raise ProviderFailure("The embedding provider rejected the request.") from None
+            raise ProviderBusy("The provider is temporarily unavailable.", delay) from None
+        raise ProviderFailure("The provider rejected the request.") from None
     except (OSError, URLError, HTTPException):
-        raise ProviderBusy("The embedding provider timed out or could not be reached.") from None
+        raise ProviderBusy("The provider timed out or could not be reached.") from None
     if len(content) > MAX_RESPONSE_BYTES:
-        raise ProviderFailure("The embedding response exceeded the accepted size.")
+        raise ProviderFailure("The response exceeded the accepted size.")
     try:
         return json.loads(content)
     except ValueError:
-        raise ProviderFailure("The embedding provider returned invalid JSON.") from None
+        raise ProviderFailure("The provider returned invalid JSON.") from None
 
 
 def normalize(vector) -> tuple[float, ...]:
