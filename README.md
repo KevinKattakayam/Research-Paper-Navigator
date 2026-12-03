@@ -152,3 +152,9 @@ Submit calculations at `POST /api/research/numerical` and reload a saved result 
 Select two to five papers and choose **Build evidence matrix**. Filter by reported dataset or metric and choose which dimensions to display. Expand entries for exact source citations, reviewed claim comparisons, cited calculations, rubric findings and gap hypotheses. JSON exports the displayed snapshot. CSV rebuilds the matrix for the same selection and filters and includes source IDs.
 
 The local API accepts `POST /api/research/synthesis` with selected paper IDs and optional dimensions, dataset and metric. Use `?format=csv` for a CSV response. Unavailable fields reflect the evidence sampled in the selected papers.
+
+### Conclusion stress testing
+
+Select one to eight papers, then enter a conclusion or use the stress-test action on a claim, gap or evidence-matrix finding. Review supporting candidates, possible conflicts, qualifications, alternative explanations and limitations. Where claim context exists, inspect differences in datasets, methods and evaluation. Record a cited reviewer decision, reopen or revise a saved run, and export JSON. Hybrid retrieval and query refinement in the supporting search are optional and require explicit permission to send search text.
+
+The API begins at `POST /api/research/stress`. Use its scoped `/history` endpoint and `/{run_id}/inspect` and `/{run_id}/reviews` for saved assessments and researcher decisions.

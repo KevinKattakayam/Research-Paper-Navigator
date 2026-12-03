@@ -19,8 +19,8 @@ from pathlib import Path
 
 paper_bytes = runpy.run_path('tests/test_workspace.py')['paper_bytes']
 root = Path(sys.argv[1])
-(root / 'quartz.pdf').write_bytes(paper_bytes('The quartz benchmark uses 32 samples. Random seed was 24.'))
-(root / 'amber.pdf').write_bytes(paper_bytes('The amber benchmark uses 48 samples.'))
+(root / 'quartz.pdf').write_bytes(paper_bytes('Quartz benchmark drift increased. Random seed was 24.'))
+(root / 'amber.pdf').write_bytes(paper_bytes('Amber benchmark drift decreased after calibration.'))
 (root / 'corrupt.pdf').write_bytes(b'%PDF-broken')
 scanned_pdf = runpy.run_path('tests/test_ocr.py')['scanned_pdf']
 (root / 'scan.pdf').write_bytes(scanned_pdf())
@@ -157,6 +157,22 @@ def check_browser(url, directory, executable, screenshot, ocr_enabled, mock_prov
         with page.expect_download() as exported:
             matrix.get_by_role("button", name="Export current evidence matrix CSV").click()
         assert exported.value.suggested_filename == "research-evidence-matrix.csv"
+        stress = page.get_by_role("region", name="Conclusion stress testing")
+        stress.get_by_label("Scientific conclusion", exact=True).fill("Benchmark drift increased.")
+        stress.get_by_role("button", name="Run conclusion stress test").click()
+        expect(stress.get_by_text("Potential counterevidence", exact=True)).to_be_visible()
+        counter = stress.locator("details").filter(has=page.get_by_text("Potential counterevidence", exact=True))
+        expect(counter.get_by_text("Amber benchmark drift decreased after calibration.")).to_be_visible()
+        counter.get_by_role("link", name="amber.pdf · Page 1").click()
+        expect(page.get_by_role("img", name="Page 1, with the cited passage outlined")).to_be_visible()
+        stress.get_by_label("Stress-test outcome").select_option("conflicting_evidence_exists")
+        stress.get_by_label("Stress-test review rationale").fill("The other benchmark reports the opposite direction.")
+        stress.get_by_role("checkbox", name="amber.pdf · Page 1", exact=False).check()
+        stress.get_by_role("button", name="Save stress-test review").click()
+        expect(stress.get_by_text("Assessment status · conflicting evidence exists")).to_be_visible()
+        with page.expect_download() as exported:
+            stress.get_by_role("button", name="Export stress-test JSON").click()
+        assert exported.value.suggested_filename == "conclusion-stress-test.json"
         amber.uncheck()
         query.fill("unfindable")
         query.press("Enter")
@@ -165,6 +181,7 @@ def check_browser(url, directory, executable, screenshot, ocr_enabled, mock_prov
         library.get_by_role("button", name="Remove Fixture paper (quartz.pdf)").click()
         expect(repro.get_by_text("Paper removed. Choose the remaining papers to assess.")).to_be_visible()
         expect(matrix.get_by_text("A source paper was removed. Rebuild the evidence matrix.")).to_be_visible()
+        expect(stress.get_by_text("A source paper was removed. Choose the remaining papers and run a new assessment.")).to_be_visible()
         expect(library.get_by_role("checkbox", name="Fixture paper")).to_have_count(1)
         page.reload()
         expect(library.get_by_role("checkbox", name="Fixture paper")).to_have_count(1)

@@ -186,3 +186,18 @@ Matched claim context still depends on the quality and completeness of the store
 | `node --check navigator/web/assets/synthesis.js` and `git diff --check` | Passed. |
 
 The matrix samples current scoped evidence and excludes invalidated reviewed comparisons. JSON export is the displayed snapshot and CSV reads current data for the same options. Source availability, population comparability and review status remain explicit. Conclusion stress testing and later browser scenarios are pending. No live provider calls, local inference or OCR ran, and representative research accuracy remains unmeasured.
+
+## Milestone H2 — conclusion stress testing
+
+Verified a clean `fdd1101` baseline. The historical exit 124 and approved 71-test rerun remain separate in the Milestone G entry. The first approval request for this turn's baseline reached the review deadline without starting a process. The clean-environment retry ran successfully.
+
+| Command | Observed result |
+| --- | --- |
+| `env -i PATH=/usr/bin:/bin PYTHONDONTWRITEBYTECODE=1 timeout 85 /tmp/rpn-api-first/bin/python -m pytest -q` | Baseline 78 passed in 9.48 s. Integrated 81 passed in 12.08 s, including separate directional retrieval, scope, comparison abstention, exact artifact resolution, review evidence validation, persisted revisions, stale review, deletion and consent-gated mock decomposition. Both runs skipped the two intentional OCR tests and emitted the existing TestClient warning. |
+| `env -i PATH=/usr/bin:/bin PYTHONDONTWRITEBYTECODE=1 python3 tests/browser_smoke.py --app-python /tmp/rpn-api-first/bin/python --browser-executable /usr/bin/google-chrome` with and without `--mock-provider` | Both passed, including retrieval of the authored opposing benchmark passage, highlighted source navigation, human review, JSON download and deletion invalidation. |
+| `env -i PATH=/usr/bin:/bin docker compose -p rpn-v2-smoke up --build --wait --wait-timeout 75` | Existing smoke volume upgraded from schema 11 to 12. Readiness passed, `PRAGMA foreign_key_check` returned no violations, and the service stopped. Schema 5 and 9 upgrade regressions also passed. |
+| `env -i PATH=/usr/bin:/bin PYTHONDONTWRITEBYTECODE=1 /tmp/rpn-api-first/bin/python -m evaluation.stress_fixture` | Eight authored PDFs. The topical support lane retrieved zero of one designed counterevidence passage. The conflict lane retrieved one of one. No external calls. [Raw fixture results](STRESS_FIXTURE_RESULTS.json) |
+
+The installed Starlette 1.10.0 TestClient warns when falling back from HTTPX2 to HTTPX 0.29.0. Upstream recommends HTTPX2. The existing API and browser suites pass with the current development lock, so the transport migration remains a separate compatibility check. [Starlette TestClient documentation](https://starlette.dev/testclient/)
+
+No live model or academic provider calls, local inference or OCR execution ran. The directional replay measures authored candidate routing. Representative scientific and model accuracy are unmeasured.

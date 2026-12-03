@@ -186,7 +186,8 @@ def orchestrate(corpus: Corpus, engine: RetrievalEngine | None, *, question: str
         hints = SECTION_HINTS.get(intent, ())
         if hints:
             refinements.append(f"{reference_terms} {hints[0]}")
-    for refinement in list(dict.fromkeys(refinements))[:2]:
+    applied_refinements = list(dict.fromkeys(refinements))[:2]
+    for refinement in applied_refinements:
         for rank, item in enumerate(corpus.search(refinement, scope, section, depth), 1):
             found.setdefault(item["id"], item)
             trace[item["id"]].append({"stage": "lexical_refinement", "rank": rank})
@@ -247,6 +248,7 @@ def orchestrate(corpus: Corpus, engine: RetrievalEngine | None, *, question: str
                 emitted.add(item["id"])
         stages.append({"stage": "section_expansion", "state": "applied"})
     return {"mode": mode, "effective_mode": base["effective_mode"], "reason": base.get("reason"),
+            "queries": [query, *applied_refinements],
             "intent": intent, "sufficiency": sufficiency,
             "matches": [item | {"selection": trace[item["id"]]} for item in selected],
             "context": [item | {"selection": trace[item["id"]]} for item in context], "stages": stages}

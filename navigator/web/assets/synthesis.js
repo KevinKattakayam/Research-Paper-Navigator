@@ -34,7 +34,7 @@ byId("synthesis-options").addEventListener("toggle", async (event) => {
   }
 });
 
-function matrixEntry(item, paperScope) {
+function matrixEntry(item, paperScope, paperId, dimension) {
   const detail = node("details");
   detail.append(node("summary", item.text), node("small", item.kind.replaceAll("_", " ")));
   for (const itemSource of item.citations) {
@@ -45,6 +45,11 @@ function matrixEntry(item, paperScope) {
     detail.append(source);
   }
   if (item.provenance.formula) detail.append(node("p", item.provenance.formula));
+  if (item.citations.length && ["claims", "objectives", "methods", "architecture", "results", "limitations",
+    "datasets", "conditions", "metrics"].includes(dimension) && item.text.length >= 6 && item.text.length <= 500) {
+    detail.append(stressSourceButton("Stress-test this finding", item.text,
+      { matrix: { paper_id: paperId, dimension, text: item.text } }));
+  }
   if (item.provenance.comparison_id) {
     const inspect = node("button", "Open reviewed claim comparison");
     inspect.type = "button";
@@ -108,7 +113,7 @@ function renderEvidenceMatrix(matrix, options) {
     for (const data of dimension.cells) {
       const cell = node("td");
       if (!data.entries.length) cell.append(node("small", "Unavailable in sampled evidence"));
-      for (const item of data.entries) cell.append(matrixEntry(item, matrix.papers.map((paper) => paper.id)));
+      for (const item of data.entries) cell.append(matrixEntry(item, matrix.papers.map((paper) => paper.id), data.paper_id, dimension.key));
       if (data.truncated) cell.append(node("small", "Additional entries omitted from this view."));
       row.append(cell);
     }

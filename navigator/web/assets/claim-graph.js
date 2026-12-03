@@ -102,6 +102,9 @@ function claimCard(claim, scope, index) {
     history.append(node("summary", "Recent review history"), notes);
     card.append(history);
   }
+  if (claim.review_status !== "rejected") {
+    card.append(stressSourceButton("Stress-test this claim", claim.statement, { claim_id: claim.id }));
+  }
   card.append(prepareReview(claim, scope, index));
   return card;
 }

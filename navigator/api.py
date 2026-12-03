@@ -28,7 +28,7 @@ from navigator.providers import EmbeddingSettings, OpenAIEmbeddings, ProviderBud
 from navigator.retrieval import RetrievalEngine
 from navigator.orchestration import RetrievalOptions, orchestrate
 from navigator.research_provider import ResearchProvider, ResearchSettings, responses_transport
-from navigator import numerical, reproducibility, synthesis
+from navigator import numerical, reproducibility, stress, synthesis
 from navigator.store import Corpus, fingerprint
 from navigator.structure import build_structure
 
@@ -836,6 +836,35 @@ def create_app(database_path: Path | None = None, ocr: OCRConfig | None = None, 
             return Response(synthesis.csv_report(matrix), media_type="text/csv",
                             headers={"Content-Disposition": 'attachment; filename="research-evidence-matrix.csv"'})
         return matrix
+
+    @app.post("/api/research/stress", status_code=201)
+    def run_stress_test(request: stress.StressRequest):
+        try:
+            return stress.run(corpus, request, app.state.retrieval, app.state.research)
+        except (stress.StressMissing, synthesis.MatrixScopeError) as exc:
+            raise HTTPException(404, str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+
+    @app.post("/api/research/stress/history")
+    def stress_history(request: stress.Scope):
+        return stress.history(corpus, request.paper_ids)
+
+    @app.post("/api/research/stress/{run_id}/inspect")
+    def inspect_stress(run_id: PaperID, request: stress.Scope):
+        try:
+            return stress.inspect(corpus, request.paper_ids, run_id)
+        except stress.StressMissing as exc:
+            raise HTTPException(404, str(exc)) from exc
+
+    @app.post("/api/research/stress/{run_id}/reviews", status_code=201)
+    def review_stress(run_id: PaperID, request: stress.StressReview):
+        try:
+            return stress.review(corpus, run_id, request)
+        except stress.StressMissing as exc:
+            raise HTTPException(404, str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
 
     @app.get("/api/evidence/{passage_id}/page.png", response_class=Response,
              responses={200: {"content": {"image/png": {}}}})

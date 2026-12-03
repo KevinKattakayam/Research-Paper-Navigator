@@ -239,6 +239,34 @@ NUMERICAL_MIGRATION = (
         );
     END""",
 )
+STRESS_MIGRATION = (
+    """CREATE TABLE stress_runs (
+        id TEXT PRIMARY KEY, previous_id TEXT REFERENCES stress_runs(id) ON DELETE SET NULL, snapshot TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+    )""",
+    """CREATE TABLE stress_papers (
+        run_id TEXT NOT NULL REFERENCES stress_runs(id) ON DELETE CASCADE,
+        paper_id TEXT NOT NULL REFERENCES papers(id) ON DELETE CASCADE, PRIMARY KEY(run_id,paper_id)
+    )""",
+    "CREATE INDEX stress_papers_paper ON stress_papers(paper_id)",
+    """CREATE TABLE stress_sources (
+        run_id TEXT NOT NULL REFERENCES stress_runs(id) ON DELETE CASCADE,
+        passage_id TEXT NOT NULL REFERENCES passages(id) ON DELETE CASCADE, PRIMARY KEY(run_id,passage_id)
+    )""",
+    "CREATE INDEX stress_sources_passage ON stress_sources(passage_id)",
+    """CREATE TABLE stress_reviews (
+        id INTEGER PRIMARY KEY, run_id TEXT NOT NULL REFERENCES stress_runs(id) ON DELETE CASCADE,
+        outcome TEXT NOT NULL, note TEXT NOT NULL, evidence_ids TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+    )""",
+    "CREATE INDEX stress_review_history ON stress_reviews(run_id,id)",
+    """CREATE TRIGGER invalidate_stress_before_paper_delete BEFORE DELETE ON papers BEGIN
+        DELETE FROM stress_runs WHERE id IN (SELECT run_id FROM stress_papers WHERE paper_id=old.id);
+    END""",
+    """CREATE TRIGGER invalidate_stress_before_passage_delete BEFORE DELETE ON passages BEGIN
+        DELETE FROM stress_runs WHERE id IN (SELECT run_id FROM stress_sources WHERE passage_id=old.id);
+    END""",
+)
 PAPER_FIELDS = """id, filename, title, authors, page_count, pages_without_text,
                   parser_version, created_at, ocr"""
 
@@ -317,7 +345,11 @@ class Corpus:
                 for statement in NUMERICAL_MIGRATION:
                     connection.execute(statement)
                 connection.execute("PRAGMA user_version = 11")
-            elif version != 11:
+            if 0 <= version <= 11:
+                for statement in STRESS_MIGRATION:
+                    connection.execute(statement)
+                connection.execute("PRAGMA user_version = 12")
+            elif version != 12:
                 raise RuntimeError(f"Unsupported corpus schema version: {version}")
 
     def ready(self) -> None:

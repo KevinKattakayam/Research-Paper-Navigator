@@ -45,3 +45,9 @@
 
 - Build the evidence matrix from a single read snapshot. Reuse the same scoped claim graph and reporting review state used by the specialist views. Show comparison decisions only if a researcher reviewed them and those source reviews remain current.
 - Preserve distinct entry categories and source IDs in exports. Treat report timestamps and paper IDs as provenance. Metadata fields unavailable in imported PDFs remain explicit, including unverified publication dates.
+
+## Milestone H2
+
+- Keep distinct directional candidate pools. Topical proximity and opposing wording do not establish that a study tests the same conclusion. Reuse reviewed graph relationships and the existing compatibility gate, and require a reviewer, rationale and in-scope evidence for support or conflict decisions.
+- Keep hybrid retrieval and optional query decomposition within the explicitly approved support search to bound provider usage. Keep local directional searches available without credentials.
+- Persist exact scope and source dependencies. Flag changed reviews and remove dependent snapshots when a source is deleted. Leave representative evidence retrieval, scientific agreement and adjudication accuracy unmeasured until evaluated.

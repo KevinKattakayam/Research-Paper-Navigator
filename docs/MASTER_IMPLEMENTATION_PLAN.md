@@ -19,3 +19,5 @@ AI inference and embeddings use external APIs only. Default deployments, ordinar
 The reporting rubric is the verified Milestone G slice. Quantitative verification (G2) gates cross-paper calculations in the evidence matrix (H). Follow the matrix with conclusion stress testing, gap-to-experiment planning and dependency tracing (H2–H4), then human screening (I), bounded orchestration (J) and cited reports (J2).
 
 G2 and H now provide source-validated calculations and a bounded evidence matrix, with browser and offline regression coverage. H2 begins with separate, traceable retrieval of supporting and conflicting evidence. Representative scientific evaluation remains a release gate for these workflows.
+
+H2 implements scoped, directional candidate searches with compatibility checks and human adjudication. H3 will use reviewed gaps and the existing citation controls to keep experiment proposals separate from source-reported facts.

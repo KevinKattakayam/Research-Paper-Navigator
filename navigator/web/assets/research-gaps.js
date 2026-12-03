@@ -218,6 +218,9 @@ function showGap(data, scope) {
     gapResult.append(node("p", "No counterexample candidates recorded. Search coverage may be insufficient."));
   }
   gapResult.append(gapReviewForm(data, scope));
+  if (!["source_claim_rejected", "rejected_by_researcher"].includes(data.revision)) {
+    gapResult.append(stressSourceButton("Stress-test this gap", hypothesis.reported_wording, { gap_id: data.id }));
+  }
   if (data.reviews.length) {
     const audit = node("ol");
     audit.append(...data.reviews.map((review) => node("li", `${gapLabel(review.decision)} · ${review.note}`)));
