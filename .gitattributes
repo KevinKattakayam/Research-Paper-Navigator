@@ -1,3 +1,6 @@
 # Inherited data and figures are not cleared for redistribution.
 /chromadb export-ignore
 /figures export-ignore
+
+# Legacy bytecode is generated and outside the source package.
+/src/__pycache__ export-ignore
