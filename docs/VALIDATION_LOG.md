@@ -318,3 +318,15 @@ The existing modules now appear under six research stages. The paper selection a
 | `env -i PATH=/usr/bin:/bin timeout 100 /tmp/rpn-v2-env/bin/pip-audit --disable-pip --no-deps --progress-spinner off -r requirements-dev.lock` | No known vulnerabilities. The scanner recommended hash-pinning as before. |
 
 An initial mocked-provider browser run selected a control before activating its stage and reached the Playwright timeout. The outer bounded command exited 143. A subsequent run found a duplicate DOM ID that blocked the discovery form. The header ID is now distinct, and the browser checks for duplicates. Authenticated testing caught an overbroad Settings selector that counted hidden panels. The final assertion is scoped to the visible Settings region. All three subsequent browser runs passed. Formal accessibility compliance and representative scientific accuracy remain unverified.
+
+## Milestones M1–M2 — provider contracts and evaluation preparation
+
+Reviewed the official Responses, Embeddings, Crossref and arXiv contracts and recorded the provider documentation in [live validation](LIVE_PROVIDER_VALIDATION.md). The separate runner validates explicit activation, combined budget limits at the transport boundary, evidence references and safe usage reporting. Ordinary CI uses its mocked transport tests. The local retrieval harness records corpus provenance and a frozen judgment checksum. SciFact and QASPER license details and candidate evaluation designs are recorded in [novelty analysis](NOVELTY_ANALYSIS.md).
+
+| Command | Observed result |
+| --- | --- |
+| `env -i PATH=/usr/bin:/bin PYTHONDONTWRITEBYTECODE=1 timeout 135 /tmp/rpn-dev-lock-q2rFZQ/bin/python -m pytest -q --tb=short` | 108 passed, two intentional OCR skips, zero warnings in 53.62 s before adding the frozen-manifest test. |
+| `env -i PATH=/usr/bin:/bin PYTHONDONTWRITEBYTECODE=1 timeout 45 /tmp/rpn-dev-lock-q2rFZQ/bin/python -m pytest -q tests/test_live_contracts.py tests/test_retrieval_manifest.py` | All 5 passed in 2.10 s. |
+| `env -i PATH=/usr/bin:/bin PYTHONDONTWRITEBYTECODE=1 timeout 30 /tmp/rpn-dev-lock-q2rFZQ/bin/python -m evaluation.research_retrieval` | Seven authored judgments. All returned citations resolved in every fixture profile. BM25 and adaptive lexical resolved 7 of 7 references each. Each prescribed dense/hybrid profile resolved 11 of 11 references. |
+
+No live inference or academic-provider request was made. Representative evaluation, paid provider verification, and any redistribution of source evaluation data remain pending.

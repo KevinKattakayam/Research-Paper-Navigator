@@ -210,3 +210,5 @@ Topic exploration can optionally refine its search using the configured research
 In **Research reports**, select the papers, a report template and up to three saved artifacts. Pick exact passages or include the artifact's sampled citations. Arrange the sections, enter any researcher interpretation separately from the evidence and save a draft. Preview highlighted sources, record a human review or save a new revision. You can also use a completed research workflow as the input to a report-generating workflow.
 
 Reports export to Markdown, HTML, JSON and CSV. BibTeX and RIS export the bibliography using the PDF's available metadata and the paper fingerprint. Stale source artifacts block evidence exports until a fresh revision is saved. Removing a source paper clears its report families from the workspace. Previously downloaded files remain under the researcher's control.
+
+The [opt-in provider validation guide](docs/LIVE_PROVIDER_VALIDATION.md) describes isolated inference and metadata contract checks. Ordinary tests remain offline. See the [release acceptance matrix](docs/RELEASE_ACCEPTANCE.md) for current release gates.

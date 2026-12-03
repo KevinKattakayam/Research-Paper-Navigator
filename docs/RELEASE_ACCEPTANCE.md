@@ -16,7 +16,7 @@ This assessment covers schema 18 on `development/research-intelligence-v2`. Veri
 | 10 | Operational reliability, both modes | Non-root Compose fresh startup and upgrade, authenticated startup, queue recovery and integrity probes. [Validation](VALIDATION_LOG.md) | Partial. End-to-end deployment backup and restoration are pending. |
 | 11 | Performance, both modes | Existing synthetic retrieval record and measured test runs. [Evaluation](NOVELTY_ANALYSIS.md) | Application-wide workload and memory measurement remain pending. |
 | 12 | Repository privacy and redistribution, both modes | `python3 scripts/audit_repository_privacy.py` and read-only Chroma aggregates. [Privacy audit](REPOSITORY_PRIVACY_AUDIT.md) | Open for public release. The inherited tracked index contains source excerpts and metadata of unverified redistribution provenance. |
-| 13 | External provider operation, optional in both modes | Mocked adapter and browser tests. [Validation](VALIDATION_LOG.md) | Mock-provider verified. Live runner preparation and authorized provider testing remain pending. |
+| 13 | External provider operation, optional in both modes | Mocked adapter and browser tests. [Validation](VALIDATION_LOG.md) | Mock-provider verified. An opt-in runner is fixture verified. Authorized live requests remain pending. |
 | 14 | Representative scientific evaluation, both modes | Existing authored fixture results and published benchmark methodology. [Related work and evaluation](NOVELTY_ANALYSIS.md) | Unmeasured. Keep fixture benchmarks separate from representative performance. |
 | 15 | Documentation and demonstration, both modes | Current setup and security instructions, runnable browser fixtures and an actual source-highlight screenshot. [README](../README.md) | Demonstration path available. A complete portfolio release walkthrough remains pending. |
 
@@ -26,5 +26,5 @@ This assessment covers schema 18 on `development/research-intelligence-v2`. Veri
 | --- | --- |
 | Trusted local software release candidate | Verified for private fixture demonstrations. Public redistribution and operational release validation remain open. |
 | Authenticated deployment release candidate | Authentication and isolation are fixture verified. Operational recovery and independent security review remain open before production acceptance. |
-| Live-provider-validated release | Pending an opt-in runner and explicitly authorized, budgeted requests. |
+| Live-provider-validated release | Opt-in runner available. Pending explicitly authorized, budgeted requests. |
 | Scientifically evaluated research platform | Pending representative data, independent annotations and measured accuracy. |

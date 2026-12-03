@@ -1,6 +1,7 @@
 """Passage-level retrieval evaluation. The CLI never calls external AI."""
 
 import argparse
+import hashlib
 import json
 import math
 import resource
@@ -37,6 +38,35 @@ class Judgment(BaseModel):
     question: str = Field(min_length=1, max_length=500)
     paper_ids: list[str] = Field(min_length=1, max_length=100)
     relevant_ids: set[str]
+
+
+class CorpusProvenance(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    dataset: str = Field(min_length=1, max_length=160)
+    version: str = Field(min_length=1, max_length=160)
+    license: str = Field(min_length=1, max_length=160)
+    terms_url: str = Field(pattern=r"^https://[^\s]+$", max_length=400)
+    held_out_split: str = Field(min_length=1, max_length=160)
+    adjudication: str = Field(min_length=1, max_length=1000)
+    judgments_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
+def read_judgments(path, provenance_path=None):
+    if path.stat().st_size > 2 * 1024 * 1024:
+        raise ValueError("Judgment manifest exceeds two MiB.")
+    raw = path.read_bytes()
+    digest = hashlib.sha256(raw).hexdigest()
+    provenance = None
+    if provenance_path:
+        if provenance_path.stat().st_size > 16 * 1024:
+            raise ValueError("Corpus provenance exceeds 16 KiB.")
+        provenance = CorpusProvenance.model_validate_json(provenance_path.read_bytes())
+        if provenance.judgments_sha256 != digest:
+            raise ValueError("Judgment manifest changed after provenance was recorded.")
+    judgments = [Judgment.model_validate_json(line) for line in raw.splitlines() if line.strip()]
+    if len(judgments) > 2000:
+        raise ValueError("The offline runner supports up to 2,000 judgments per run.")
+    return judgments, digest, provenance
 
 
 def _accounting(corpus):
@@ -146,14 +176,22 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--corpus", type=Path)
     parser.add_argument("--manifest", type=Path)
+    parser.add_argument("--provenance", type=Path, help="Optional frozen corpus metadata and manifest checksum.")
     args = parser.parse_args()
     if bool(args.corpus) != bool(args.manifest):
         parser.error("Supply both --corpus and --manifest, or neither for the synthetic fixture.")
+    if args.provenance and not args.corpus:
+        parser.error("Provide a corpus and judgments with corpus provenance.")
     if args.corpus:
         if not args.corpus.is_file():
             parser.error("The corpus database does not exist.")
-        judgments = [Judgment.model_validate_json(line) for line in args.manifest.read_text().splitlines() if line.strip()]
-        result = evaluate(Corpus(args.corpus), judgments) | {"evaluation": "local annotated corpus, lexical only"}
+        try:
+            judgments, digest, provenance = read_judgments(args.manifest, args.provenance)
+            result = evaluate(Corpus(args.corpus), judgments)
+        except (ValueError, OSError):
+            parser.error("Check judgment scope, manifest limits, schema and provenance checksum.")
+        result.update(evaluation="local annotated corpus, lexical only", judgments_sha256=digest,
+                      provenance=provenance.model_dump() if provenance else None)
     else:
         with TemporaryDirectory() as directory:
             result = fixture(directory)

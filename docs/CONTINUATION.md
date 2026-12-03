@@ -19,13 +19,9 @@ K1–K5 verified the route inventory, HTTPS account mode, workspace partition, d
 
 L1–L3 group the existing tools into six stages, preserve carry-over paper selection and exact citations, and expose real provider configuration and usage. Three Chromium modes cover the integrated paths. The release matrix records which gates remain open.
 
-Begin M1 by inspecting the real request and accounting boundaries.
+M1 provides an opt-in provider contract runner on generated inference fixtures and bounded academic metadata lookups. Its live mode remains unexecuted. See [provider validation](LIVE_PROVIDER_VALIDATION.md).
 
-```bash
-rg -n 'def (openai_json|embed|complete|_reserve|search|resolve|queue_preprint)' navigator/{providers,research_provider,discovery,discovery_service,discovery_http}.py
-```
-
-Implement a separate opt-in regression runner for existing external provider contracts. Use generated or redistribution-cleared fixtures, a shared hard request budget, strict token and spending caps, redacted results, and no external calls without explicit authorization. Then complete evaluation preparation, performance measurements, deployment backup and restore, and the remaining release review. Tracked legacy material remains subject to provenance clearance.
+M2 adds frozen judgment checksums and dataset provenance to the offline retrieval harness and records published SciFact and QASPER license terms. No benchmark dataset was loaded. Begin N1 by measuring startup, parsing, search, citation rendering and artifact operations on a generated corpus. Then verify backup and restore with disposable databases and finish CI and release checks. Tracked legacy material remains subject to provenance clearance.
 
 
 See [acceptance coverage](FEATURE_MATRIX.md), [validation](VALIDATION_LOG.md) and [decisions](DECISIONS.md).

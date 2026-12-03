@@ -90,3 +90,14 @@ PRISMA 2020 describes reporting of the identification, screening and selection p
 ## Reproducible report provenance
 
 Reports make earlier scientific workflow outputs inspectable through a revision-specific chain of artifacts and source references. The software evaluation checks exact citation resolution, stale export rejection, and source erasure. Context-aware contradiction, retrieval and conclusion robustness still need the separate comparative scientific evaluations specified above. Report composition and workflow recovery were exercised as engineering behavior using authored fixtures.
+
+## Held-out provenance and redistribution
+
+Ai2's SciFact license distinguishes claim and evidence annotations (CC BY 4.0), the S2ORC-derived abstract corpus (ODC-By 1.0) and repository code (Apache 2.0). The QASPER dataset card labels its annotated release CC BY 4.0. Check the terms of the specific artifact before reuse, including the separate terms of any PDF used for page coordinates or repackaging. This milestone imported neither dataset. [SciFact upstream license](https://github.com/allenai/scifact/blob/master/LICENSE.md), [Ai2 QASPER dataset card](https://huggingface.co/datasets/allenai/qasper), [QASPER paper](https://aclanthology.org/2021.naacl-main.365/)
+
+The retrieval CLI accepts a separate provenance document containing dataset and version, license and terms URL, held-out split, annotation procedure, and the exact judgment-manifest SHA-256. It refuses a changed manifest and checks that every gold passage belongs to the declared corpus scope. Use checksummed JSONL judgments and a frozen corpus to compare BM25 and adaptive lexical retrieval offline. Dense, hybrid and reranking profiles on real annotated corpora still require separately authorized model runs. Existing fixture profiles use prescribed responses.
+
+```bash
+.venv/bin/python -m evaluation.research_retrieval --corpus approved.sqlite3 \
+  --manifest held-out.jsonl --provenance held-out-provenance.json
+```
