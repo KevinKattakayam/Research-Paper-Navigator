@@ -13,6 +13,55 @@ from navigator.literature_schema import SCHEMA as LITERATURE_MIGRATION
 from navigator.workflow_schema import SCHEMA as WORKFLOW_MIGRATION
 from navigator.report_schema import SCHEMA as REPORT_MIGRATION
 
+_CALLOUT = re.compile(r"\b(box|figure|fig\.|table|listing|algorithm)\s+([a-z]?\d+[a-z]?)(?![\w]|\.\d)", re.I)
+_CALLOUT_TITLE = re.compile(r"^\s*(box|figure|fig\.|table|listing|algorithm)\s+([a-z]?\d+[a-z]?)\s*[.:]\s+\S", re.I)
+
+
+def _callout_key(match):
+    label, number = (value.casefold() for value in match.groups())
+    return ("figure" if label == "fig." else label, number)
+
+
+def _follow_callouts(db, rows, limit):
+    """Follow explicit inline references to the immediately following native title."""
+    anchors = {}
+    for row in rows[:6]:
+        quote = row["quote"]
+        if row["extraction"] != "native" or row["kind"] != "text" or _CALLOUT_TITLE.match(quote):
+            continue
+        keys = {_callout_key(match) for match in _CALLOUT.finditer(quote)}
+        if keys:
+            anchors[row["id"]] = keys
+    if not anchors:
+        return rows
+    slots = ",".join("?" for _ in anchors)
+    candidates = db.execute(
+        f"""SELECT p.*, papers.filename, a.id AS anchor_id
+            FROM passages a JOIN passages p ON p.paper_id = a.paper_id AND p.ordinal = a.ordinal + 1
+              AND p.page = a.page AND p.section IS a.section AND p.extraction = 'native'
+            JOIN papers ON papers.id = p.paper_id WHERE a.id IN ({slots})""",
+        list(anchors),
+    )
+    present = {row["id"] for row in rows[:min(limit, 10)]}
+    additions = {}
+    for candidate in candidates:
+        match = _CALLOUT_TITLE.match(candidate["quote"])
+        if (candidate["id"] not in present and match
+                and _callout_key(match) in anchors[candidate["anchor_id"]]):
+            target = dict(candidate)
+            additions[target["anchor_id"]] = target
+    ranked = []
+    emitted = set()
+    for row in rows:
+        if row["id"] in emitted:
+            continue
+        ranked.append(row)
+        emitted.add(row["id"])
+        if len(ranked) < limit and (target := additions.get(row["id"])) and target["id"] not in emitted:
+            ranked.append(target)
+            emitted.add(target["id"])
+    return ranked[:limit]
+
 SCHEMA = (
     """CREATE TABLE papers (
         id TEXT PRIMARY KEY, filename TEXT NOT NULL, title TEXT, authors TEXT,
@@ -486,6 +535,17 @@ class Corpus:
         grid = json.loads(row["grid"])
         return row["pdf"], grid["page"], tuple(grid["bbox"])
 
+    def image_source(self, paper_id: str, page: int, index: int) -> tuple[bytes, int, tuple] | None:
+        with self.connect() as connection:
+            row = connection.execute(
+                """SELECT p.pdf, json_extract(l.layout, ?) AS box FROM papers p
+                   JOIN paper_layouts l ON l.paper_id = p.id WHERE p.id = ?""",
+                (f"$.pages[{page - 1}].images[{index - 1}]", paper_id),
+            ).fetchone()
+        if row is None or row["box"] is None:
+            return None
+        return row["pdf"], page, tuple(json.loads(row["box"]))
+
     def delete(self, paper_id: str) -> bool:
         with self.connect() as connection:
             deleted = connection.execute("DELETE FROM papers WHERE id = ?", (paper_id,)).rowcount
@@ -538,4 +598,5 @@ class Corpus:
                     ORDER BY bm25(passage_fts), p.paper_id, p.ordinal LIMIT ?""",
                 values,
             ).fetchall()
+            rows = _follow_callouts(db, rows, limit)
         return [_passage(row) for row in rows]

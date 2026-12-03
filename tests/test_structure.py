@@ -29,6 +29,32 @@ def draw_unverified_table(page):
     page.insert_text((61, 219), "Unrelated text follows.")
 
 
+def test_overlapping_native_image_placements_are_visible_candidates(tmp_path):
+    from navigator.layout import Layout, PageLayout
+
+    with pymupdf.open() as doc:
+        page = doc.new_page(width=500, height=600)
+        page.insert_text((80, 210), "Figure 2. Composite responses")
+        pdf = doc.tobytes(no_new_id=True)
+    corpus = Corpus(tmp_path / "figures.sqlite3")
+    corpus.initialize()
+    paper = parse_pdf(pdf)
+    first, second = (80, 60, 330, 182), (98, 62, 352, 188)
+    layout = Layout(pages=[PageLayout(page=1, bounds=(0, 0, 500, 600), images=[first, second])],
+                    grids=[], grid_uninspected_pages=[], grid_incomplete_pages=[], image_incomplete_pages=[])
+    paper_id = fingerprint(pdf)
+    from dataclasses import replace
+    corpus.save(paper_id, "figure.pdf", pdf, replace(paper, layout=layout))
+    with TestClient(create_app(corpus.path), base_url="http://localhost") as client:
+        figure, = client.get(f"/api/papers/{paper_id}/structure").json()["figures"]
+        assert figure["status"] == "overlapping_candidates" and figure["image"] is None
+        assert [region["bbox"] for region in figure["regions"]] == [list(first), list(second)]
+        assert all(region["extraction"] == "native" and region["page"] == 1 for region in figure["regions"])
+        uri = f"/api/papers/{paper_id}/images/1"
+        assert client.get(f"{uri}/1/page.png").headers["content-type"] == "image/png"
+        assert client.get(f"{uri}/3/page.png").status_code == 404
+
+
 def academic_pdf(*, include_partial=False):
     with pymupdf.open() as doc:
         doc.set_metadata({"title": "Annotated academic fixture", "author": "Example Author"})
@@ -58,7 +84,13 @@ def academic_pdf(*, include_partial=False):
             two.insert_text(position, quote)
         draw_grid(two, 180, [("Metric", "Reading"), ("Elapsed time (s)", "1.25"), ("Noise", "")])
         if include_partial:
-            draw_unverified_table(doc.new_page(width=480, height=640))
+            three = doc.new_page(width=480, height=640)
+            draw_unverified_table(three)
+            with pymupdf.open() as drawing:
+                chart = drawing.new_page(width=120, height=80)
+                chart.draw_line((15, 65), (105, 18), color=(0, 0, 1), width=2)
+                three.insert_image(pymupdf.Rect(60, 300, 230, 414), pixmap=chart.get_pixmap())
+            three.insert_text((60, 434), "Figure 1. Fixture measurement chart")
         return doc.tobytes(no_new_id=True)
 
 

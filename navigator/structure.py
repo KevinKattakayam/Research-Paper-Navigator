@@ -45,27 +45,40 @@ def _candidate_figures(paper_id, layout, captions):
             continue
         x0, y0, x1, _ = caption["bbox"]
         regions = [
-            (index, image)
+            _region(paper_id, f"{paper_id}.layout1.image.{caption['page']}.{index}", caption["page"], image)
             for index, image in enumerate(by_page.get(caption["page"], []), 1)
             if 0 <= y0 - image[3] <= 85
             and max(0, min(x1, image[2]) - max(x0, image[0])) >= 0.5 * min(x1 - x0, image[2] - image[0])
         ]
-        figure = {"caption_id": caption["id"], "image": None, "status": "unresolved"}
+        figure = {"caption_id": caption["id"], "image": None, "status": "unresolved", "regions": regions}
         if len(regions) == 1:
-            index, bounds = regions[0]
-            figure["image"] = _region(paper_id, f"{paper_id}.layout1.image.{caption['page']}.{index}",
-                                      caption["page"], bounds)
-            figure["status"] = "candidate"
+            figure.update(image=regions[0], status="candidate")
+        elif len(regions) > 1:
+            figure["status"] = "ambiguous"
+            if len(regions) <= 4 and all(
+                _image_overlap(left["bbox"], right["bbox"])
+                for index, left in enumerate(regions) for right in regions[index + 1:]
+            ):
+                figure["status"] = "overlapping_candidates"
         pairs.append(figure)
     seen = defaultdict(list)
     for figure in pairs:
-        if figure["image"]:
-            seen[figure["image"]["id"]].append(figure)
+        for region in figure["regions"]:
+            seen[region["id"]].append(figure)
     for uses in seen.values():
         if len(uses) > 1:
             for figure in uses:
                 figure.update(image=None, status="ambiguous")
     return pairs
+
+
+def _image_overlap(left, right):
+    """Recognize overlapping native placements without choosing a visible clip."""
+    return all(
+        min(left[axis + 2], right[axis + 2]) - max(left[axis], right[axis])
+        >= 0.7 * min(left[axis + 2] - left[axis], right[axis + 2] - right[axis])
+        for axis in (0, 1)
+    )
 
 
 def _tables(paper_id, layout, captions):

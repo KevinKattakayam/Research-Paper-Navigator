@@ -4,3 +4,10 @@
 
 # Legacy bytecode is generated and outside the source package.
 /src/__pycache__ export-ignore
+
+# Keep publisher-derived anchor scripts and per-item result records in the private checkout.
+/evaluation/public_pdfs.py export-ignore
+/evaluation/retrieval_timing.py export-ignore
+/docs/PUBLIC_PDF_RESULTS.json export-ignore
+/docs/SCIFACT_LEXICAL_RESULTS.json export-ignore
+/docs/PUBLIC_PDF_SIGNOFF_RESULTS.json export-ignore

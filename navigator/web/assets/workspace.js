@@ -470,6 +470,23 @@ async function openStructure(paperId) {
         const caption = evidence.get(figure.caption_id);
         const entry = node("li");
         entry.append(sourceLink(caption.quote, caption));
+        const labels = {
+          candidate: "One candidate image region",
+          overlapping_candidates: "Overlapping image placements. Verify against the page.",
+          ambiguous: "Multiple possible associations. Verify against the page.",
+          unresolved: "No image region could be associated.",
+        };
+        entry.append(node("p", labels[figure.status]));
+        const regions = node("ul");
+        for (const [position, region] of figure.regions.entries()) {
+          const item = node("li");
+          const index = region.id.split(".").at(-1);
+          item.append(sourceLink(`Inspect image region ${position + 1} on page ${region.page}`,
+            { ...region, filename: data.paper.filename },
+            `/api/papers/${paperId}/images/${region.page}/${index}/page.png`));
+          regions.append(item);
+        }
+        if (figure.regions.length) entry.append(regions);
         figures.append(entry);
       }
       results.append(node("h3", "Figure captions"), figures);

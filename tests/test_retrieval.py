@@ -5,11 +5,39 @@ from fastapi.testclient import TestClient
 
 from navigator.api import create_app
 from navigator.providers import EmbeddingSettings, OpenAIEmbeddings, ProviderBudgetExceeded, ProviderBusy, ProviderFailure, WorkflowBudget
+from navigator.orchestration import RetrievalOptions, orchestrate
+from navigator.pdf import Paper, Passage
 from navigator.store import Corpus, fingerprint
 from test_workspace import paper_bytes
 
 SETTINGS = EmbeddingSettings("fixture-embed-model", "fixture-revision", "unit-test-placeholder",
                              1_000_000, 12000, 4000, 30)
+
+
+def test_ranked_inline_reference_recovers_its_adjacent_caption(tmp_path):
+    corpus = Corpus(tmp_path / "callouts.sqlite3")
+    corpus.initialize()
+    paper_id = fingerprint(b"fixture")
+    passages = [
+        Passage(1, (0., 10., 100., 20.), "Analysis", "text",
+                "The example that describes how to mount the sensor is shown in Listing 7."),
+        Passage(1, (0., 23., 100., 32.), "Analysis", "text", "Listing 7. Assembly"),
+        Passage(2, (0., 10., 100., 20.), "Analysis", "text",
+                "The next example shows how to mount the sensor in Listing 8."),
+        Passage(2, (0., 23., 100., 32.), "Analysis", "text", "Listing 9. Unrelated example"),
+    ]
+    corpus.save(paper_id, "fixture.pdf", b"fixture", Paper(None, None, 2, [], passages, [], {}))
+    result = orchestrate(corpus, None, question="Where is the example for mounting the sensor?",
+                         paper_ids=[paper_id], section="Analysis", limit=4, options=RetrievalOptions())
+    caption = next(row for row in result["matches"] if row["quote"] == "Listing 7. Assembly")
+    anchor = corpus.get_passage(f"{paper_id}.1.1")
+    assert caption["id"] == f"{paper_id}.1.2"
+    step, = caption["selection"]
+    assert step["stage"] == "explicit_callout" and step["anchor_id"] == anchor["id"]
+    assert result["matches"][step["rank"] - 2]["id"] == anchor["id"]
+    assert not any(step["stage"] == "explicit_callout" for row in result["matches"]
+                   if row["quote"] == "Listing 9. Unrelated example" for step in row["selection"])
+    assert corpus.search("sensor", [], None, 4) == []
 
 
 class FakeTransport:

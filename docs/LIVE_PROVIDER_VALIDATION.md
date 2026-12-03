@@ -45,3 +45,13 @@ timeout 60 .venv/bin/python -m evaluation.live_contracts inference \
 ```
 
 For wider capability coverage, use the six-call command above with `--profile full-contract`. It still uses generated evidence. Representative evaluation requires a separately licensed corpus, frozen judgments and explicitly authorized experiment budgets. The normal test suite mocks both transport paths and records no real spending.
+
+## Sign-off configuration
+
+| Capability | Backend profile |
+| --- | --- |
+| Embedding smoke and full-contract embeddings | `RPN_EMBEDDING_PROVIDER=openai`, `RPN_OPENAI_API_KEY`, `RPN_EMBEDDING_MODEL`, and optional `RPN_EMBEDDING_REVISION`. Set `RPN_EMBEDDING_PRICE_MICROUSD_PER_MILLION`, `RPN_EMBEDDING_DAILY_MICROUSD`, `RPN_EMBEDDING_WORKFLOW_MICROUSD`, and `RPN_EMBEDDING_DAILY_REQUESTS`. |
+| Answering, claim extraction, query refinement and passage reranking | `RPN_RESEARCH_OPENAI_API_KEY` and `RPN_RESEARCH_MODEL`. Reranking uses the same structured Responses capability. Set `RPN_RESEARCH_INPUT_MICROUSD_PER_MILLION`, `RPN_RESEARCH_OUTPUT_MICROUSD_PER_MILLION`, `RPN_RESEARCH_DAILY_MICROUSD`, `RPN_RESEARCH_WORKFLOW_MICROUSD`, and `RPN_RESEARCH_DAILY_REQUESTS`. |
+| Semantic verification in full-contract | Also configure `RPN_RESEARCH_VERIFIER_MODEL`. The research rates must cover the verifier. |
+
+The documented example commands request one embedding attempt and six full-contract attempts respectively. The hard runner ceilings are eight attempts, 40,000 combined reserved tokens and 50,000 reserved microdollars. Use `umask 077` and append `> "$PRIVATE_OUTPUT_DIR/openai-contract.json"` to the authorized command for a private validation record of checks, usage and accounting. No model-specific cost estimate is asserted. [OpenAI API reference](https://developers.openai.com/api/reference/resources/responses/methods/create)

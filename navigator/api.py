@@ -547,6 +547,12 @@ def create_app(database_path: Path | None = None, ocr: OCRConfig | None = None, 
     def table_preview(paper_id: PaperID, index: Annotated[int, Field(ge=1, le=4000)]):
         return page_image(corpus.table_source(paper_id, index))
 
+    @app.get("/api/papers/{paper_id}/images/{page}/{index}/page.png", response_class=Response,
+             responses={200: {"content": {"image/png": {}}}})
+    def image_preview(paper_id: PaperID, page: Annotated[int, Field(ge=1, le=250)],
+                      index: Annotated[int, Field(ge=1, le=500)]):
+        return page_image(corpus.image_source(paper_id, page, index))
+
     @app.delete("/api/papers/{paper_id}", status_code=204)
     def delete_paper(paper_id: PaperID):
         if not corpus.delete(paper_id):

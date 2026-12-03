@@ -21,6 +21,7 @@ PATTERNS = (
     ("numerical", r"\b(how many|how much|percentage|accuracy|numerical|results?|table|sample size)\b"),
     ("methodology", r"\b(method\w*|experiment\w*|procedure\w*|trained|setup)\b"),
     ("definition", r"\b(what is|define|definition|meaning)\b"),
+    ("locator", r"^\s*(?:where\b|(?:on|in) (?:what|which) (?:page|section)\b)"),
 )
 SECTION_HINTS = {
     "definition": ("abstract", "introduction", "background"),
@@ -182,7 +183,9 @@ def orchestrate(corpus: Corpus, engine: RetrievalEngine | None, *, question: str
     intent = classify(question)
     anchors = terms(question)
     reference_terms = " ".join(dict.fromkeys(word for word in WORD.findall(question.casefold()) if word in anchors))
-    query = reference_terms if options.adaptive and reference_terms else question
+    # Source-location questions value literal references and their local context.
+    locate = options.adaptive and intent == "locator"
+    query = reference_terms if options.adaptive and reference_terms and not locate else question
     depth = max(MAX_CANDIDATES, limit)
     base = retrieve_base(corpus, engine, query, scope, section, depth, mode, allow_external)
     found = {item["id"]: item for item in base["matches"]}
@@ -191,7 +194,10 @@ def orchestrate(corpus: Corpus, engine: RetrievalEngine | None, *, question: str
     for rank, item in enumerate(base["matches"], 1):
         stage = "rrf" if base["effective_mode"] == "hybrid" else "bm25"
         if stage == "rrf" or item["id"] not in trace:
-            trace[item["id"]].append({"stage": stage, "rank": rank})
+            selection = {"stage": stage, "rank": rank}
+            if stage == "bm25" and item.get("anchor_id"):
+                selection.update(stage="explicit_callout", anchor_id=item["anchor_id"])
+            trace[item["id"]].append(selection)
 
     refinements = []
     if options.decompose or options.rerank:
@@ -252,7 +258,7 @@ def orchestrate(corpus: Corpus, engine: RetrievalEngine | None, *, question: str
             stages.append({"stage": "external_rerank", "state": "applied"})
         except ProviderFailure:
             stages.append({"stage": "external_rerank", "state": "unavailable"})
-    if options.balanced:
+    if options.balanced and not locate:
         candidates = _round_robin(candidates)
         stages.append({"stage": "paper_round_robin", "state": "applied"})
 

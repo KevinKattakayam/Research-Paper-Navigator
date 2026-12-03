@@ -28,6 +28,7 @@ Paths below are the native workspace paths. In authenticated mode the design pla
 | `DELETE /api/ingestion/jobs/{job_id}` | `cancel_job` | Workspace member |
 | `GET /api/papers/{paper_id}/structure` | `paper_structure` | Workspace member |
 | `GET /api/papers/{paper_id}/tables/{index}/page.png` | `table_preview` | Workspace member |
+| `GET /api/papers/{paper_id}/images/{page}/{index}/page.png` | `image_preview` | Workspace member. Stored page-local region only. |
 | `DELETE /api/papers/{paper_id}` | `delete_paper` | Workspace member |
 | `POST /api/evidence/search` | `search` | Workspace member |
 | `GET /api/retrieval/status` | `retrieval_status` | Workspace member |

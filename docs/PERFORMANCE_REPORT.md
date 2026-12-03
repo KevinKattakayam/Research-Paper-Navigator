@@ -47,3 +47,7 @@ Paired measurements used the same three publisher PDFs, the same eight queries a
 | Adaptive | 24.60 / 29.30 ms | 8.98 / 9.67 ms | 24.53 / 27.15 ms | 8.88 / 9.70 ms |
 
 Adaptive warm median fell 64% on this workload. Both configurations still retrieve five of six reviewed passages within ten results. The first-pass p95 reflects the maximum of eight observations. Requests do not include HTTP or provider time. Use `python -m evaluation.retrieval_timing "$PRIVATE_PDF_DIR"` in the verified environment to repeat the timing protocol. [Failure analysis](BENCHMARK_FAILURE_ANALYSIS.md)
+
+## Callout retrieval sign-off
+
+The private publisher replay uses the same three checksummed PDFs and eight queries, same locked Python and Linux x86-64 host, with eight first-pass and 120 warm measurements per profile. Before this change, the repeated warm median/p95 was 4.60/5.71 ms for BM25 and 8.90/10.30 ms for adaptive. The final measured warm median/p95 was 3.46/4.03 ms for BM25 and 6.40/7.51 ms for adaptive. These are local timing observations across separate runs, with process and host-load variance. They do not attribute the difference to the callout change. The historical full publisher replay peaked at 78,312 KiB process RSS and the final replay at 79,200 KiB. No query-count instrumentation was added for this comparison. [Private replay record](PUBLIC_PDF_SIGNOFF_RESULTS.json)

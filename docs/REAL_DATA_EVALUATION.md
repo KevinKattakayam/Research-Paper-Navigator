@@ -56,3 +56,13 @@ curl --fail --location --max-time 25 --max-filesize 6500000 \
   -o "$PRIVATE_PDF_DIR/materials-mdpi.pdf"
 .venv/bin/python -m evaluation.public_pdfs "$PRIVATE_PDF_DIR" --materials
 ```
+
+## Release sign-off replay
+
+Wilson page 11 contains an explicit reference in a paragraph and an adjacent, separately indexed Box 3 heading above a code-style directory tree. The original literal query ranked the paragraph fourth and the heading 95th. Adaptive keyword reduction pushed the paragraph to rank 14 before paper balancing. The lexical path now checks up to six ranked text passages for an exact numbered callout with a same-page, same-section next passage title. Adaptive source-location questions keep literal terms and use ranked order. Existing segmentation, relevance labels, paper filters and source IDs remain in place.
+
+Both profiles now recover the Wilson heading at rank 5. Recall@10 is 6/6, up from 5/6. BM25 Recall@5 increased from 4/6 to 5/6. Adaptive Recall@5 increased from 5/6 to 6/6. Existing positive first-hit ranks stayed fixed. A lower-ranked BM25 result list for the plot-data question changed, and adaptive context changed for Wilson only. All references resolved, 70 for BM25 and 153 for adaptive. These are targeted replay findings on six manually reviewed anchors, with no inferred population-wide gain. The two unsupported queries retained their previous candidate behavior.
+
+Materials page 4 uses two overlapping placements for Figure 2 and a separate placement for Figure 3. The inspector now preserves and links both Figure 2 candidate rectangles, while Figure 3 still has a single candidate. The original PDF uses clipping and a layered composition. The inspector highlights the recorded native placement on the page and makes no selection between overlapping candidates. Vector-only figures, clipped-image reconstruction, and cross-page association remain unsupported. Conte page 4 displays a bullet list between rules, with no stable row or column cell geometry. It remains an inspectable region with exact native text and no numerical cells.
+
+The private checkout includes runnable publisher replay scripts and the published-dataset result files. The source candidate omits the publisher-anchor scripts and per-item real-data results while retaining these methods and aggregate outcomes.
