@@ -27,7 +27,7 @@ The table tracks the new application. Legacy behavior is documented in the audit
 | Systematic literature review | Deterministically and mock-provider verified | Versioned protocols, real collection records, human screening, linked extraction, selection flow, synthesis and exports | Discovery, ingestion, PDF citations and impact registry | Credential-free accepts local papers. Mock Crossref/arXiv exercises collection and verified import. Browser verifies screening, citation navigation and export. Formal PRISMA compliance and representative reviewer performance are unmeasured. |
 | Workspace organization | Planned | Projects, collections, annotations, bookmarks, reading status | Storage and frontend | Pending |
 | Durable research workflows | Deterministically and mock-provider verified | Versioned definitions, real checkpoints, cancellation, restart recovery, stale input rejection, approval and shared budget enforcement | Schema 16, impact registry, evidence modules and optional research API | Offline integration and Chromium cover scoped execution, citations, comparison output and provider-unavailable state. The mocked API and race test cover approval, token and request caps, and non-replayable reservations. Saved artifact templates inspect prior findings. Live API reliability and scientific accuracy are unmeasured. |
-| Evidence-backed reports | Not implemented | Compose versioned reports from current scoped artifacts with traceable citations and safe exports | Workflows, provenance and evidence registry | J2 is next. |
+| Evidence-backed reports | Deterministically verified | Compose versioned reports from current scoped artifacts with exact citations, review, and six export formats | Schema 17, workflows, provenance and evidence registry | Scope, staleness, deletion, tabular citations and export escaping verified with authored fixtures. Browser exercises revision, source navigation and export. Bibliography uses available local metadata. Evidence is bounded and PDF export is unavailable. |
 | Responsive research UI | Partial | Browser-verified workspace, evidence inspector, accessible responsive interactions | API and frontend | Local library, lexical search and pinned source preview tested on desktop and 390px viewport. Full accessibility audit and specialized research workspaces pending. |
 | Security, deployment, performance | Partial | Isolation, dependency scan, load and Docker smoke, reproducible backups and recovery | Identity, dedicated test and deployment environment | Host/origin/input checks and non-root Compose smoke passed. Python advisory scan clean on runtime lock. Parser isolation, multi-user security, container CVE scan and load tests pending. |
 | Evaluation and release | Partial | All 28 acceptance scenarios classified, representative evaluation, raw outputs and reproducible configurations | Legally usable corpora, human labels | Synthetic lexical benchmark with raw output. No held-out benchmark, baseline comparison or human panel. |
@@ -67,3 +67,17 @@ Proposed targets remain 90% citation precision, 85% Recall@10, 80% contradiction
 | 26 | Restart preserves data | Passed API restart using the same database file. |
 | 27 | Delete and clean index | Passed citation invalidation, FTS integrity check and browser library refresh. |
 | 28 | Docker deployment | Passed CPU-only image build, readiness and non-root runtime checks. |
+
+## Release gates
+
+| Gate | Status at schema 17 |
+| --- | --- |
+| 1. Installation and startup | Credential-free Docker startup and test suite verified with pinned dependencies. |
+| 2. Functional workflows | Durable workflow and cited report paths verified using local and mocked fixtures. The major feature scope is frozen. |
+| 3. Citation and data integrity | Fixture verification covers migration, citation navigation, table cells, stale reports and source deletion. |
+| 4. Authentication and workspace security | Open. The service uses one trusted local corpus with selected-paper checks. No authenticated workspace boundary exists. |
+| 5. Browser usability and accessibility | Chromium smoke verifies the main paths and a narrow viewport. A full accessibility and integrated navigation pass remains open. |
+| 6. Deployment and restart | Fresh and migrated local Docker startup and workflow checkpoint recovery verified. Backup, restore and multi-user operations require separate acceptance. |
+| 7. Authorized live API validation | Open. Provider validation in this milestone used mocked responses. |
+| 8. Representative scientific evaluation | Unmeasured. Fixture results cover behavior and citation resolution. |
+| 9. Documentation and demonstration | Developer and browser instructions updated. Release screenshots and the complete demonstration remain pending. |

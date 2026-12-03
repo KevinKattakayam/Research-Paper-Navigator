@@ -94,6 +94,13 @@ def test_table_geometry_zero_baseline_missing_cells_and_confidence_interval(tmp_
         proof = converted["operands"][0]["source"]
         assert proof["page"] == 2 and proof["kind"] == "table_cell" and proof["bbox"]
         assert client.get(proof["preview"]).headers["content-type"] == "image/png"
+        report = client.post("/api/reports", json={
+            "paper_ids": [table_paper], "title": "Conversion verification", "objective": "Verify the reported timing.",
+            "template": "calculation", "artifacts": [{"kind": "calculation", "id": converted["id"]}],
+        })
+        assert report.status_code == 201, report.text
+        assert report.json()["artifacts"][0]["findings"][0]["evidence"] == [cell]
+        assert report.json()["citations"][0]["bbox"] == proof["bbox"]
         assert client.post(PATH, json=spec | {"target_unit": "kg"}).status_code == 422
         assert client.post(PATH, json=spec | {"operands": [value(cell, "1", "s")]}).status_code == 422
         assert client.post(PATH, json=spec | {"operands": [value(f"{table_paper}.layout1.grid.1.3.2", "0", "s")]}).status_code == 404
@@ -109,3 +116,5 @@ def test_table_geometry_zero_baseline_missing_cells_and_confidence_interval(tmp_
         with corpus.connect() as db:
             db.execute("DELETE FROM paper_layouts WHERE paper_id=?", (table_paper,))
         assert client.post(f"{PATH}/{converted['id']}/inspect", json={"paper_ids": [table_paper]}).status_code == 404
+        assert client.post(f"/api/reports/{report.json()['id']}/export/json",
+                           json={"paper_ids": [table_paper]}).status_code == 409

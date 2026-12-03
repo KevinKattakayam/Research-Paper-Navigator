@@ -68,6 +68,14 @@ def test_scoped_review_protocol_revisions_and_evidence_dependencies(tmp_path):
         assert synthesis.status_code == 201, synthesis.text
         identity = synthesis.json()["id"]
         assert client.post(base + "/synthesis", json=use).json()["id"] == identity
+        report = client.post("/api/reports", json={
+            "paper_ids": use["paper_ids"], "title": "Included calibration studies", "objective": "Summarize the protocol evidence.",
+            "template": "literature_synthesis", "artifacts": [{"kind": "literature_synthesis", "id": identity}],
+        })
+        assert report.status_code == 201, report.text
+        findings = report.json()["artifacts"][0]["findings"]
+        assert findings[0]["text"] == "Controlled calibration review · Revision 1"
+        assert not any(item["label"] == "Recorded search" for item in findings)
         graph = client.post("/api/research/impact", json={
             "paper_ids": use["paper_ids"], "kind": "literature_synthesis", "native_id": identity, "direction": "upstream",
         }).json()
@@ -84,6 +92,8 @@ def test_scoped_review_protocol_revisions_and_evidence_dependencies(tmp_path):
         assert review["flow"]["included"] == 0 and review["flow"]["unresolved"] == 2
         assert review["candidates"][0]["needs_reassessment"]
         assert review["syntheses"][0]["state"] == "requires_review"
+        report_preview = client.post(f"/api/reports/{report.json()['id']}/preview", json={"paper_ids": use["paper_ids"]})
+        assert not report_preview.json()["available"]
         old_protocol = client.post("/api/research/impact", json={
             "paper_ids": use["paper_ids"], "kind": "literature_protocol", "native_id": str(version),
         }).json()

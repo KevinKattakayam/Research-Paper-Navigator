@@ -75,3 +75,9 @@
 The workflow runner uses a second corpus-local file lock and a single coordinator. Each local step shares the native module's SQLite write transaction so an interrupted step cannot leave an orphaned result. A non-replayable external step reserves its request, tokens and spending atomically with the shared daily provider ledger. Recovery preserves the reservation if the remote outcome is unknown.
 
 The first external template refines a researcher-entered objective after explicit approval of the configured model and bounded cost. It then runs another local retrieval. It conveys no source passages. The scope of local artifact templates remains the original selected papers. Superseded or unavailable artifacts require a fresh run. Workflows linked to deleted paper or passage content are erased and only their change tombstones remain.
+
+## Publish report revisions from native evidence references
+
+Report drafts retain researcher text and identifiers. Exports resolve current evidence rather than store a second copy of the source text. Snapshot interpretation is opt-in researcher content, supported projections disclose their provenance, and stale artifacts suppress cited outputs until regenerated. The comparison workflow also accepts the native integer comparison identifier so it can link existing results. New report workflows build from an eligible completed or partially completed run without contacting a provider.
+
+The initial bibliography uses imported PDF metadata and corpus fingerprints. PDF generation and an editor for arbitrary report layouts are outside the supported export path. Major feature expansion freezes after J2 acceptance. Authenticated access, release hardening and evaluation remain required.

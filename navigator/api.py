@@ -29,7 +29,8 @@ from navigator.providers import EmbeddingSettings, OpenAIEmbeddings, ProviderBud
 from navigator.retrieval import RetrievalEngine
 from navigator.orchestration import RetrievalOptions, orchestrate
 from navigator.research_provider import ResearchProvider, ResearchSettings, responses_transport
-from navigator import experiment, impact, literature, numerical, reproducibility, stress, synthesis
+from navigator import experiment, impact, literature, numerical, reports, reproducibility, stress, synthesis
+from navigator.reports_api import router as report_router
 from navigator.store import Corpus, fingerprint
 from navigator.structure import build_structure
 from navigator.workflows import MissingWorkflow, WorkflowConflict, WorkflowQueue
@@ -397,6 +398,9 @@ def create_app(database_path: Path | None = None, ocr: OCRConfig | None = None, 
     app.add_exception_handler(MissingWorkflow, domain_error(404))
     app.add_exception_handler(WorkflowConflict, domain_error(409))
     app.include_router(workflow_router(workflows))
+    app.add_exception_handler(reports.MissingReport, domain_error(404))
+    app.add_exception_handler(reports.ReportConflict, domain_error(409))
+    app.include_router(report_router(corpus))
 
     @app.exception_handler(DiscoveryError)
     async def discovery_exception(_request, exc):

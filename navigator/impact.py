@@ -13,7 +13,7 @@ from navigator.store import fingerprint
 
 KINDS = (*tuple(artifact.kind for artifact in ARTIFACTS),
          "literature_review", "literature_protocol", "literature_screening", "literature_extraction", "literature_synthesis",
-         "workflow")
+         "workflow", "report")
 NODE_BUDGET = 80
 EDGE_BUDGET = 240
 STATE_BUDGET = 128
@@ -201,7 +201,7 @@ def _navigation(db, node):
         if row and row["page"]:
             return {"type": kind, "id": native, "paper_id": paper, "extraction": "native"} | dict(row)
     if kind in {"paper", "claim", "comparison", "gap", "stress_test", "experiment", "reproducibility",
-                "calculation", "workflow"}:
+                "calculation", "workflow", "report"}:
         return {"type": kind, "id": native}
     return None
 
@@ -233,7 +233,8 @@ def catalogue(corpus, scope, kind=None):
                 ) s JOIN impact_nodes n ON n.id=s.node_id WHERE {_visible('n', scope)} {where}
                 ORDER BY n.id DESC LIMIT 61""", [*scope, *scope, *([kind] if kind else [])],
         ).fetchall()
-    return {"items": [dict(row) for row in rows[:60]], "truncated": len(rows) > 60, "kinds": list(KINDS)}
+        items = [dict(row) | {"navigation": _navigation(db, row)} for row in rows[:60]]
+    return {"items": items, "truncated": len(rows) > 60, "kinds": list(KINDS)}
 
 
 def review(corpus, request):

@@ -98,6 +98,7 @@ function impactArtifactNavigation(entry, scope) {
       showImpactCalculation(run);
     },
     workflow: () => inspectWorkflow(target.id, scope),
+    report: () => openReport(target.id, scope),
   };
   if (!destinations[target.type]) return null;
   const button = node("button", `Open ${impactLabel(target.type)}`);

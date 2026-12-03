@@ -144,3 +144,15 @@ Schema 16 adds versioned definitions, ordered steps, approvals, checkpoints and 
 Only topic exploration can opt into an API step. It sends the researcher-entered objective to the configured research model. The approved model and rate profile, selected papers, and execution limits stay attached to the run. Reservations commit together with the existing daily provider ledger before transmission. Reported token counts and their estimated cost remain distinct from reserved cost. Cancellation leaves usage from a request already sent on the ledger.
 
 Workflows link selected papers, retrieved passages and native artifact outputs in the dependency registry. The API rejects stale saved inputs and suppresses changed findings in the trace. On paper or linked passage deletion, triggers erase definitions and checkpoint payloads and retire the registry node. Evidence retrieval runs locally using BM25. Paper selection is the scope for this trusted single-user deployment.
+
+## Evidence-backed reports
+
+Schema 17 stores report families, revision lineage, ordered sections, researcher text, append-only review events and references to scoped native artifacts and source incarnations. Source excerpts resolve from the corpus and table layouts at preview or export. Artifact projections label candidate claims, research hypotheses, model provenance, researcher judgments and calculations. The bounded collector takes up to six directly or transitively linked sources per artifact and keeps at most 24 per report. The selected-paper scope and separate limitations accompany every report.
+
+Source revisions block stale exports through the existing impact registry. Report revisions keep an unchanged paper scope and retire prior revisions from current use. Deleting a source paper or a directly used passage erases the associated report families from the corpus. HTML escapes document and author content. CSV guards formula-prefixed cells. BibTeX and RIS preserve only available bibliographic data. The report runner uses the same transaction as the workflow checkpoint.
+
+### Authentication boundary at feature freeze
+
+The app factory constructs a single corpus and binds its two background coordinators to that database. The local host, origin and body-size middleware controls requests, while selected-paper scopes bound scientific operations. No route authenticates a principal or checks workspace membership. Direct paper and evidence reads, ingestion and job status, discovery history and caches, research exports, report and workflow routes, and provider usage all belong to the same local installation.
+
+Milestone K must resolve principals and authorized workspaces before selecting a corpus or dispatching work. Its migration needs explicit ownership assignment for the existing database, with citation IDs preserved. Corpus-specific queues and provider ledgers must stay partitioned with the same authority as synchronous requests. Keep the current local deployment bound to loopback until those checks have been verified.

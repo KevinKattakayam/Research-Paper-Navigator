@@ -86,3 +86,7 @@ W3C PROV describes entities, activities, derivation, revision and invalidation. 
 ## Auditable study selection
 
 PRISMA 2020 describes reporting of the identification, screening and selection process, including reviewer roles and automation. The local review records protocol versions, human decisions, recorded search scope and exact full-text extraction citations. Fixture and mock acceptance validate state transitions and traceability. Evaluating reproducibility would require independent reviewers applying frozen inclusion criteria and comparing reviewer agreement, screening trace completeness and extraction citation integrity across assisted and manual review. No formal PRISMA compliance, reviewer performance or scientific advantage is claimed. [PRISMA 2020 statement](https://www.bmj.com/content/372/bmj.n71), [PRISMA explanation and examples](https://www.bmj.com/content/372/bmj.n160)
+
+## Reproducible report provenance
+
+Reports make earlier scientific workflow outputs inspectable through a revision-specific chain of artifacts and source references. The software evaluation checks exact citation resolution, stale export rejection, and source erasure. Context-aware contradiction, retrieval and conclusion robustness still need the separate comparative scientific evaluations specified above. Report composition and workflow recovery were exercised as engineering behavior using authored fixtures.

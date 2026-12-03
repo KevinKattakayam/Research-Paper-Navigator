@@ -12,7 +12,7 @@ from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
-from navigator import impact, reproducibility, stress, synthesis
+from navigator import impact, reports, reproducibility, stress, synthesis
 from navigator.answers import DIRECTIVE
 from navigator.providers import ProviderBudgetExceeded, ProviderBusy, ProviderFailure, WorkflowBudget
 from navigator.research_provider import QueryRefinement
@@ -33,6 +33,7 @@ TEMPLATES = {
     "numerical": ("Inspect a saved scientific calculation", ("resolve_artifact", "retrieve"), "calculation"),
     "experiment": ("Inspect a saved experiment plan", ("resolve_artifact", "retrieve"), "experiment"),
     "review": ("Inspect a saved review synthesis", ("resolve_artifact", "retrieve"), "literature_synthesis"),
+    "report": ("Build a cited report from a saved workflow", ("build_report",), "workflow"),
 }
 STEPS = {
     "retrieve": "Retrieve scoped lexical evidence",
@@ -40,6 +41,7 @@ STEPS = {
     "build_matrix": "Save a comparative evidence matrix",
     "test_conclusion": "Retrieve support, challenges, and qualifications",
     "resolve_artifact": "Verify and link the saved artifact",
+    "build_report": "Save a cited report from the completed research workflow",
     "refine_query": "Refine the objective with the approved research API",
     "retrieve_refined": "Retrieve evidence with the refined queries",
 }
@@ -69,9 +71,9 @@ class Limits(StrictModel):
 
 class Definition(Scope):
     template: Literal["explore", "paper_analysis", "comparison", "reproducibility", "stress_test",
-                      "contradiction", "gap", "numerical", "experiment", "review"]
+                      "contradiction", "gap", "numerical", "experiment", "review", "report"]
     objective: Annotated[str, StringConstraints(strip_whitespace=True, min_length=6, max_length=450)]
-    input_id: Identity | None = None
+    input_id: Annotated[str, StringConstraints(pattern=r"^(?:[a-f0-9]{32}|[a-f0-9]{64}|[1-9][0-9]{0,18})$")] | None = None
     refine_with_api: bool = False
     limits: Limits = Field(default_factory=Limits)
     request_key: RunID | None = None
@@ -86,6 +88,10 @@ class Definition(Scope):
             raise ValueError("Select at least two papers for a comparison.")
         if bool(TEMPLATES[self.template][2]) != bool(self.input_id):
             raise ValueError("Provide a saved artifact identifier only for a template that requires it.")
+        if self.input_id:
+            expected = {"contradiction": range(1, 20), "report": {32}}.get(self.template, {64})
+            if len(self.input_id) not in expected:
+                raise ValueError("The saved artifact identifier does not match the template.")
         if self.refine_with_api and self.template != "explore":
             raise ValueError("API refinement is available for topic exploration.")
         return self
@@ -417,8 +423,8 @@ class WorkflowQueue:
             return {"queries": queries, "passage_ids": list(passages)[:EVIDENCE_LIMIT],
                     "retrieval": "bm25", "outcome": "evidence_candidates" if passages else "insufficient_evidence"}
         if operation == "assess_reporting":
-            reports = reproducibility.assess(self.corpus, papers, reproducibility.default_rubric(), connection=db)
-            return {"artifacts": [{"kind": "reproducibility", "id": report["id"]} for report in reports]}
+            assessments = reproducibility.assess(self.corpus, papers, reproducibility.default_rubric(), connection=db)
+            return {"artifacts": [{"kind": "reproducibility", "id": assessment["id"]} for assessment in assessments]}
         if operation == "build_matrix":
             request = synthesis.MatrixRequest(paper_ids=papers)
             result = synthesis.build_matrix(self.corpus, request, publish=True, connection=db)
@@ -433,6 +439,12 @@ class WorkflowQueue:
             return {"artifacts": [{"kind": "stress_test", "id": result["id"]}]}
         if operation == "resolve_artifact":
             return {"artifacts": [{"kind": definition["input_kind"], "id": definition["input_id"]}]}
+        if operation == "build_report":
+            draft = reports.ReportDraft(paper_ids=papers, template="workflow", title=objective[:180],
+                                        objective=objective, artifacts=[
+                                            reports.ArtifactRef(kind="workflow", id=definition["input_id"])])
+            result = reports.save(self.corpus, draft, connection=db)
+            return {"artifacts": [{"kind": "report", "id": result["id"]}]}
         raise WorkflowConflict("Unsupported workflow operation.")
 
     def _external(self, job):
@@ -546,6 +558,9 @@ class WorkflowQueue:
                 self._failure(job, "deadline_exceeded", "blocked_budget")
             else:
                 self._failure(job, "storage_unavailable", retry=True)
+        except Exception:
+            LOG.error("A research workflow operation failed unexpectedly.")
+            self._failure(job, "operation_failed")
         return True
 
     def _work(self, stopping):

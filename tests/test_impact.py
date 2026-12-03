@@ -151,7 +151,7 @@ def test_migration_backfills_schema_13_and_preserves_citations(tmp_path):
         assert node(graph, "claim", left[1])["state"] == "current"
         assert client.get(f"/api/evidence/{left[2]}").json()["quote"].startswith("The optical assay")
         with corpus.connect() as db:
-            assert db.execute("PRAGMA user_version").fetchone()[0] == 16
+            assert db.execute("PRAGMA user_version").fetchone()[0] == 17
             assert not db.execute("PRAGMA foreign_key_check").fetchall()
 
 

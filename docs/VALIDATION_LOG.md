@@ -265,3 +265,18 @@ Verified branch `development/research-intelligence-v2` and clean baseline `3957a
 | `node --check navigator/web/assets/workflows.js` and `git diff --check` | Passed. |
 
 No local inference, OCR, live inference or live academic-provider requests ran. The API path validates contract behavior using a mock. Representative research accuracy and live provider reliability remain unmeasured. Local persistence is intended for one trusted researcher. Report assembly, feature freeze, and authenticated authorization remain open.
+
+## Milestone J2 — cited report revisions and export
+
+Started from local commit `0eb4274`. Reports consume current native artifacts, PDF excerpts and table-cell references. A workflow can build a report from a completed or partially completed run. The report surface combines deterministic output with separately labeled researcher interpretation.
+
+| Command | Observed result |
+| --- | --- |
+| `env -i PATH=/usr/bin:/bin PYTHONDONTWRITEBYTECODE=1 timeout 120 /tmp/rpn-dev-lock-q2rFZQ/bin/python -m pytest -q --tb=short` | Final suite passed 99 tests in 36.95 s, with two intentional OCR skips and zero warnings. Report cases verify scoped creation, six export formats, HTML and CSV escaping, review and revisions, workflow output, citation integrity, table-cell expiration, protocol changes and source erasure. |
+| `env -i PATH=/usr/bin:/bin docker compose --env-file /dev/null -p rpn-v2-smoke up --build --wait --wait-timeout 75` and the same with project `rpn-v2-report-fresh` | Existing smoke fixture upgraded from schema 16 to 17. Fresh fixture initialized at schema 17. Both reported ready, `PRAGMA quick_check` returned `ok`, and `PRAGMA foreign_key_check` returned no violations. Both services stopped. |
+| `env -i PATH=/usr/bin:/bin PYTHONDONTWRITEBYTECODE=1 timeout 110 python3 tests/browser_smoke.py --app-python /tmp/rpn-dev-lock-q2rFZQ/bin/python --browser-executable /usr/bin/google-chrome` with and without `--mock-provider` | Both final runs passed. Browser acceptance exercised report creation from a saved workflow, highlighted citations, a human review, Markdown download, revision saving and source deletion. |
+| `node --check navigator/web/assets/reports.js`, `node --check navigator/web/assets/impact.js`, and `git diff --check` | Passed. |
+
+Initial tests exposed a report insert column mismatch and a name collision in workflow execution. The report writes now use named columns and workflow reporting no longer shadows the report module. A later test clarified that a corrected claim can be used by a fresh report while an artifact derived from a revised passage must be rebuilt. Chromium attempts also exposed ambiguous labels. The browser checks now target the exact search control and the researcher interpretation textbox. Each failed run is distinct from the final acceptance run.
+
+The dependency scan from Milestone J applies to the unchanged lockfiles. No local AI inference, OCR, live inference or live academic-provider requests ran. Authenticated isolation and independent scientific evaluation remain open. The authorization inventory found one app-global database and two database-local workers, without a principal or membership check. The history audit found the already documented legacy Chroma database and binary index files, which are outside V2 deployment.

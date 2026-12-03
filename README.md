@@ -184,3 +184,9 @@ The local API starts at `/api/research/literature`. Saved review details include
 Select one to five papers and use **Research workflows** to save a draft, preview its operations and start a run. Choose a local evidence, reporting, comparison or conclusion template, or link a current saved research artifact. Open the checkpointed matrix, saved assessment or highlighted evidence from the execution trace. Load workflow history for the selected papers to return to a run later.
 
 Topic exploration can optionally refine its search using the configured research API. Enter a spending limit and approve the transfer of the objective to that provider. Use a non-confidential objective. The trace displays provider-reported token counts and estimated cost, and preserves reservations for requests whose outcome is unknown. Local workflows work without API credentials.
+
+### Research reports
+
+In **Research reports**, select the papers, a report template and up to three saved artifacts. Pick exact passages or include the artifact's sampled citations. Arrange the sections, enter any researcher interpretation separately from the evidence and save a draft. Preview highlighted sources, record a human review or save a new revision. You can also use a completed research workflow as the input to a report-generating workflow.
+
+Reports export to Markdown, HTML, JSON and CSV. BibTeX and RIS export the bibliography using the PDF's available metadata and the paper fingerprint. Stale source artifacts block evidence exports until a fresh revision is saved. Removing a source paper clears its report families from the workspace. Previously downloaded files remain under the researcher's control.

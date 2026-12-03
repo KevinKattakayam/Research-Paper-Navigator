@@ -11,6 +11,7 @@ from navigator.pdf import Paper
 from navigator.impact_schema import install as install_impact
 from navigator.literature_schema import SCHEMA as LITERATURE_MIGRATION
 from navigator.workflow_schema import SCHEMA as WORKFLOW_MIGRATION
+from navigator.report_schema import SCHEMA as REPORT_MIGRATION
 
 SCHEMA = (
     """CREATE TABLE papers (
@@ -397,7 +398,11 @@ class Corpus:
                 for statement in WORKFLOW_MIGRATION:
                     connection.execute(statement)
                 connection.execute("PRAGMA user_version = 16")
-            elif version != 16:
+            if 0 <= version <= 16:
+                for statement in REPORT_MIGRATION:
+                    connection.execute(statement)
+                connection.execute("PRAGMA user_version = 17")
+            elif version != 17:
                 raise RuntimeError(f"Unsupported corpus schema version: {version}")
 
     def ready(self) -> None:

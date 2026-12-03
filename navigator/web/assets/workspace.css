@@ -141,3 +141,11 @@ figcaption { margin-top: .75rem; overflow-wrap: anywhere; }
 .workflow-limits input { display: block; width: 100%; }
 #workflow-result, #workflow-history { overflow-wrap: anywhere; }
 #workflow-result article { margin-block: .6rem; padding: .65rem; border: 1px solid var(--line); border-radius: .4rem; }
+
+#report-form { display: grid; gap: .55rem; }
+#report-form :is(input, textarea, fieldset) { min-width: 0; max-width: 100%; font: inherit; }
+#report-form textarea { width: 100%; resize: vertical; }
+#report-form fieldset label { display: block; overflow-wrap: anywhere; }
+#report-sections .paper-actions { margin-block: .35rem; }
+#report-preview, #report-history { overflow-wrap: anywhere; }
+.report-interpretation { white-space: pre-wrap; }

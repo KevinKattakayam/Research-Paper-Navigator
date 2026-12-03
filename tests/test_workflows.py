@@ -9,6 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from navigator.api import create_app
+from navigator.comparisons import compare
 from navigator.impact import Query, inspect, signal
 from navigator.numerical import Calculation, run as calculate
 from navigator.providers import ProviderBudgetExceeded, ProviderFailure, WorkflowBudget
@@ -88,6 +89,12 @@ def test_comparison_stress_and_stale_saved_artifact(corpus):
     matrix = results["comparison"]["matrix"]
     assert {p["filename"] for p in matrix["papers"]} == {"Trial One.pdf", "Trial Two.pdf"}
     assert results["stress_test"]["artifacts"][0]["kind"] == "stress_test"
+    comparison = compare(corpus, scope, [first[1], second[1]])
+    checkpoints = queue.create(definition("contradiction", scope, input_id=str(comparison["id"])))
+    queue.action(checkpoints["id"], "start", action)
+    assert queue.run_one() and queue.run_one()
+    saved = queue.inspect(checkpoints["id"], scope)
+    assert saved["steps"][0]["result"]["artifacts"] == [{"kind": "comparison", "id": str(comparison["id"])}]
 
     calculated = calculate(corpus, Calculation(
         paper_ids=scope, operation="percentage_points", claim_ids=(first[1], second[1]),

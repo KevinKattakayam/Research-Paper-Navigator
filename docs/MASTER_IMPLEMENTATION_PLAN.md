@@ -29,3 +29,5 @@ H4 establishes native artifact dependencies and scoped lifecycle inspection. I w
 I adds persistent protocol versions, verified human screening and exact review evidence. J must checkpoint real module outputs and respect provider approval, cost and scope controls. J2 will export evidence-backed reports built from current registered artifacts. The feature freeze follows both remaining milestones and their verification.
 
 Milestone J added bounded local workflows and an approval-gated, mock-verified research API refinement step. Local results and evidence dependencies commit with checkpoints. Remaining major functional scope is J2 report composition, lifecycle and cited export. Feature freeze follows that milestone's acceptance tests.
+
+J2 completes the bounded release-scope workflow and report path. Major functional expansion freezes at schema 17. Milestone K now owns the move from trusted, corpus-scoped local operation to authenticated workspace access. Independent live-provider verification and representative scientific evaluation remain open.
