@@ -5,6 +5,7 @@ import re
 from dataclasses import dataclass, field
 from http.client import HTTPException
 from urllib.error import HTTPError
+from urllib.parse import urlencode
 from urllib.request import Request
 from uuid import UUID
 
@@ -13,6 +14,7 @@ from navigator.cloud_workspaces import SupabaseProject, WorkspaceSessionRequired
 
 MAX_AUTH_RESPONSE = 32 * 1024
 OPAQUE_TOKEN = re.compile(r"[A-Za-z0-9_-]{1,2048}")
+OAUTH_PROVIDERS = ("google", "github")
 
 
 class CloudAuthUnavailable(RuntimeError):
@@ -27,6 +29,18 @@ class CloudSession:
 
 
 class SupabaseAuth(SupabaseProject):
+    def oauth_url(self, provider, callback, challenge):
+        if provider not in OAUTH_PROVIDERS or not re.fullmatch(r"[A-Za-z0-9_-]{43}", challenge):
+            raise ValueError("Invalid OAuth provider or PKCE challenge.")
+        params = {"provider": provider, "redirect_to": callback,
+                  "code_challenge": challenge, "code_challenge_method": "s256"}
+        return f"{self._origin}/auth/v1/authorize?{urlencode(params)}"
+
+    def exchange_oauth_code(self, code, verifier):
+        if not OPAQUE_TOKEN.fullmatch(code) or not re.fullmatch(r"[A-Za-z0-9_-]{43,128}", verifier):
+            raise WorkspaceSessionRequired("Start a new sign-in to continue.")
+        return self._exchange("pkce", {"auth_code": code, "code_verifier": verifier})
+
     def _post(self, path, payload, *, access_token=None):
         headers = {"apikey": self._key, "Content-Type": "application/json", "Accept": "application/json"}
         if access_token is not None:

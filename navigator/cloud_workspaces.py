@@ -177,6 +177,11 @@ class SupabaseWorkspaces(SupabaseProject):
     def list(self, token):
         return self._rows("rpn_list_workspaces", token, {})
 
+    def ensure_personal_workspace(self, token):
+        result = self._call("rpn_ensure_personal_workspace", token, {})
+        if result.strip() != b"true":
+            raise WorkspaceUnavailable("Personal workspace setup could not be confirmed.")
+
     def save_report(self, token, workspace, title, query):
         return self._rows("rpn_save_evidence_report", token, {
             "corpus_id": str(workspace), "report_title": _title(title), "query_text": query.strip(),

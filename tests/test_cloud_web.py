@@ -91,6 +91,74 @@ def test_authenticated_json_routes_require_bounded_content():
         assert client.post("/api/cloud/workspaces", json={"title": "Accepted"}, headers=headers).status_code == 201
 
 
+def test_oauth_requires_browser_bound_single_use_exchange_and_bootstraps_workspace():
+    from base64 import urlsafe_b64encode
+    from hashlib import sha256
+
+    auth = Auth()
+    exchanges = []
+    challenges = []
+    workspaces = Workspaces()
+
+    def authorize(provider, callback, challenge):
+        assert provider == "google" and callback == f"{ORIGIN}/auth/callback"
+        challenges.append(challenge)
+        return "https://abcdefghijklmnopqrst.supabase.co/auth/v1/authorize"
+
+    def exchange(code, verifier):
+        assert code == "first-code"
+        assert urlsafe_b64encode(sha256(verifier.encode()).digest()).rstrip(b"=").decode() == challenges[-1]
+        exchanges.append(code)
+        return auth.sign_in("a@example.test", "fixture")
+
+    auth.oauth_url = authorize
+    auth.exchange_oauth_code = exchange
+    workspaces.ensure_personal_workspace = lambda token: workspaces.create(token, "Personal research")
+    app = create_cloud_app(auth, workspaces, Pdfs(), origin=ORIGIN, oauth_providers=("google",))
+    with TestClient(app, base_url=ORIGIN, follow_redirects=False) as client:
+        with TestClient(app, base_url=ORIGIN, follow_redirects=False) as other:
+            assert client.post("/api/cloud/oauth/start", json={"provider": "google"}).status_code == 403
+            assert client.post("/api/cloud/oauth/start", json={"provider": "github"}, headers={"Origin": ORIGIN}).status_code == 404
+            started = client.post("/api/cloud/oauth/start", json={"provider": "google"}, headers={"Origin": ORIGIN})
+            assert started.status_code == 200
+            assert all(flag in started.headers["set-cookie"] for flag in ("HttpOnly", "Secure", "SameSite=lax"))
+            assert challenges[-1] not in started.headers["set-cookie"]
+            callback = "/auth/callback?code=first-code"
+            assert other.get(callback).headers["location"] == "/workspace?auth=retry"
+            assert not exchanges
+            done = client.get(callback)
+            assert done.headers["location"] == "/workspace"
+            assert "owner-token" not in done.headers["set-cookie"]
+            assert "SameSite=strict" in done.headers["set-cookie"]
+            assert client.get("/api/cloud/workspaces").json()[0]["title"] == "Personal research"
+            assert client.get(callback).headers["location"] == "/workspace?auth=retry"
+            assert exchanges == ["first-code"]
+
+
+def test_oauth_start_is_bounded_and_disabled_by_default():
+    auth = Auth()
+    auth.oauth_url = lambda *args: "https://abcdefghijklmnopqrst.supabase.co/auth/v1/authorize"
+    path = "/api/cloud/oauth/start"
+    kwargs = {"json": {"provider": "google"}, "headers": {"Origin": ORIGIN}}
+    app = create_cloud_app(auth, Workspaces(), Pdfs(), origin=ORIGIN, oauth_providers=("google",))
+    with TestClient(app, base_url=ORIGIN) as client:
+        assert all(client.post(path, **kwargs).status_code == 200 for _ in range(24))
+        assert client.post(path, **kwargs).status_code == 429
+    disabled = create_cloud_app(auth, Workspaces(), Pdfs(), origin=ORIGIN)
+    with TestClient(disabled, base_url=ORIGIN) as client:
+        assert client.post(path, **kwargs).status_code == 404
+
+
+def test_guest_link_uses_fixed_separate_origin_and_only_when_enabled():
+    app = create_cloud_app(Auth(), Workspaces(), Pdfs(), origin=ORIGIN, guest_enabled=True)
+    with TestClient(app, base_url=ORIGIN, follow_redirects=False) as client:
+        assert 'href="/guest"' in client.get("/").text
+        assert client.get("/guest?next=https://example.test").headers["location"] == (
+            "https://research-paper-navigator-jj1u.onrender.com"
+        )
+        assert client.get("/api/cloud/workspaces").status_code == 401
+
+
 def test_saved_reports_routes_use_only_the_current_workspace_session():
     workspaces = Workspaces()
     workspaces.save_report = lambda token, workspace, title, query: PAPER if token == "owner-token" else None

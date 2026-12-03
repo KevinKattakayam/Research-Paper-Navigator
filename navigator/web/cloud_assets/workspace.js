@@ -319,6 +319,18 @@ function submit(form, action) {
 }
 
 const login = byId("sign-in-form");
+for (const provider of ["google", "github"]) {
+  const control = byId(`oauth-${provider}`);
+  control.addEventListener("click", run(control, async () => {
+    const {url} = await api("/oauth/start", "POST", {provider});
+    const authorize = new URL(url);
+    if (authorize.protocol !== "https:" || !/^[a-z0-9]{20}\.supabase\.co$/.test(authorize.hostname)
+        || authorize.pathname !== "/auth/v1/authorize" || authorize.username || authorize.password || authorize.port) {
+      throw new Error("This sign-in request could not be verified.");
+    }
+    location.assign(authorize.href);
+  }));
+}
 submit(login, async (credentials) => {
   try {
     ({csrf} = await api("/sign-in", "POST", credentials));
@@ -509,6 +521,19 @@ try {
   ({csrf} = await api("/session"));
   showSession(Boolean(csrf));
   capabilities = await api("/capabilities");
+  const socialProviders = capabilities.oauth_providers || [];
+  byId("oauth-options").hidden = !socialProviders.length;
+  if (socialProviders.length) {
+    byId("access-mode").textContent = "Create an account or return to your saved work using a supported sign-in provider.";
+  }
+  for (const provider of ["google", "github"]) {
+    byId(`oauth-${provider}`).hidden = !socialProviders.includes(provider);
+  }
+  byId("guest-demo").hidden = !capabilities.guest_available;
+  if (new URLSearchParams(location.search).get("auth") === "retry" && !csrf) {
+    status.textContent = "Sign-in did not finish. Start again from this tab.";
+    history.replaceState(null, "", "/workspace");
+  }
   toolLinks.find((link) => link.hash === "#academic-discovery").hidden = !capabilities.discovery;
   toolLinks.find((link) => link.hash === "#evidence-search").hidden = !capabilities.lexical;
   toolLinks.find((link) => link.hash === "#numerical-verification").hidden = !capabilities.lexical;

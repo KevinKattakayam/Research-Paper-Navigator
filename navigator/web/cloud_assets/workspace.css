@@ -76,6 +76,7 @@ button:hover, .button:hover { border-color:var(--accent) }
 .login form,.workspace-sidebar,.workspace,.source-inspector { min-width:0; border:1px solid var(--line); border-radius:.9rem; background:var(--surface); padding:clamp(.9rem,2.4vw,1.65rem) }
 .login form { box-shadow:0 16px 50px var(--shadow); gap:1rem }
 .login h2 { font-size:1.7rem }
+.oauth-options { display:grid; gap:.65rem; border-bottom:1px solid var(--line); padding-bottom:1rem }
 .dashboard { display:grid; grid-template-columns:minmax(12.2rem,15rem) minmax(0,1fr); gap:1.05rem; align-items:start }
 .dashboard.sidebar-closed { grid-template-columns:minmax(0,1fr) }
 .workspace-sidebar { padding:1rem .75rem }

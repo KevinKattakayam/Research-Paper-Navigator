@@ -4,8 +4,11 @@ import logging
 import os
 import re
 from asyncio import Event, Semaphore, create_task, wait_for
+from base64 import urlsafe_b64encode
+from collections import deque
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from hashlib import sha256
 from pathlib import Path
 from secrets import compare_digest, token_urlsafe
 from threading import Lock
@@ -16,14 +19,14 @@ from uuid import UUID
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, StrictBool
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from navigator.cloud_auth import CloudAuthUnavailable, CloudSession, SupabaseAuth
+from navigator.cloud_auth import OAUTH_PROVIDERS, OPAQUE_TOKEN, CloudAuthUnavailable, CloudSession, SupabaseAuth
 from navigator.cloud_discovery import CloudDiscovery
 from navigator.cloud_gemini import APPROVED_PDF_HASH, CloudGemini, allows_external_evidence
 from navigator.cloud_ingestion import ConfinedExtractionFailed, process_ingestion_job, render_stored_citation
@@ -40,6 +43,11 @@ from navigator.retrieval import fuse
 
 STATIC = Path(__file__).parent / "web"
 COOKIE = "__Host-rpn-cloud-session"
+OAUTH_COOKIE = "__Host-rpn-oauth"
+OAUTH_START = "/api/cloud/oauth/start"
+OAUTH_CALLBACK = "/auth/callback"
+OAUTH_SECONDS = 300
+GUEST_ORIGIN = "https://research-paper-navigator-jj1u.onrender.com"
 SESSION_SECONDS = 900
 MAX_SESSIONS = 128
 MAX_JSON_BYTES = 8192
@@ -50,6 +58,10 @@ LOGGER = logging.getLogger(__name__)
 class Credentials(BaseModel):
     email: str = Field(min_length=1, max_length=254)
     password: str = Field(min_length=1, max_length=1024, repr=False)
+
+
+class OAuthStart(BaseModel):
+    provider: Literal["google", "github"]
 
 
 class WorkspaceChange(BaseModel):
@@ -89,13 +101,21 @@ class BrowserSession:
 
 def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None, lexical_enabled=False,
                      ingestion_enabled=False, allowed_upload_hashes=frozenset(), preview_interpreter=None,
-                     research_provider=None, saved_reports_enabled=False, inline_pdf_hashes=None):
+                     research_provider=None, saved_reports_enabled=False, inline_pdf_hashes=None,
+                     oauth_providers=(), guest_enabled=False):
     address = urlsplit(origin)
     if address.scheme != "https" or not address.hostname or origin != f"https://{address.netloc}" or address.username:
         raise ValueError("Set the exact HTTPS application origin.")
     if allowed_upload_hashes and (not ingestion_enabled or preview_interpreter is None or not preview_interpreter.is_absolute()):
         raise ValueError("Approved fixture uploads require a configured absolute PDFium worker path.")
     parser_lock = Lock()
+    if not set(oauth_providers).issubset(OAUTH_PROVIDERS):
+        raise ValueError("Only the configured Google and GitHub sign-in providers are supported.")
+    guest_available = guest_enabled and origin != GUEST_ORIGIN
+    landing = (STATIC / "cloud_landing.html").read_text(encoding="utf-8")
+    landing = landing.replace("<!-- guest-link -->", (
+        '<a class="button secondary" href="/guest">Explore guest demo</a>' if guest_available else ""
+    ))
 
     @asynccontextmanager
     async def lifespan(app):
@@ -130,6 +150,8 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=[address.hostname])
     app.mount("/cloud-assets", StaticFiles(directory=STATIC / "cloud_assets"), name="cloud-assets")
     sessions = {}
+    oauth_pending = {}
+    oauth_starts = deque()
     logins = Semaphore(2)
     workspace_requests = Semaphore(4)
     previews = Semaphore(1)
@@ -144,7 +166,7 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
             if request.headers.get("origin") != origin:
                 return JSONResponse({"error": "Request origin not accepted."}, 403, headers=NO_CACHE)
             path = request.url.path
-            if path != "/api/cloud/sign-in":
+            if path not in ("/api/cloud/sign-in", OAUTH_START):
                 session = current(request)
                 if not session:
                     return JSONResponse({"error": "Sign in to continue."}, 401, headers=NO_CACHE)
@@ -181,7 +203,13 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
 
     @app.get("/")
     async def index():
-        return FileResponse(STATIC / "cloud_landing.html")
+        return HTMLResponse(landing)
+
+    @app.get("/guest")
+    async def guest():
+        if not guest_available:
+            raise HTTPException(404, "Guest preview is unavailable.")
+        return RedirectResponse(GUEST_ORIGIN, status_code=303)
 
     @app.get("/workspace")
     async def workspace_page():
@@ -205,6 +233,9 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
             return JSONResponse({"error": "Sign-in is temporarily unavailable."}, 503)
         finally:
             logins.release()
+        return await begin_session(request, provider, JSONResponse({}))
+
+    async def begin_session(request, provider, response):
         for key, session in tuple(sessions.items()):
             if session.expires <= monotonic():
                 sessions.pop(key, None)
@@ -216,8 +247,56 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
             return JSONResponse({"error": "Session capacity reached. Try again later."}, 503)
         key, csrf = token_urlsafe(32), token_urlsafe(32)
         sessions[key] = BrowserSession(provider, csrf, monotonic() + SESSION_SECONDS)
-        response = JSONResponse({"csrf": csrf})
+        if isinstance(response, JSONResponse):
+            response = JSONResponse({"csrf": csrf})
         response.set_cookie(COOKIE, key, secure=True, httponly=True, samesite="strict", max_age=SESSION_SECONDS)
+        return response
+
+    @app.post(OAUTH_START)
+    async def start_oauth(request: Request, data: OAuthStart):
+        if data.provider not in oauth_providers:
+            raise HTTPException(404, "This sign-in option is unavailable.")
+        now = monotonic()
+        while oauth_starts and oauth_starts[0] <= now - 60:
+            oauth_starts.popleft()
+        for handle, (_, expiry) in tuple(oauth_pending.items()):
+            if expiry <= now:
+                del oauth_pending[handle]
+        if len(oauth_starts) >= 24 or len(oauth_pending) >= 96:
+            return JSONResponse({"error": "Sign-in is busy. Try again in a minute."}, 429, headers={"Retry-After": "60"})
+        oauth_starts.append(now)
+        oauth_pending.pop(request.cookies.get(OAUTH_COOKIE), None)
+        verifier = token_urlsafe(48)
+        challenge = urlsafe_b64encode(sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+        handle = token_urlsafe(32)
+        oauth_pending[handle] = verifier, now + OAUTH_SECONDS
+        response = JSONResponse({"url": auth.oauth_url(data.provider, origin + OAUTH_CALLBACK, challenge)})
+        response.set_cookie(OAUTH_COOKIE, handle, max_age=OAUTH_SECONDS, secure=True, httponly=True, samesite="lax")
+        return response
+
+    @app.get(OAUTH_CALLBACK)
+    async def finish_oauth(request: Request):
+        pending = oauth_pending.pop(request.cookies.get(OAUTH_COOKIE), None)
+        code = request.query_params.get("code", "")
+        response = RedirectResponse("/workspace?auth=retry", status_code=303)
+        if (pending and pending[1] > monotonic() and "error" not in request.query_params
+               and len(request.query_params.getlist("code")) == 1 and OPAQUE_TOKEN.fullmatch(code)):
+            provider = None
+            try:
+                await wait_for(logins.acquire(), timeout=1)
+                try:
+                    provider = await run_in_threadpool(auth.exchange_oauth_code, code, pending[0])
+                    if not await run_in_threadpool(pdf_repository.active_web_session, provider.access_token):
+                        raise WorkspaceSessionRequired()
+                    await run_in_threadpool(workspaces.ensure_personal_workspace, provider.access_token)
+                finally:
+                    logins.release()
+            except (WorkspaceSessionRequired, WorkspaceUnavailable, DeliveryUnavailable, CloudAuthUnavailable, TimeoutError):
+                if provider is not None:
+                    await revoke(BrowserSession(provider, "", 0))
+            else:
+                response = await begin_session(request, provider, RedirectResponse("/workspace", status_code=303))
+        response.delete_cookie(OAUTH_COOKIE, secure=True, httponly=True, samesite="lax")
         return response
 
     async def revoke(session):
@@ -240,7 +319,8 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                 "fixture_uploads": ingestion_enabled and bool(allowed_upload_hashes),
                 "citation_preview": preview_interpreter is not None, "gemini": research_provider is not None,
                 "gemini_fixture": APPROVED_PDF_HASH if research_provider is not None else None,
-                "saved_reports": saved_reports_enabled}
+                "saved_reports": saved_reports_enabled, "oauth_providers": oauth_providers,
+                "guest_available": guest_available}
 
     @app.post("/api/cloud/sign-out")
     async def sign_out(request: Request):
@@ -481,4 +561,6 @@ def staging_app():
                             allowed_upload_hashes=allowed_hashes,
                             inline_pdf_hashes=frozenset({staging_hash}) if staging_hash else frozenset(),
                             preview_interpreter=Path(renderer) if renderer else None, research_provider=research,
-                            saved_reports_enabled=os.environ.get("RPN_CLOUD_SAVED_REPORTS_ENABLED") == "1")
+                            saved_reports_enabled=os.environ.get("RPN_CLOUD_SAVED_REPORTS_ENABLED") == "1",
+                            oauth_providers=tuple(filter(None, os.environ.get("RPN_CLOUD_OAUTH_PROVIDERS", "").split(","))),
+                            guest_enabled=os.environ.get("RPN_CLOUD_GUEST_LINK_ENABLED") == "1")

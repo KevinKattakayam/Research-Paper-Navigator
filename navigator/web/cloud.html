@@ -21,12 +21,18 @@
         <div><dt>Private paper library</dt><dd>Your workspace keeps papers and evidence together.</dd></div>
         <div><dt>Verifiable citations</dt><dd>Open a source at the cited page or inspect the highlighted passage.</dd></div>
       </dl>
-      <p class="note">Access is provisioned by an administrator. For a first account or password reset, contact the project administrator through your existing private channel.</p></div>
+      <p class="note" id="access-mode">The preview currently requires an existing account.</p></div>
       <form id="sign-in-form" method="post" action="/api/cloud/sign-in">
         <h2>Sign in</h2><p class="note">Use the email address on your research account.</p>
+        <div class="oauth-options" id="oauth-options" hidden>
+          <p class="note">Your first social sign-in creates your private workspace.</p>
+          <button class="primary" id="oauth-google" type="button" hidden>Continue with Google</button>
+          <button id="oauth-github" type="button" hidden>Continue with GitHub</button>
+        </div>
         <label>Email<input name="email" type="email" autocomplete="username" required maxlength="254"></label>
         <label>Password<input name="password" type="password" autocomplete="current-password" required maxlength="1024"></label>
         <button class="primary" type="submit">Sign in</button>
+        <a id="guest-demo" href="/guest" hidden>Explore the temporary guest demo</a>
       </form>
     </section>
     <section id="dashboard" class="dashboard" aria-label="Research dashboard" hidden>
