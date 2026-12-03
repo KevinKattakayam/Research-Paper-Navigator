@@ -43,15 +43,18 @@ function clearPreview() {
   byId("evidence-export").hidden = true;
 }
 
-byId("evidence-export").addEventListener("click", () => {
-  if (!evidenceReport) return;
-  const payload = new Blob([JSON.stringify(evidenceReport, null, 2) + "\n"], {type: "application/json"});
+function downloadReport(report) {
+  const payload = new Blob([JSON.stringify(report, null, 2) + "\n"], {type: "application/json"});
   const url = URL.createObjectURL(payload);
   const link = document.createElement("a");
   link.href = url;
   link.download = "research-evidence.json";
   link.click();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+byId("evidence-export").addEventListener("click", () => {
+  if (evidenceReport) downloadReport(evidenceReport);
 });
 
 function showSession(signedIn) {
@@ -68,6 +71,7 @@ function showSession(signedIn) {
     byId("workspace-selector").open = true;
     document.documentElement.removeAttribute("data-theme");
     byId("papers").replaceChildren();
+    byId("saved-reports").replaceChildren();
     byId("workspaces").replaceChildren();
     byId("workspace-title").textContent = "Research dashboard";
     byId("workspace-detail").hidden = true;
@@ -152,6 +156,9 @@ async function selectWorkspace(workspace) {
   byId("evidence-status").textContent = "";
   byId("discovery-results").replaceChildren();
   byId("discovery-status").textContent = "";
+  byId("saved-reports").replaceChildren();
+  byId("empty-reports").hidden = true;
+  byId("evidence-report-form").reset();
   selected = workspace.id;
   byId("pending-count").textContent = "—";
   byId("workspace-title").textContent = workspace.title;
@@ -166,6 +173,43 @@ async function selectWorkspace(workspace) {
   });
   await loadLibrary(selected);
   if (capabilities.ingestion) await loadJobs(workspace.id);
+  if (capabilities.saved_reports) await loadReports(workspace.id);
+}
+
+async function loadReports(workspace) {
+  const endpoint = `/workspaces/${workspace}/evidence-reports`;
+  const rows = await api(endpoint);
+  if (workspace !== selected) return;
+  byId("empty-reports").hidden = rows.length > 0;
+  const list = byId("saved-reports");
+  list.replaceChildren();
+  for (const report of rows) {
+    const row = document.createElement("li");
+    const title = document.createElement("p");
+    title.textContent = report.title;
+    const download = document.createElement("button");
+    download.type = "button";
+    download.textContent = "Download JSON";
+    download.addEventListener("click", run(download, async () => {
+      const current = await api(`${endpoint}/${report.id}`);
+      if (workspace !== selected) return;
+      downloadReport({schema_version: 1, workspace_id: workspace, ...current,
+                      missing_sources: current.source_count - current.evidence.length});
+    }));
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.textContent = "Delete report";
+    remove.addEventListener("click", run(remove, async () => {
+      if (!window.confirm("Permanently delete this evidence report?")) return;
+      await api(`${endpoint}/${report.id}`, "DELETE");
+      await loadReports(workspace);
+    }));
+    const actions = document.createElement("div");
+    actions.className = "actions";
+    actions.append(download, remove);
+    row.append(title, actions);
+    list.append(row);
+  }
 }
 
 async function loadJobs(workspace) {
@@ -236,6 +280,14 @@ submit(settings, async (data) => {
   await api(`/workspaces/${selected}`, "PATCH", data);
   await dashboard();
   status.textContent = "Settings saved.";
+});
+submit(byId("evidence-report-form"), async (data) => {
+  const workspace = selected;
+  await api(`/workspaces/${workspace}/evidence-reports`, "POST", data);
+  if (workspace !== selected) return;
+  byId("evidence-report-form").reset();
+  await loadReports(workspace);
+  status.textContent = "Evidence report saved.";
 });
 const deleteWorkspace = byId("delete-workspace");
 deleteWorkspace.addEventListener("click", run(deleteWorkspace, async () => {
@@ -384,6 +436,7 @@ try {
   capabilities = await api("/capabilities");
   toolLinks.find((link) => link.hash === "#academic-discovery").hidden = !capabilities.discovery;
   toolLinks.find((link) => link.hash === "#evidence-search").hidden = !capabilities.lexical;
+  toolLinks.find((link) => link.hash === "#evidence-reports").hidden = !capabilities.saved_reports;
   byId("external-research").hidden = !capabilities.gemini;
   byId("research-mode").hidden = !capabilities.gemini;
   byId("ingestion-status").hidden = !capabilities.ingestion;

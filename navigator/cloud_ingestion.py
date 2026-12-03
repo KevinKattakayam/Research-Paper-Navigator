@@ -3,6 +3,7 @@
 import hashlib
 import json
 import subprocess
+from contextlib import nullcontext
 from pathlib import Path
 from tempfile import TemporaryFile
 from uuid import UUID
@@ -51,11 +52,12 @@ def confined_manifest(source, interpreter):
     return manifest
 
 
-def render_stored_citation(source, citation, *, interpreter):
+def render_stored_citation(source, citation, *, interpreter, parser_lock=None):
     if hashlib.sha256(source).hexdigest() != citation.paper_id:
         return None
     arguments = ("citation-preview", str(citation.page), *map(str, citation.bbox))
-    png = _run_confined(source, interpreter, arguments, MAX_PREVIEW)
+    with parser_lock if parser_lock is not None else nullcontext():
+        png = _run_confined(source, interpreter, arguments, MAX_PREVIEW)
     if not png.startswith(b"\x89PNG\r\n\x1a\n"):
         raise ConfinedExtractionFailed("The worker returned an invalid preview.")
     return png
@@ -70,7 +72,7 @@ def publish_staged_pdf(repository, principal, workspace, document, *, interprete
     return repository.publish_evidence(principal, workspace, document, manifest)
 
 
-def process_ingestion_job(repository, *, interpreter, approved_hashes=None):
+def process_ingestion_job(repository, *, interpreter, approved_hashes=None, parser_lock=None):
     """Run one leased job. A dead worker leaves its lease available for a later invocation."""
     job = repository.claim_ingestion()
     if job is None:
@@ -84,7 +86,8 @@ def process_ingestion_job(repository, *, interpreter, approved_hashes=None):
     try:
         source = repository.read(principal, workspace, document)
         if source is not None and (approved_hashes is None or hashlib.sha256(source).hexdigest() in approved_hashes):
-            manifest = confined_manifest(source, interpreter)
+            with parser_lock if parser_lock is not None else nullcontext():
+                manifest = confined_manifest(source, interpreter)
         repository.finish_ingestion(document, lease, manifest)
     except ConfinedExtractionFailed:
         repository.finish_ingestion(document, lease, None)

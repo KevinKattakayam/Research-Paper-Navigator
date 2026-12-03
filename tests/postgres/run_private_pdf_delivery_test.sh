@@ -32,7 +32,9 @@ pg=(docker exec "$container" psql -X -q -U postgres -d postgres -v ON_ERROR_STOP
     -f /rpn-sql/proposals/202612030010_cloud_ai_budget.sql \
     -f /rpn-tests/cloud_ai_budget.sql \
     -f /rpn-sql/proposals/202612030011_public_fixture_vectors.sql \
-    -f /rpn-tests/public_fixture_vectors.sql >/dev/null
+    -f /rpn-tests/public_fixture_vectors.sql \
+    -f /rpn-sql/proposals/202612030012_cloud_saved_evidence_reports.sql \
+    -f /rpn-tests/cloud_saved_evidence_reports.sql >/dev/null
 test "$("${pg[@]}" -Atf /rpn-sql/checks/private_pdf_cutover.sql)" = '1|4|t|1|t|t|0'
 test "$("${pg[@]}" -Atf /rpn-sql/checks/private_pdf_followups.sql)" = 't|2|1|1|1|t|t'
 test "$("${pg[@]}" -Atf /rpn-sql/checks/private_pdf_pipeline.sql)" = '4|1|1|t|1|1|t'

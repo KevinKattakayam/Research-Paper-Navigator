@@ -50,7 +50,8 @@ def _web_sign_in(client, origin, account):
     client.headers.update({"Origin": origin, "X-RPN-CSRF": login.json()["csrf"]})
 
 
-def web_pipeline(auth, workspaces, repo, accounts, fixture, interpreter, render_origin=None, *, restart=None):
+def web_pipeline(auth, workspaces, repo, accounts, fixture, interpreter, render_origin=None, *, restart=None,
+                 hardened=False):
     origin = render_origin or "https://localhost"
     if restart is not None and render_origin is None:
         raise ValueError("A hosted restart requires a disposable Render origin.")
@@ -71,6 +72,10 @@ def web_pipeline(auth, workspaces, repo, accounts, fixture, interpreter, render_
             other = clients.enter_context(TestClient(observer, base_url=origin))
         for browser, account in zip((owner, other), accounts, strict=True):
             _web_sign_in(browser, origin, account)
+        if hardened:
+            oversized = owner.post("/api/cloud/workspaces", content=b" " * 8193,
+                                   headers={"Content-Type": "application/json"})
+            require(oversized.status_code == 413, "Hosted authenticated JSON body limit")
         response = owner.post("/api/cloud/workspaces", json={"title": "Durable pipeline acceptance fixture"})
         require(response.status_code == 201, "Persistent web workspace creation")
         workspace = UUID(response.json()["id"])
@@ -90,6 +95,11 @@ def web_pipeline(auth, workspaces, repo, accounts, fixture, interpreter, render_
                 "Application PDF delivers exact bytes with no-store")
         partial = owner.get(url, headers={"Range": "bytes=0-4"})
         require(partial.status_code == 206 and partial.content == b"%PDF-", "Application PDF byte range")
+        if hardened:
+            require(partial.headers.get("cross-origin-resource-policy") == "same-origin",
+                    "Hosted PDF same-origin resource policy")
+            require(partial.headers.get("content-disposition") == 'inline; filename="document.pdf"',
+                    "Only the reviewed upload fixture is served inline")
         require(other.get(url).status_code == 404, "Cross-account application PDF denied")
         if render_origin:
             with httpx2.Client(base_url=origin, follow_redirects=False, trust_env=False, timeout=15) as anonymous:
@@ -195,7 +205,7 @@ def cleanup_fixture_workspaces(auth, workspaces, repo, user, email, password):
             sign_out(auth, [session])
 
 
-def run(key, secret, sql, *, interpreter=None, render_origin=None, restart=None):
+def run(key, secret, sql, *, interpreter=None, render_origin=None, restart=None, hardened=False):
     repo = PrivatePdfRepository(ORIGIN, key, secret)
     app = FastAPI()
     app.include_router(private_pdf_router(repo))
@@ -227,7 +237,7 @@ def run(key, secret, sql, *, interpreter=None, render_origin=None, restart=None)
         pipeline_workspace = None
         if render_origin or interpreter:
             pipeline_workspace = web_pipeline(auth, workspaces, repo, accounts, fixture, interpreter, render_origin,
-                                              restart=restart)
+                                              restart=restart, hardened=hardened)
         with TestClient(app) as browser:
             with operation("Owner upload and range viewing"):
                 created = browser.post(base, headers=owner_headers | {"Content-Type": "application/pdf"}, content=fixture)
@@ -294,6 +304,7 @@ select not exists (select 1 from rpn_cloud.private_pdf_jobs where workspace_id =
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--render-origin", type=disposable_render_origin)
+    parser.add_argument("--hardened", action="store_true", help="Require the bounded cloud request and PDF headers.")
     options = parser.parse_args()
     if not sys.stdin.isatty() or not sys.stderr.isatty():
         raise SystemExit("Run in your terminal for hidden key prompts.")
@@ -314,7 +325,8 @@ select to_regclass('rpn_cloud.private_pdfs') is not null
         key = getpass.getpass("Staging publishable key: ").strip()
         secret = getpass.getpass("Temporary staging backend key: ").strip()
         worker = os.environ.get("RPN_STAGING_PDFIUM_INTERPRETER")
-        run(key, secret, sql, interpreter=Path(worker) if worker else None, render_origin=options.render_origin)
+        run(key, secret, sql, interpreter=Path(worker) if worker else None, render_origin=options.render_origin,
+            hardened=options.hardened)
     except Exception as error:
         raise SystemExit("\n".join(failure_reports(error)) or f"Hosted acceptance stopped ({type(error).__name__}).") from None
 

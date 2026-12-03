@@ -50,6 +50,7 @@
             <a href="#library">Paper library</a>
             <a href="#evidence-search" hidden>Research assistant</a>
             <a href="#academic-discovery" hidden>Academic discovery</a>
+            <a href="#evidence-reports" hidden>Evidence reports</a>
             <a href="#settings">Settings</a>
           </nav>
           <section id="overview" aria-labelledby="overview-heading">
@@ -102,6 +103,16 @@
             </form>
             <p id="discovery-status" class="note" role="status"></p>
             <ul id="discovery-results"></ul>
+          </section>
+          <section id="evidence-reports" aria-labelledby="report-heading" hidden>
+            <h2 id="report-heading" tabindex="-1">Evidence reports</h2>
+            <form id="evidence-report-form">
+              <label>Report title<input name="title" required maxlength="100"></label>
+              <label>Evidence query<input name="query" required maxlength="300"></label>
+              <button class="primary" type="submit">Save evidence report</button>
+            </form>
+            <p id="empty-reports" class="note" hidden>No saved evidence reports.</p>
+            <ul id="saved-reports"></ul>
           </section>
           <section id="settings" aria-labelledby="settings-heading" hidden>
             <h2 id="settings-heading" tabindex="-1">Workspace settings</h2>

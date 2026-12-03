@@ -67,7 +67,8 @@ def run_browser_checks(origin, screenshots, *, browser_executable="/usr/bin/goog
                     page.get_by_role("button", name="Show exact highlight").click()
                 image = page.get_by_role("img", name="PDF page with the selected citation outlined")
                 expect(image).to_be_visible()
-                assert preview.value.ok and preview.value.body().startswith(b"\x89PNG\r\n\x1a\n")
+                assert preview.value.ok, f"Citation preview returned HTTP {preview.value.status} at {width}px"
+                assert preview.value.body().startswith(b"\x89PNG\r\n\x1a\n")
                 if evidence_report:
                     with page.expect_download() as artifact:
                         page.get_by_role("button", name="Export evidence report").click()

@@ -91,6 +91,26 @@ def test_authenticated_json_routes_require_bounded_content():
         assert client.post("/api/cloud/workspaces", json={"title": "Accepted"}, headers=headers).status_code == 201
 
 
+def test_saved_reports_routes_use_only_the_current_workspace_session():
+    workspaces = Workspaces()
+    workspaces.save_report = lambda token, workspace, title, query: PAPER if token == "owner-token" else None
+    workspaces.report = lambda token, workspace, report: {"id": str(report)} if token == "owner-token" else None
+    workspaces.delete_report = lambda token, workspace, report: token == "owner-token"
+    app = create_cloud_app(Auth(), workspaces, Pdfs(), origin=ORIGIN, saved_reports_enabled=True)
+    route = f"/api/cloud/workspaces/{WORKSPACE}/evidence-reports"
+    with TestClient(app, base_url=ORIGIN) as client:
+        assert client.get(f"{route}/{PAPER}").status_code == 401
+        login = sign_in(client)
+        headers = {"Origin": ORIGIN, "X-RPN-CSRF": login.json()["csrf"]}
+        created = client.post(route, json={"query": "quartz", "title": "Quartz report"}, headers=headers)
+        assert created.status_code == 201 and created.json() == {"id": str(PAPER)}
+        assert client.get(f"{route}/{PAPER}").status_code == 200
+        login = sign_in(client, "b@example.test")
+        headers = {"Origin": ORIGIN, "X-RPN-CSRF": login.json()["csrf"]}
+        assert client.get(f"{route}/{PAPER}").status_code == 404
+        assert client.delete(f"{route}/{PAPER}", headers=headers).status_code == 404
+
+
 def test_workspace_routes_require_cookie_origin_and_csrf_and_do_not_return_tokens():
     app = create_cloud_app(Auth(), Workspaces(), Pdfs(), origin=ORIGIN)
     with TestClient(app, base_url=ORIGIN) as client:

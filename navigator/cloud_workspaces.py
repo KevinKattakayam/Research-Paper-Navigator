@@ -81,6 +81,21 @@ class SearchCitation(CloudCitation):
     document_id: UUID | None
 
 
+class EvidenceReportSummary(BaseModel):
+    id: UUID
+    title: str = Field(min_length=1, max_length=100)
+    query: str = Field(min_length=1, max_length=300)
+    source_count: int = Field(ge=1, le=8)
+    created_at: datetime
+
+
+class EvidenceReport(EvidenceReportSummary):
+    evidence: list[SearchCitation] = Field(max_length=8)
+
+
+EVIDENCE_REPORTS = TypeAdapter(Annotated[list[EvidenceReportSummary], Field(max_length=12)])
+EVIDENCE_REPORT = TypeAdapter(EvidenceReport | None)
+CREATED_REPORT = TypeAdapter(UUID | None)
 SEARCH_CITATIONS = TypeAdapter(Annotated[list[SearchCitation], Field(max_length=12)])
 WORKSPACES = TypeAdapter(Annotated[list[CloudWorkspace], Field(max_length=3)])
 
@@ -139,8 +154,11 @@ class SupabaseWorkspaces(SupabaseProject):
                 except (ValueError, UnicodeError):
                     detail = None
                 if isinstance(detail, dict):
-                    if function == "rpn_create_workspace" and detail.get("code") == "P0001" and detail.get("message") == "Workspace quota reached.":
-                        raise WorkspaceQuotaReached("The three-workspace limit has been reached.") from None
+                    if detail.get("code") == "P0001":
+                        if function == "rpn_create_workspace" and detail.get("message") == "Workspace quota reached.":
+                            raise WorkspaceQuotaReached("The three-workspace limit has been reached.") from None
+                        if function == "rpn_save_evidence_report" and detail.get("message") == "Evidence report quota reached.":
+                            raise WorkspaceQuotaReached("This workspace already has twelve saved evidence reports.") from None
                     if function == "rpn_delete_workspace" and detail.get("code") == "23503":
                         raise WorkspaceNotEmpty("Export this workspace and remove its source records before deleting it.") from None
             raise with_http_diagnostic(WorkspaceUnavailable("Persistent workspace storage is unavailable."), diagnostic) from None
@@ -158,6 +176,27 @@ class SupabaseWorkspaces(SupabaseProject):
 
     def list(self, token):
         return self._rows("rpn_list_workspaces", token, {})
+
+    def save_report(self, token, workspace, title, query):
+        return self._rows("rpn_save_evidence_report", token, {
+            "corpus_id": str(workspace), "report_title": _title(title), "query_text": query.strip(),
+        }, adapter=CREATED_REPORT)
+
+    def reports(self, token, workspace):
+        return self._rows("rpn_list_evidence_reports", token, {"corpus_id": str(workspace)}, adapter=EVIDENCE_REPORTS)
+
+    def report(self, token, workspace, report):
+        return self._rows("rpn_get_evidence_report", token, {
+            "corpus_id": str(workspace), "target_id": str(report),
+        }, adapter=EVIDENCE_REPORT, limit=MAX_CORPUS_RESPONSE)
+
+    def delete_report(self, token, workspace, report):
+        result = self._call("rpn_delete_evidence_report", token, {
+            "corpus_id": str(workspace), "target_id": str(report),
+        }).strip()
+        if result not in (b"true", b"false"):
+            raise WorkspaceUnavailable("Persistent storage did not confirm report deletion.")
+        return result == b"true"
 
     def create(self, token, title):
         rows = self._rows("rpn_create_workspace", token, {"workspace_title": _title(title)})

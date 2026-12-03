@@ -8,6 +8,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from secrets import compare_digest, token_urlsafe
+from threading import Lock
 from time import monotonic
 from urllib.parse import urlsplit
 from typing import Literal
@@ -69,6 +70,10 @@ class ResearchQuestion(EvidenceQuery):
     retrieval: Literal["lexical", "dense", "hybrid", "adaptive"] = "lexical"
 
 
+class EvidenceReportRequest(EvidenceQuery):
+    title: str = Field(min_length=1, max_length=100)
+
+
 class EmbeddingRequest(BaseModel):
     citation_id: str = Field(min_length=68, max_length=80)
     allow_external: StrictBool
@@ -83,13 +88,13 @@ class BrowserSession:
 
 def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None, lexical_enabled=False,
                      ingestion_enabled=False, allowed_upload_hashes=frozenset(), preview_interpreter=None,
-                     research_provider=None):
+                     research_provider=None, saved_reports_enabled=False):
     address = urlsplit(origin)
     if address.scheme != "https" or not address.hostname or origin != f"https://{address.netloc}" or address.username:
         raise ValueError("Set the exact HTTPS application origin.")
     if allowed_upload_hashes and (not ingestion_enabled or preview_interpreter is None or not preview_interpreter.is_absolute()):
         raise ValueError("Approved fixture uploads require a configured absolute PDFium worker path.")
-    parser = Semaphore(1)
+    parser_lock = Lock()
 
     @asynccontextmanager
     async def lifespan(app):
@@ -101,10 +106,10 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
         async def drain():
             while not stopped.is_set():
                 try:
-                    async with parser:
-                        processed = await run_in_threadpool(lambda: process_ingestion_job(
-                            pdf_repository, interpreter=preview_interpreter, approved_hashes=allowed_upload_hashes,
-                        ))
+                    processed = await run_in_threadpool(lambda: process_ingestion_job(
+                        pdf_repository, interpreter=preview_interpreter, approved_hashes=allowed_upload_hashes,
+                        parser_lock=parser_lock,
+                    ))
                 except DeliveryUnavailable:
                     LOGGER.warning("Staging PDF worker could not reach the queue.")
                     processed = False
@@ -126,6 +131,7 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
     sessions = {}
     logins = Semaphore(2)
     workspace_requests = Semaphore(4)
+    previews = Semaphore(1)
 
     @app.exception_handler(RequestValidationError)
     async def invalid_request(request, error):
@@ -228,7 +234,8 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
         return {"discovery": discovery is not None, "lexical": lexical_enabled, "ingestion": ingestion_enabled,
                 "fixture_uploads": ingestion_enabled and bool(allowed_upload_hashes),
                 "citation_preview": preview_interpreter is not None, "gemini": research_provider is not None,
-                "gemini_fixture": APPROVED_PDF_HASH if research_provider is not None else None}
+                "gemini_fixture": APPROVED_PDF_HASH if research_provider is not None else None,
+                "saved_reports": saved_reports_enabled}
 
     @app.post("/api/cloud/sign-out")
     async def sign_out(request: Request):
@@ -303,6 +310,33 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                 raise HTTPException(422, "Enter text to find in this workspace.")
             return await workspace_call(request, workspaces.search_evidence, workspace, data.query)
 
+    if saved_reports_enabled:
+        @app.post("/api/cloud/workspaces/{workspace}/evidence-reports", status_code=201)
+        async def save_report(request: Request, workspace: UUID, data: EvidenceReportRequest):
+            if not data.title.strip() or not data.query.strip():
+                raise HTTPException(422, "Enter a report title and an evidence query.")
+            report = await workspace_call(request, workspaces.save_report, workspace, data.title, data.query)
+            if report is None:
+                raise HTTPException(404, "Workspace or matching evidence not found.")
+            return {"id": report}
+
+        @app.get("/api/cloud/workspaces/{workspace}/evidence-reports")
+        async def reports(request: Request, workspace: UUID):
+            return await workspace_call(request, workspaces.reports, workspace)
+
+        @app.get("/api/cloud/workspaces/{workspace}/evidence-reports/{report}")
+        async def read_report(request: Request, workspace: UUID, report: UUID):
+            result = await workspace_call(request, workspaces.report, workspace, report)
+            if result is None:
+                raise HTTPException(404, "Evidence report not found.")
+            return result
+
+        @app.delete("/api/cloud/workspaces/{workspace}/evidence-reports/{report}", status_code=204)
+        async def delete_report(request: Request, workspace: UUID, report: UUID):
+            if not await workspace_call(request, workspaces.delete_report, workspace, report):
+                raise HTTPException(404, "Evidence report not found.")
+            return Response(status_code=204)
+
     if lexical_enabled:
         @app.post("/api/cloud/workspaces/{workspace}/research-assistant")
         async def research_assistant(request: Request, workspace: UUID, data: ResearchQuestion):
@@ -375,19 +409,20 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
             if citation is None:
                 raise HTTPException(404, "Citation not found.")
             try:
-                await wait_for(parser.acquire(), timeout=1)
+                await wait_for(previews.acquire(), timeout=1)
             except TimeoutError:
                 raise HTTPException(429, "Citation preview is busy.") from None
             try:
                 principal = await run_in_threadpool(pdf_repository.identity, token(request))
                 source = await run_in_threadpool(pdf_repository.read, principal, workspace, document) if principal else None
                 preview = await run_in_threadpool(
-                    lambda: render_stored_citation(source, citation, interpreter=preview_interpreter)
+                    lambda: render_stored_citation(source, citation, interpreter=preview_interpreter,
+                                                    parser_lock=parser_lock)
                 ) if source else None
             except (DeliveryUnavailable, ConfinedExtractionFailed):
                 raise HTTPException(503, "Citation preview is unavailable.") from None
             finally:
-                parser.release()
+                previews.release()
             if preview is None:
                 raise HTTPException(404, "The cited source PDF was not found.")
             return Response(preview, media_type="image/png", headers=NO_CACHE)
@@ -417,4 +452,5 @@ def staging_app():
                             discovery=discovery, lexical_enabled=os.environ.get("RPN_CLOUD_LEXICAL_ENABLED") == "1",
                             ingestion_enabled=os.environ.get("RPN_CLOUD_INGESTION_STATUS_ENABLED") == "1",
                             allowed_upload_hashes=frozenset({staging_hash}) if staging_hash else frozenset(),
-                            preview_interpreter=Path(renderer) if renderer else None, research_provider=research)
+                            preview_interpreter=Path(renderer) if renderer else None, research_provider=research,
+                            saved_reports_enabled=os.environ.get("RPN_CLOUD_SAVED_REPORTS_ENABLED") == "1")
