@@ -37,9 +37,20 @@ class ResearchSettings:
     workflow_microusd: int
     daily_requests: int
     verifier_model: str | None = None
+    provider: str = PROVIDER
 
     @classmethod
     def from_environment(cls, prefix="RPN_"):
+        provider = os.environ.get(prefix + "RESEARCH_PROVIDER", "openai").strip()
+        if provider == "gemini":
+            from navigator.gemini_provider import MODEL
+
+            key = os.environ.get(prefix + "RESEARCH_GEMINI_API_KEY", "").strip()
+            if not key or os.environ.get(prefix + "GEMINI_FREE_ONLY") != "1":
+                raise ValueError("Confirm the Gemini project has billing disabled and set its server-side key.")
+            return cls(MODEL, key, 0, 0, 0, 0, 5, provider="gemini-research")
+        if provider != "openai":
+            raise ValueError("Unknown structured research provider.")
         model = os.environ.get(prefix + "RESEARCH_MODEL", "").strip()
         if not model:
             return None
@@ -68,6 +79,10 @@ class ResearchProvider:
     def __init__(self, corpus: Corpus, settings: ResearchSettings, transport=responses_transport, *, authorize=None):
         self.corpus = corpus
         self.settings = settings
+        if settings.provider == "gemini-research" and transport is responses_transport:
+            from navigator.gemini_provider import gemini_transport
+
+            transport = gemini_transport
         self.transport = transport
         self.authorize = authorize
         self.lock = Lock()
@@ -81,7 +96,7 @@ class ResearchProvider:
             return dict(db.execute(
                 """SELECT count(*) AS requests, coalesce(sum(coalesce(charged_microusd, reserved_microusd)), 0)
                           AS accounted_microusd, coalesce(sum(input_tokens), 0) AS reported_input_tokens
-                   FROM provider_usage WHERE provider = ? AND day = date('now')""", (PROVIDER,),
+                   FROM provider_usage WHERE provider = ? AND day = date('now')""", (self.settings.provider,),
             ).fetchone())
 
     def _cost(self, input_tokens, output_tokens):
@@ -95,13 +110,13 @@ class ResearchProvider:
             db.execute("BEGIN IMMEDIATE")
             calls, cost = db.execute(
                 """SELECT count(*), coalesce(sum(coalesce(charged_microusd, reserved_microusd)), 0)
-                   FROM provider_usage WHERE provider = ? AND day = date('now')""", (PROVIDER,),
+                   FROM provider_usage WHERE provider = ? AND day = date('now')""", (self.settings.provider,),
             ).fetchone()
             if calls >= self.settings.daily_requests or estimate + cost > self.settings.daily_microusd:
                 raise ProviderBudgetExceeded("The research daily budget was exhausted.")
             row_id = db.execute(
                 "INSERT INTO provider_usage(provider, profile, reserved_microusd) VALUES (?, ?, ?)",
-                (PROVIDER, fingerprint(model.encode()), estimate),
+                (self.settings.provider, fingerprint(model.encode()), estimate),
             ).lastrowid
             if meter is not None:
                 meter.reserve(db, row_id, input_bound, max_output, estimate, model)
