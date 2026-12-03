@@ -32,4 +32,16 @@
 | `ollama list` | With local socket access, the CLI reported that it could not connect to the app. No local-model run was attempted. |
 | `node --check navigator/web/assets/workspace.js`, `docker compose config --quiet`, `git diff --check` | Passed. |
 
-GitHub-hosted CI, branch coverage targets, automated accessibility auditing, OCR, real-provider tests, scientific QA quality, load tests and representative benchmark runs remain unverified. The benchmark and browser fixtures are generated code, with no discovered or user papers redistributed.
+GitHub-hosted CI, branch coverage targets, automated accessibility auditing, real-provider tests, scientific QA quality, load tests and representative benchmark runs remain unverified. The benchmark and browser fixtures are generated code, with no discovered or user papers redistributed.
+
+## Optional OCR slice
+
+| Command | Observed result |
+| --- | --- |
+| `RPN_TEST_TESSDATA=/usr/share/tesseract-ocr/5/tessdata PYTHONDONTWRITEBYTECODE=1 /tmp/rpn-v2-clean/bin/python -m pytest -q -o faulthandler_timeout=10` | 13 passed in 0.97 s with the installed English data. Verified rotated and unrotated OCR quotations, source-region geometry and highlight pixels, OCR page budget, missing language setup, disabled OCR, and schema 1 to 2 migration with stable native citations. |
+| `PYTHONDONTWRITEBYTECODE=1 /tmp/rpn-v2-clean/bin/python -m pytest -q` | 11 passed, 2 skipped, with one TestClient deprecation warning. The two tests using installed OCR data require `RPN_TEST_TESSDATA`. |
+| `PYTHONDONTWRITEBYTECODE=1 python3 tests/browser_smoke.py --app-python /tmp/rpn-v2-clean/bin/python --browser-executable /usr/bin/google-chrome --tessdata /usr/share/tesseract-ocr/5/tessdata` | Passed. The library indicated two OCR pages. Page 2 citation rendered and displayed the OCR verification prompt. |
+| `docker compose -p rpn-v2-smoke up --build --wait --wait-timeout 60` | Rebuilt the default OCR-disabled image against the existing smoke volume and reached readiness. HTTP readiness returned `{"status":"ready"}` and the instance stopped after verification. |
+| `PYTHONDONTWRITEBYTECODE=1 /tmp/rpn-v2-clean/bin/python -m evaluation.run` | Native retrieval regression reproduced the archived rank metrics and 7/7 citation integrity. Latencies varied as expected. |
+
+The OCR suite uses synthetic, clean scans. OCR accuracy on representative research PDFs, mixed native/image pages and complex orientations remains unmeasured. OCR processing is request-bound and uses a capped render, with parser process isolation and wall-clock cancellation pending. Hosted CI and OCR-enabled Docker remain unverified.

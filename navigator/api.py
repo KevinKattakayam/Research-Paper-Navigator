@@ -12,7 +12,10 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, StringConstraints
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from navigator.pdf import MAX_PDF_BYTES, BBox, ElementKind, InvalidPDF, parse_pdf, render_passage
+from navigator.pdf import (
+    MAX_PDF_BYTES, BBox, ElementKind, ExtractionMethod, InvalidPDF, OCRConfig, OCRIssue, parse_pdf,
+    render_passage,
+)
 from navigator.store import Corpus, fingerprint
 
 WEB = Path(__file__).with_name("web")
@@ -20,6 +23,11 @@ MAX_BATCH_BYTES = 32 * 1024 * 1024
 MAX_BATCH_FILES = 4
 PaperID = Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{64}$")]
 PassageID = Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{64}\.[0-9]{1,6}\.[1-9][0-9]{0,5}$")]
+
+
+class OCRStatus(BaseModel):
+    pages: list[int]
+    issues: dict[int, OCRIssue]
 
 
 class PaperMetadata(BaseModel):
@@ -31,6 +39,7 @@ class PaperMetadata(BaseModel):
     pages_without_text: list[int]
     parser_version: str
     created_at: str
+    ocr: OCRStatus
 
 
 class ImportResult(BaseModel):
@@ -56,6 +65,7 @@ class EvidencePassage(BaseModel):
     section: str | None
     kind: ElementKind
     quote: str
+    extraction: ExtractionMethod
 
 
 class EvidenceMatch(EvidencePassage):
@@ -67,11 +77,19 @@ class EvidenceResponse(BaseModel):
     matches: list[EvidenceMatch]
 
 
-def create_app(database_path: Path | None = None) -> FastAPI:
+def create_app(database_path: Path | None = None, ocr: OCRConfig | None = None) -> FastAPI:
     corpus = Corpus(database_path or Path(os.environ.get("RPN_DATABASE_PATH", ".rpn-data/corpus.sqlite3")))
 
     @asynccontextmanager
-    async def lifespan(_: FastAPI):
+    async def lifespan(app: FastAPI):
+        config = ocr
+        if config is None and (language := os.environ.get("RPN_OCR_LANGUAGE")):
+            if not (tessdata := os.environ.get("TESSDATA_PREFIX")):
+                raise RuntimeError("Set TESSDATA_PREFIX when enabling OCR with RPN_OCR_LANGUAGE.")
+            config = OCRConfig(language, Path(tessdata))
+        if config is not None:
+            config.validate()
+        app.state.ocr = config
         corpus.initialize()
         yield
 
@@ -139,7 +157,7 @@ def create_app(database_path: Path | None = None) -> FastAPI:
                 if existing is not None:
                     results.append(ImportResult(filename=filename, status="duplicate", paper=existing))
                     continue
-                inserted = corpus.save(paper_id, filename, data, parse_pdf(data))
+                inserted = corpus.save(paper_id, filename, data, parse_pdf(data, app.state.ocr))
                 stored = corpus.get_paper(paper_id)
                 if stored is None:
                     results.append(ImportResult(filename=filename, status="rejected",

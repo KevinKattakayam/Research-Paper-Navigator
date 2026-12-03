@@ -56,6 +56,10 @@ function makePaper(paper) {
   const suffix = emptyCount ? ` · ${emptyCount} without extractable text` : "";
   const filename = displayName !== title ? `${paper.filename} · ` : "";
   const metadata = node("small", `${filename}${paper.page_count} ${paper.page_count === 1 ? "page" : "pages"}${suffix}`);
+  const ocrCount = paper.ocr.pages.length;
+  const skippedCount = Object.keys(paper.ocr.issues).length;
+  if (ocrCount) metadata.textContent += ` · OCR on ${ocrCount} ${ocrCount === 1 ? "page" : "pages"}`;
+  if (skippedCount) metadata.textContent += ` · OCR incomplete on ${skippedCount} ${skippedCount === 1 ? "page" : "pages"}`;
   const remove = node("button", "Remove");
   remove.type = "button";
   remove.setAttribute("aria-label", `Remove ${displayName}`);
@@ -100,7 +104,7 @@ function openSource(result, url) {
     byId("source-image").replaceWith(image);
     byId("source-caption").textContent = `${result.filename} · Page ${result.page}`;
     byId("source").hidden = false;
-    sourceStatus.textContent = "";
+    sourceStatus.textContent = result.extraction === "ocr" ? "Verify the OCR transcription against the source image." : "";
   });
   image.addEventListener("error", () => {
     if (version === previewVersion) sourceStatus.textContent = "The cited page could not be loaded.";
@@ -111,7 +115,8 @@ function openSource(result, url) {
 function makeMatch(result) {
   const line = node("li");
   const excerpt = node("blockquote", result.quote);
-  const label = [result.filename, `Page ${result.page}`, result.section].filter(Boolean).join(" · ");
+  const extraction = result.extraction === "ocr" ? "OCR transcription" : null;
+  const label = [result.filename, `Page ${result.page}`, result.section, extraction].filter(Boolean).join(" · ");
   const link = node("a", label);
   link.href = `/api/evidence/${encodeURIComponent(result.id)}/page.png`;
   link.addEventListener("click", (event) => {

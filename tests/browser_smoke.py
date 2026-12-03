@@ -22,6 +22,8 @@ root = Path(sys.argv[1])
 (root / 'quartz.pdf').write_bytes(paper_bytes('The quartz benchmark uses 32 samples.'))
 (root / 'amber.pdf').write_bytes(paper_bytes('The amber benchmark uses 48 samples.'))
 (root / 'corrupt.pdf').write_bytes(b'%PDF-broken')
+scanned_pdf = runpy.run_path('tests/test_ocr.py')['scanned_pdf']
+(root / 'scan.pdf').write_bytes(scanned_pdf())
 """
 
 
@@ -38,7 +40,7 @@ def wait_for_server(url, process):
     raise RuntimeError("Uvicorn failed readiness.")
 
 
-def check_browser(url, directory, executable, screenshot):
+def check_browser(url, directory, executable, screenshot, ocr_enabled):
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(executable_path=executable)
         page = browser.new_page(viewport={"width": 1440, "height": 930})
@@ -85,6 +87,14 @@ def check_browser(url, directory, executable, screenshot):
         expect(library.get_by_role("checkbox", name="Fixture paper")).to_have_count(1)
         page.reload()
         expect(library.get_by_role("checkbox", name="Fixture paper")).to_have_count(1)
+        if ocr_enabled:
+            page.get_by_label("PDF files").set_input_files(directory / "scan.pdf")
+            page.get_by_role("button", name="Import PDFs").click()
+            expect(library.get_by_text("2 pages · OCR on 2 pages")).to_be_visible()
+            query.fill("quartz scan")
+            query.press("Enter")
+            page.get_by_role("link", name="scan.pdf · Page 2 · OCR transcription").click()
+            expect(page.get_by_text("Verify the OCR transcription against the source image.")).to_be_visible()
         assert not errors, errors
         browser.close()
 
@@ -94,6 +104,7 @@ def main():
     parser.add_argument("--app-python", required=True)
     parser.add_argument("--browser-executable")
     parser.add_argument("--screenshot")
+    parser.add_argument("--tessdata", help="Enable English OCR using the given Tesseract data folder")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="rpn-browser-") as root, socket.socket() as sock:
         directory = Path(root)
@@ -102,6 +113,10 @@ def main():
         sock.listen()
         port = sock.getsockname()[1]
         env = os.environ | {"RPN_DATABASE_PATH": str(directory / "corpus.sqlite3")}
+        if args.tessdata:
+            env.update(RPN_OCR_LANGUAGE="eng", TESSDATA_PREFIX=args.tessdata)
+        else:
+            env.pop("RPN_OCR_LANGUAGE", None)
         log_path = directory / "uvicorn.log"
         with log_path.open("wb") as log, subprocess.Popen(
             [args.app_python, "-m", "uvicorn", "navigator.api:app", "--fd", str(sock.fileno())],
@@ -110,7 +125,7 @@ def main():
             try:
                 url = f"http://127.0.0.1:{port}"
                 wait_for_server(url, server)
-                check_browser(url, directory, args.browser_executable, args.screenshot)
+                check_browser(url, directory, args.browser_executable, args.screenshot, bool(args.tessdata))
                 print("Chromium workspace smoke passed.")
             except Exception:
                 print(log_path.read_text())

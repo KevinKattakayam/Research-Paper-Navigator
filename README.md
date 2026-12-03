@@ -18,6 +18,17 @@ Open [the local workspace](http://127.0.0.1:8000). Import up to four PDFs per ba
 
 The database defaults to `.rpn-data/corpus.sqlite3`. Set `RPN_DATABASE_PATH` before startup to use a different private path. To back up the local corpus, stop the service and copy the database to a private location. To restore, start the service with `RPN_DATABASE_PATH` pointing to a copy of that backup. To troubleshoot startup, check write permissions to the database directory and run `.venv/bin/python -m pip check`. Check `/readyz` for database readiness.
 
+### Optional OCR for scanned PDFs
+
+Install local Tesseract language data, for example `tesseract-ocr-eng` on Debian or Ubuntu, then set `RPN_OCR_LANGUAGE` and `TESSDATA_PREFIX` when starting the app. Use the directory reported by `tesseract --list-langs`. This example uses the Linux path verified in development.
+
+```bash
+RPN_OCR_LANGUAGE=eng TESSDATA_PREFIX=/usr/share/tesseract-ocr/5/tessdata \
+  .venv/bin/python -m uvicorn navigator.api:app --host 127.0.0.1 --port 8000 --no-access-log --limit-concurrency 24
+```
+
+New uploads can use OCR on up to ten image pages per paper that have no extractable text. The workspace labels OCR transcriptions and highlights their source regions. Check the page image before using an OCR result as evidence. Already imported PDFs retain their existing index when the setting changes.
+
 ## Run with Docker Compose
 
 ```bash
@@ -60,7 +71,7 @@ The synthetic retrieval smoke benchmark resolved all 7 returned citation IDs to 
 
 The workspace is designed for one trusted local user. It stores original PDFs and extracted text locally and sends neither to an external service. Removing a paper clears its active corpus entry, citations and searchable content. Backups and physical storage retention are governed separately. Keep the service bound to loopback and use a private database directory.
 
-Search returns keyword-ranked quotations. Section and column ordering are heuristic. The current parser supports text and caption extraction. OCR, structured table cells, generative answers, discovery providers, scientific reasoning modules, and multi-user deployments remain release work.
+Search returns keyword-ranked quotations. Section and column ordering are heuristic. The current parser supports native text, captions, and optional image-only page OCR. OCR accuracy on varied commercial or archival scans is unmeasured. Structured table cells, generative answers, discovery providers, scientific reasoning modules, and multi-user deployments remain release work.
 
 The existing Streamlit components, Chroma code and local model integration are preserved under `src/`, with `requirements.txt` retained for the legacy code. Their integrated launch was missing from the initial checkout. The supported runtime uses [FastAPI](https://fastapi.tiangolo.com/), [PyMuPDF](https://pymupdf.readthedocs.io/), [Uvicorn](https://www.uvicorn.org/) and [SQLite FTS5](https://www.sqlite.org/fts5.html). PyMuPDF is dual-licensed under AGPL or commercial terms, which must be reviewed for redistribution or a hosted release.
 

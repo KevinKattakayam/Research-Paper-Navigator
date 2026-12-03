@@ -7,7 +7,7 @@ import sqlite3
 from contextlib import closing, contextmanager
 from pathlib import Path
 
-from navigator.pdf import PARSER_VERSION, Paper
+from navigator.pdf import Paper
 
 SCHEMA = (
     """CREATE TABLE papers (
@@ -30,8 +30,13 @@ SCHEMA = (
         INSERT INTO passage_fts(passage_fts, rowid, quote) VALUES ('delete', old.rowid, old.quote);
     END""",
 )
+OCR_MIGRATION = (
+    """ALTER TABLE papers ADD COLUMN ocr TEXT NOT NULL DEFAULT '{"pages":[],"issues":{}}'""",
+    """ALTER TABLE passages ADD COLUMN extraction TEXT NOT NULL DEFAULT 'native'
+       CHECK (extraction IN ('native', 'ocr'))""",
+)
 PAPER_FIELDS = """id, filename, title, authors, page_count, pages_without_text,
-                  parser_version, created_at"""
+                  parser_version, created_at, ocr"""
 
 
 def fingerprint(data: bytes) -> str:
@@ -39,7 +44,8 @@ def fingerprint(data: bytes) -> str:
 
 
 def _paper(row: sqlite3.Row) -> dict:
-    return dict(row) | {"pages_without_text": json.loads(row["pages_without_text"])}
+    return dict(row) | {"pages_without_text": json.loads(row["pages_without_text"]),
+                        "ocr": json.loads(row["ocr"])}
 
 
 def _passage(row: sqlite3.Row) -> dict:
@@ -68,8 +74,11 @@ class Corpus:
             if version == 0:
                 for statement in SCHEMA:
                     connection.execute(statement)
-                connection.execute("PRAGMA user_version = 1")
-            elif version != 1:
+            if version in {0, 1}:
+                for statement in OCR_MIGRATION:
+                    connection.execute(statement)
+                connection.execute("PRAGMA user_version = 2")
+            elif version != 2:
                 raise RuntimeError(f"Unsupported corpus schema version: {version}")
 
     def ready(self) -> None:
@@ -95,18 +104,19 @@ class Corpus:
         with self.connect() as connection:
             inserted = connection.execute(
                 """INSERT INTO papers (id, filename, title, authors, page_count, pages_without_text,
-                                        parser_version, pdf)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING""",
+                                        parser_version, pdf, ocr)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING""",
                 (paper_id, filename, paper.title, paper.authors, paper.page_count,
-                 json.dumps(paper.pages_without_text), PARSER_VERSION, data),
+                 json.dumps(paper.pages_without_text), paper.parser_version, data,
+                 json.dumps({"pages": paper.ocr_pages, "issues": paper.ocr_issues})),
             ).rowcount
             if inserted:
                 connection.executemany(
-                    """INSERT INTO passages (id, paper_id, ordinal, page, bbox, section, kind, quote)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                    """INSERT INTO passages (id, paper_id, ordinal, page, bbox, section, kind, quote, extraction)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                     (
-                        (f"{paper_id}.{PARSER_VERSION}.{ordinal}", paper_id, ordinal, passage.page,
-                         json.dumps(passage.bbox), passage.section, passage.kind, passage.quote)
+                        (f"{paper_id}.{paper.parser_version}.{ordinal}", paper_id, ordinal, passage.page,
+                         json.dumps(passage.bbox), passage.section, passage.kind, passage.quote, passage.extraction)
                         for ordinal, passage in enumerate(paper.passages, 1)
                     ),
                 )

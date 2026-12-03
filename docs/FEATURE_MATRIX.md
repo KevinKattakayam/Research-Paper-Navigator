@@ -7,7 +7,8 @@ The table tracks the new application. Legacy behavior is documented in the audit
 | Startup, migrations, CPU profile | Verified locally | Start clean, migrate and answer readiness checks | Python 3.12, FastAPI, SQLite | Fresh lock install, schema initialization/version rejection, Chromium startup and Compose readiness passed. Optional GPU configuration pending. |
 | Single/batch PDF, fingerprints, deletion, restart | Verified locally | Stable IDs, atomic write, independent errors, persisted retrieval and cascading deletion | SQLite, PyMuPDF | API and browser tests pass. Request-bound imports, with four PDFs per batch. Deletion removes active logical records. |
 | Metadata, sections, provenance, captions | Partial | Exact 1-based page and region, visible missing extraction | PDF parser and fixtures | Tested page, quote, bbox, blank-page reporting, captions and simple two-column order. Metadata comes from the PDF. Section and ordering heuristics need broader gold fixtures. |
-| OCR, tables, equations, multi-column, reference and cross-page extraction | Planned | Annotated layout and scanned fixtures with uncertainty | Parser, Tesseract, gold annotations | Legacy captions only |
+| OCR for image-only pages | Verified on generated scans | Configured language, matched text and source boxes, visible OCR labels and partial status | PyMuPDF and local Tesseract language data | Both normal and rotated scan fixtures verified. Up to ten raster pages per paper. Mixed text/image OCR and representative accuracy pending. |
+| Structured tables, equations, complex layouts, references and cross-page extraction | Planned | Annotated layout and extraction fixtures with uncertainty | Parser and gold annotations | Basic column order and captions verified. |
 | DOI, arXiv, URL ingestion, versions | Planned | Resolved sources, provenance, allowed egress and explicit revision grouping | Provider contracts, outbound controls | No coverage |
 | Ingestion orchestration | Planned | Progress, cancel, retries and recovery after termination | Durable job state, isolation | No coverage |
 | Lexical retrieval and evidence endpoints | Verified locally | Corpus and section filters, deterministic order and resolvable quotations | SQLite FTS5 | API, Chromium and synthetic benchmark passed. BM25 uses corpus-wide term statistics; representative recall unmeasured. |
@@ -33,7 +34,7 @@ Proposed targets remain 90% citation precision, 85% Recall@10, 80% contradiction
 | 3 | Multiple papers | Passed browser and API with a mixed valid/corrupt batch. |
 | 4 | Duplicate detection | Passed API, concurrent storage and browser. |
 | 5 | Structured extraction | Partial. Source text, page bounds, metadata, basic sections and captions verified. |
-| 6 | Scanned PDF | Pending OCR integration. No-text page status verified. |
+| 6 | Scanned PDF | Passed on two generated image-only pages, one with PDF rotation metadata, using configured English language data. |
 | 7 | Single-paper QA | Pending. Single-paper lexical evidence search verified. |
 | 8 | Cross-paper QA | Pending. Corpus-wide lexical evidence search verified. |
 | 9 | Clickable citations | Passed keyboard navigation, matching source metadata and highlighted PDF rendering. |
