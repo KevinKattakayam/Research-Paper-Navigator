@@ -1,0 +1,28 @@
+ARG RPN_PYTHON_IMAGE=python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+FROM ${RPN_PYTHON_IMAGE} AS fixture
+
+ENV PYTHONDONTWRITEBYTECODE=1
+WORKDIR /app
+COPY --chmod=644 requirements.lock ./
+RUN python -m pip install --no-cache-dir --only-binary=:all: -r requirements.lock
+COPY navigator/ navigator/
+RUN python -m navigator.demo_seed /snapshot \
+    && sed '/^pymupdf==/d' requirements.lock > /render-requirements.lock \
+    && rm navigator/api.py navigator/demo_seed.py navigator/discovery_http.py navigator/discovery_service.py \
+          navigator/jobs.py navigator/layout.py navigator/pdf.py navigator/pdf_confinement.py \
+          navigator/pdf_process.py navigator/pdf_worker.py \
+    && chmod -R a+rX /snapshot navigator
+
+FROM ${RPN_PYTHON_IMAGE}
+
+ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+WORKDIR /app
+RUN useradd --system --uid 10001 --no-create-home navigator
+COPY --from=fixture /render-requirements.lock ./
+RUN python -m pip install --no-cache-dir --only-binary=:all: -r render-requirements.lock \
+    && python -m pip check
+COPY --from=fixture /app/navigator navigator/
+COPY --from=fixture /snapshot /snapshot/
+USER navigator
+EXPOSE 10000
+CMD ["python", "-m", "navigator.render_demo", "--snapshot", "/snapshot"]

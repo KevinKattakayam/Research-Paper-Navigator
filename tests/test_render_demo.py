@@ -82,3 +82,33 @@ def test_invite_only_demo_reuses_secure_workspace_auth(tmp_path):
                            content=b"rejected upload").status_code == 413
         assert client.get(path + "/demo/sample", headers={"Host": "wrong.example"}).status_code == 400
         assert client.get("http://" + HOST + path + "/demo/sample").status_code == 403
+
+
+def test_image_snapshot_restores_exact_evidence_without_runtime_pdf(tmp_path, monkeypatch):
+    from navigator import demo_seed
+    from navigator.render_demo import load_snapshot
+    from navigator.store import Corpus
+
+    snapshot = tmp_path / "snapshot"
+    demo_seed.build_snapshot(snapshot)
+
+    def unexpected_seed(*_args, **_kwargs):
+        raise AssertionError("The hosted snapshot must not run the PDF seed.")
+
+    monkeypatch.setattr(demo_seed, "seed", unexpected_seed)
+    db_path = tmp_path / "restored.sqlite3"
+    sample, previews = load_snapshot(snapshot, db_path)
+    corpus = Corpus(db_path)
+    with corpus.connect() as db:
+        assert db.execute("SELECT sum(length(pdf)) FROM papers").fetchone()[0] == 0
+        assert db.execute("SELECT count(*) FROM passages").fetchone()[0] == len(previews)
+        assert db.execute("PRAGMA foreign_key_check").fetchall() == []
+    with TestClient(create_demo(HOST, snapshot=snapshot), base_url=ORIGIN) as client:
+        assert client.get("/readyz").status_code == 200
+        assert client.get("/demo/sample").json() == sample
+        assert client.get("/demo/search", params={"q": "optical drift"}).json() == corpus.search("optical drift", None, None, 6)
+        for source in sample["sources"]:
+            path = f"/demo/evidence/{source}"
+            assert client.get(path).json() == corpus.get_passage(source)
+            assert client.get(path + "/page.png").content == previews[source]
+        assert client.get("/demo/report/json").json()["citations"] == sample["report"]["citations"]

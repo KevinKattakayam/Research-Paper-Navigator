@@ -1,5 +1,10 @@
 """Generate the portfolio corpus and recorded analyses from original synthetic material."""
 
+import argparse
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
 import pymupdf
 
 from navigator import claims, comparisons, experiment, gaps, literature, numerical, reports, reproducibility, stress
@@ -59,7 +64,8 @@ def add_paper(corpus, label, statement, point):
         context.extend(((claim_id, limitation["id"], "limitation", LIMITATION),
                         (claim_id, result["id"], "numerical_result", point)))
         db.executemany("INSERT INTO claim_context VALUES (?,?,?,?)", context)
-    return paper_id, claim_id, result["id"], passages
+    _, preview_passages, _ = corpus.structure_inputs(paper_id)
+    return paper_id, claim_id, result["id"], preview_passages
 
 
 def seed(path):
@@ -131,3 +137,32 @@ def seed(path):
         "comparison": comparison, "gap": gap, "assessment": assessment, "calculation": calculation,
         "stress": challenge, "plan": plan, "review": review, "workflow": workflow, "report": report,
     }, previews
+
+
+def build_snapshot(destination):
+    """Export only the synthetic evidence, previews and analysis records for hosting."""
+    destination.mkdir()
+    with TemporaryDirectory(prefix="rpn-fixture-build-") as directory:
+        source_path = Path(directory) / "fixture.sqlite3"
+        sample, previews = seed(source_path)
+        snapshot = Corpus(destination / "evidence.sqlite3")
+        snapshot.initialize()
+        with snapshot.connect() as db:
+            db.execute("ATTACH DATABASE ? AS fixture", (source_path.as_uri() + "?mode=ro",))
+            db.execute("BEGIN IMMEDIATE")
+            db.execute(
+                """INSERT INTO papers (id,filename,title,authors,page_count,pages_without_text,
+                                       parser_version,pdf,created_at,ocr)
+                   SELECT id,filename,title,authors,page_count,pages_without_text,parser_version,x'',created_at,ocr
+                   FROM fixture.papers ORDER BY rowid"""
+            )
+            db.execute("INSERT INTO passages SELECT * FROM fixture.passages ORDER BY rowid")
+    (destination / "sample.json").write_text(json.dumps(sample, ensure_ascii=False), encoding="utf-8")
+    for identity, png in previews.items():
+        (destination / f"{identity}.png").write_bytes(png)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("snapshot", type=Path)
+    build_snapshot(parser.parse_args().snapshot)

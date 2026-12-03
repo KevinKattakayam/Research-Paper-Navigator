@@ -1,17 +1,22 @@
 """Private local corpus and an independently callable lexical baseline."""
 
+from __future__ import annotations
+
 import hashlib
 import json
 import re
 import sqlite3
 from contextlib import closing, contextmanager, nullcontext
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from navigator.pdf import Paper
 from navigator.impact_schema import install as install_impact
 from navigator.literature_schema import SCHEMA as LITERATURE_MIGRATION
 from navigator.workflow_schema import SCHEMA as WORKFLOW_MIGRATION
 from navigator.report_schema import SCHEMA as REPORT_MIGRATION
+
+if TYPE_CHECKING:
+    from navigator.pdf import Paper
 
 _CALLOUT = re.compile(r"\b(box|figure|fig\.|table|listing|algorithm)\s+([a-z]?\d+[a-z]?)(?![\w]|\.\d)", re.I)
 _CALLOUT_TITLE = re.compile(r"^\s*(box|figure|fig\.|table|listing|algorithm)\s+([a-z]?\d+[a-z]?)\s*[.:]\s+\S", re.I)
