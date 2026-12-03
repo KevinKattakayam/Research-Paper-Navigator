@@ -8,7 +8,7 @@ from playwright.sync_api import expect, sync_playwright
 
 
 def run_browser_checks(origin, screenshots, *, browser_executable="/usr/bin/google-chrome",
-                       discovery=False, pipeline=False, hosted_account=None, evidence_report=False):
+                       discovery=False, pipeline=False, hosted_account=None, evidence_report=False, saved_reports=False):
     hosted = hosted_account is not None
     if hosted:
         from evaluation.private_pdf_delivery_acceptance import disposable_render_origin
@@ -86,6 +86,19 @@ def run_browser_checks(origin, screenshots, *, browser_executable="/usr/bin/goog
                     expect(page.locator("#discovery-results li a").first).to_be_visible(timeout=15_000)
                 else:
                     expect(page.get_by_role("link", name="Gravitational waves fixture")).to_be_visible()
+            if saved_reports:
+                page.get_by_role("link", name="Evidence reports", exact=True).click()
+                page.get_by_label("Report title").fill("Citation verification")
+                page.get_by_label("Evidence query").fill(query)
+                page.get_by_role("button", name="Save evidence report").click()
+                expect(page.get_by_text("Citation verification", exact=True)).to_be_visible()
+                page.reload()
+                expect(page.get_by_text("Citation verification", exact=True)).to_be_visible()
+                with page.expect_download() as artifact:
+                    page.get_by_role("button", name="Download JSON").click()
+                report = json.loads(artifact.value.path().read_text())
+                assert report["missing_sources"] == 0
+                assert report["evidence"][0]["page"] == cited_page
             page.get_by_role("link", name="Settings", exact=True).click()
             page.get_by_label("Theme").select_option("dark")
             page.get_by_role("button", name="Save settings").click()
@@ -101,6 +114,14 @@ def run_browser_checks(origin, screenshots, *, browser_executable="/usr/bin/goog
                 page.get_by_role("link", name="Paper library").click()
                 page.get_by_role("button", name="Delete PDF").click()
                 expect(page.get_by_text("This workspace has no PDFs yet.")).to_be_visible()
+                if saved_reports:
+                    page.get_by_role("link", name="Evidence reports", exact=True).click()
+                    with page.expect_download() as artifact:
+                        page.get_by_role("button", name="Download JSON").click()
+                    report = json.loads(artifact.value.path().read_text())
+                    assert report["missing_sources"] == 1 and report["evidence"] == []
+                    page.get_by_role("button", name="Delete report").click()
+                    expect(page.get_by_text("No saved evidence reports.")).to_be_visible()
                 page.get_by_role("link", name="Settings", exact=True).click()
                 page.get_by_role("button", name="Delete empty workspace").click()
                 expect(page.get_by_text("Create a workspace to get started.")).to_be_visible()

@@ -36,8 +36,10 @@ create policy report_owner on rpn_cloud.evidence_reports to authenticated
     using (exists (select 1 from rpn_cloud.workspaces w where w.id = workspace_id and w.owner_id = (select auth.uid())))
     with check (exists (select 1 from rpn_cloud.workspaces w where w.id = workspace_id and w.owner_id = (select auth.uid())));
 create policy report_item_owner on rpn_cloud.evidence_report_items to authenticated
-    using (exists (select 1 from rpn_cloud.evidence_reports r where r.id = report_id))
-    with check (exists (select 1 from rpn_cloud.evidence_reports r where r.id = report_id));
+    using (exists (select 1 from rpn_cloud.evidence_reports r
+                   where r.id = report_id and r.workspace_id = evidence_report_items.workspace_id))
+    with check (exists (select 1 from rpn_cloud.evidence_reports r
+                        where r.id = report_id and r.workspace_id = evidence_report_items.workspace_id));
 
 create function public.rpn_save_evidence_report(corpus_id uuid, report_title text, query_text text)
 returns uuid language plpgsql security invoker set search_path = '' as $$
