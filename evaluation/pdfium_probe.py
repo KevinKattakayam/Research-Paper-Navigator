@@ -98,6 +98,20 @@ def native_manifest(pdfium, document, source):
     return {"sha256": hashlib.sha256(source).hexdigest(), "pages": pages, "passages": passages}
 
 
+def citation_preview(document, page_number, box, draw):
+    if not 1 <= page_number <= len(document):
+        raise ValueError("Citation page is outside the source PDF.")
+    with closing(document[page_number - 1]) as page:
+        width, height = dimensions(page)
+        x1, y1, x2, y2 = box
+        if not 0 <= x1 < x2 <= width or not 0 <= y1 < y2 <= height:
+            raise ValueError("Citation geometry is outside the displayed source page.")
+        with closing(page.render(scale=1)) as bitmap:
+            preview = bitmap.to_pil()
+            draw.Draw(preview).rectangle(box, outline="red", width=2)
+            preview.save(sys.stdout.buffer, format="PNG")
+
+
 def run():
     memory = 160 * 1024 * 1024
     resource.setrlimit(resource.RLIMIT_AS, (memory, memory))
@@ -131,6 +145,9 @@ def run():
             if len(manifest) > MAX_MANIFEST_BYTES:
                 raise ValueError("The evidence manifest exceeds its size limit.")
             print(manifest)
+            return
+        if sys.argv[1] == "citation-preview" and len(sys.argv) == 7:
+            citation_preview(document, int(sys.argv[2]), tuple(map(float, sys.argv[3:])), ImageDraw)
             return
         if sys.argv[1] not in ("extract", "preview"):
             raise ValueError("Choose extract, preview or manifest.")

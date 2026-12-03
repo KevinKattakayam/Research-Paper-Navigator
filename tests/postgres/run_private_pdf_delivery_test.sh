@@ -25,12 +25,13 @@ pg=(docker exec "$container" psql -X -q -U postgres -d postgres -v ON_ERROR_STOP
     -f /rpn-sql/proposals/202612030006_private_pdf_catalogue.sql \
     -f /rpn-tests/private_pdf_delivery.sql \
     -f /rpn-sql/proposals/202612030007_private_pdf_evidence.sql \
+    -f /rpn-sql/proposals/202612030008_private_pdf_ingestion.sql \
     -f /rpn-sql/proposals/202612030009_cloud_lexical_evidence.sql \
     -f /rpn-tests/private_pdf_evidence.sql \
-    -f /rpn-sql/proposals/202612030008_private_pdf_ingestion.sql \
     -f /rpn-tests/private_pdf_ingestion.sql >/dev/null
 test "$("${pg[@]}" -Atf /rpn-sql/checks/private_pdf_cutover.sql)" = '1|4|t|1|t|t|0'
 test "$("${pg[@]}" -Atf /rpn-sql/checks/private_pdf_followups.sql)" = 't|2|1|1|1|t|t'
+test "$("${pg[@]}" -Atf /rpn-sql/checks/private_pdf_pipeline.sql)" = '4|1|1|t|1|1|t'
 docker restart "$container" >/dev/null
 for _ in $(seq 1 20); do
     if docker exec "$container" pg_isready -q -h 127.0.0.1 -U postgres; then break; fi

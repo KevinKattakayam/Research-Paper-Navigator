@@ -7,6 +7,12 @@ let selected = null;
 let libraryRequest = 0;
 let discoveryRequest = 0;
 let evidenceRequest = 0;
+let capabilities = {};
+
+function clearPreview() {
+  byId("citation-preview").hidden = true;
+  byId("citation-image").removeAttribute("src");
+}
 
 function showSession(signedIn) {
   byId("sign-in").hidden = signedIn;
@@ -16,6 +22,7 @@ function showSession(signedIn) {
     libraryRequest += 1;
     discoveryRequest += 1;
     evidenceRequest += 1;
+    clearPreview();
     byId("evidence-results").replaceChildren();
     selected = null;
     document.documentElement.removeAttribute("data-theme");
@@ -29,9 +36,10 @@ function showSession(signedIn) {
 async function api(path, method = "GET", data) {
   const headers = {};
   if (csrf && method !== "GET") headers["X-RPN-CSRF"] = csrf;
-  if (data) headers["Content-Type"] = "application/json";
+  const file = data instanceof File;
+  if (data) headers["Content-Type"] = file ? "application/pdf" : "application/json";
   const response = await fetch(`/api/cloud${path}`, {
-    method, headers, cache: "no-store", ...(data && {body: JSON.stringify(data)}),
+    method, headers, cache: "no-store", ...(data && {body: file ? data : JSON.stringify(data)}),
   });
   if (!response.ok) {
     if (response.status === 401) {
@@ -96,6 +104,7 @@ async function loadLibrary(id) {
 async function selectWorkspace(workspace) {
   discoveryRequest += 1;
   evidenceRequest += 1;
+  clearPreview();
   byId("evidence-results").replaceChildren();
   byId("evidence-status").textContent = "";
   byId("discovery-results").replaceChildren();
@@ -112,6 +121,21 @@ async function selectWorkspace(workspace) {
     else button.removeAttribute("aria-current");
   });
   await loadLibrary(selected);
+  if (capabilities.ingestion) await loadJobs(workspace.id);
+}
+
+async function loadJobs(workspace) {
+  const list = byId("ingestion-jobs");
+  list.replaceChildren();
+  const result = await api(`/workspaces/${workspace}/pdfs/ingestion`);
+  if (workspace !== selected) return;
+  for (const job of result.jobs) {
+    const item = document.createElement("li");
+    const states = {queued: "Queued", processing: "Processing", ready: "Ready", failed: "Failed"};
+    item.textContent = `PDF ${job.document.slice(0, 8)} · ${states[job.state] || "Unknown"} · ${job.attempts} of 3 attempts`;
+    list.append(item);
+  }
+  if (!result.jobs.length) list.textContent = "No ingestion jobs for this workspace.";
 }
 
 async function dashboard() {
@@ -181,6 +205,19 @@ signOut.addEventListener("click", run(signOut, async () => {
   }
 }));
 
+submit(byId("fixture-upload"), async ({pdf}) => {
+  const workspace = selected;
+  await api(`/workspaces/${workspace}/pdfs`, "POST", pdf);
+  byId("fixture-upload").reset();
+  await loadJobs(workspace);
+  status.textContent = "PDF queued.";
+});
+const refreshIngestion = byId("refresh-ingestion");
+refreshIngestion.addEventListener("click", run(refreshIngestion, async () => {
+  await loadJobs(selected);
+  await loadLibrary(selected);
+}));
+
 submit(byId("discovery-form"), async ({query, provider, consent}) => {
   const sequence = ++discoveryRequest;
   const list = byId("discovery-results");
@@ -219,6 +256,7 @@ submit(byId("evidence-form"), async ({query}) => {
   const list = byId("evidence-results");
   const message = byId("evidence-status");
   list.replaceChildren();
+  clearPreview();
   message.textContent = "Searching workspace evidence…";
   try {
     const items = await api(`/workspaces/${workspace}/evidence-search`, "POST", {query});
@@ -235,6 +273,19 @@ submit(byId("evidence-form"), async ({query}) => {
         open.rel = "noopener";
         open.textContent = `Open PDF at page ${item.page}`;
         row.append(open);
+        if (capabilities.citation_preview) {
+          const highlight = document.createElement("button");
+          highlight.type = "button";
+          highlight.textContent = "Show exact highlight";
+          highlight.addEventListener("click", () => {
+            const figure = byId("citation-preview");
+            const image = byId("citation-image");
+            image.onerror = () => { figure.hidden = true; message.textContent = "Citation preview could not be loaded."; };
+            image.src = `/api/cloud/workspaces/${workspace}/pdfs/${item.document_id}/citations/${encodeURIComponent(item.id)}/preview`;
+            figure.hidden = false;
+          });
+          row.append(highlight);
+        }
       }
       list.append(row);
     }
@@ -247,9 +298,11 @@ submit(byId("evidence-form"), async ({query}) => {
 try {
   ({csrf} = await api("/session"));
   showSession(Boolean(csrf));
-  const capabilities = await api("/capabilities");
+  capabilities = await api("/capabilities");
   byId("academic-discovery").hidden = !capabilities.discovery;
   byId("evidence-search").hidden = !capabilities.lexical;
+  byId("ingestion-status").hidden = !capabilities.ingestion;
+  byId("fixture-upload").hidden = !capabilities.fixture_uploads;
   if (csrf) await dashboard();
 } catch (error) {
   if (!csrf) showSession(false);

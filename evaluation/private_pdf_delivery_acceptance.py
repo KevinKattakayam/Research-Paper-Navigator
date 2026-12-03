@@ -1,12 +1,14 @@
 """Exercise the backend-only PDF pilot against disposable Supabase Auth accounts."""
 
 import getpass
+import hashlib
 import json
 import os
 import secrets
 import sys
 from contextlib import ExitStack
 from pathlib import Path
+from time import monotonic, sleep
 from urllib.error import HTTPError
 from urllib.request import Request
 from uuid import UUID
@@ -20,6 +22,7 @@ from evaluation.supabase_migrations import query, token_from_file
 from evaluation.supabase_staging import synthetic_pdf
 from navigator.cloud_auth import SupabaseAuth
 from navigator.cloud_ingestion import publish_staged_pdf
+from navigator.cloud_web import create_cloud_app
 from navigator.cloud_pdf_storage import BUCKET
 from navigator.cloud_workspaces import SupabaseWorkspaces
 from navigator.private_pdf_delivery import PrivatePdfRepository, private_pdf_router
@@ -28,6 +31,61 @@ from navigator.private_pdf_delivery import PrivatePdfRepository, private_pdf_rou
 def require(condition, label):
     if not condition:
         raise AcceptanceFailure(label, "Hosted acceptance assertion failed.")
+
+
+def web_pipeline(auth, workspaces, repo, accounts, fixture, interpreter):
+    origin = "https://localhost"
+    digest = hashlib.sha256(fixture).hexdigest()
+    app = create_cloud_app(auth, workspaces, repo, origin=origin, lexical_enabled=True,
+                           ingestion_enabled=True, allowed_upload_hashes={digest}, preview_interpreter=interpreter)
+    observer = create_cloud_app(auth, workspaces, repo, origin=origin, preview_interpreter=interpreter)
+    with TestClient(app, base_url=origin) as owner, TestClient(observer, base_url=origin) as other:
+        for browser, (email, password) in zip((owner, other), accounts, strict=True):
+            login = browser.post("/api/cloud/sign-in", json={"email": email, "password": password},
+                                 headers={"Origin": origin})
+            require(login.status_code == 200, "Browser session sign-in")
+            browser.headers.update({"Origin": origin, "X-RPN-CSRF": login.json()["csrf"]})
+        response = owner.post("/api/cloud/workspaces", json={"title": "Durable pipeline acceptance fixture"})
+        require(response.status_code == 201, "Persistent web workspace creation")
+        workspace = UUID(response.json()["id"])
+        base = f"/api/cloud/workspaces/{workspace}"
+        pdf_headers = {"Content-Type": "application/pdf"}
+        require(other.get(f"{base}/pdfs").status_code == 404, "Cross-account PDF catalogue denied")
+        require(owner.post(f"{base}/pdfs", content=fixture + b"\n", headers=pdf_headers).status_code == 403,
+                "Unapproved fixture denied")
+        first = owner.post(f"{base}/pdfs", content=fixture, headers=pdf_headers)
+        require(first.status_code == 202, "Approved fixture queued")
+        document = UUID(first.json()["id"])
+        again = owner.post(f"{base}/pdfs", content=fixture, headers=pdf_headers)
+        require(again.status_code == 202 and again.json() == {"id": str(document)}, "Duplicate fixture reused")
+        deadline = monotonic() + 35
+        while True:
+            response = owner.get(f"{base}/pdfs/ingestion")
+            require(response.status_code == 200, "Private ingestion status")
+            job = next((job for job in response.json()["jobs"] if job["document"] == str(document)), None)
+            require(job is not None and job["state"] != "failed", "Durable ingestion completed")
+            if job["state"] == "ready":
+                break
+            require(monotonic() < deadline, "Durable ingestion completed before the timeout")
+            sleep(1)
+        path = f"{base}/evidence-search"
+        evidence = owner.post(path, json={"query": "staging fixture"})
+        require(evidence.status_code == 200 and len(evidence.json()) == 1, "Indexed evidence search")
+        item = evidence.json()[0]
+        require(item["quote"] == "RPN staging fixture" and item["document_id"] == str(document),
+                "Exact evidence and document binding")
+        preview = f"{base}/pdfs/{document}/citations/{item['id']}/preview"
+        highlight = owner.get(preview)
+        require(highlight.status_code == 200 and highlight.content.startswith(b"\x89PNG\r\n\x1a\n"),
+                "Confined exact citation preview")
+        require(other.get(preview).status_code == 404, "Cross-account preview denied")
+        require(owner.delete(f"{base}/pdfs/{document}").status_code == 204, "Delete indexed PDF")
+        require(owner.get(preview).status_code == 404 and owner.post(path, json={"query": "staging fixture"}).json() == [],
+                "Deleted evidence and highlights are inaccessible")
+        require(owner.delete(base).status_code == 204, "Pipeline workspace cleanup")
+        for browser in (owner, other):
+            require(browser.post("/api/cloud/sign-out").status_code == 204, "Web session logout")
+    return workspace
 
 
 def direct_storage_denied(repository, bearer, workspace):
@@ -66,6 +124,7 @@ def run(key, secret, sql, *, interpreter=None):
     admin, auth, workspaces = AuthAdmin(secret), SupabaseAuth(ORIGIN, key), SupabaseWorkspaces(ORIGIN, key)
     with ExitStack() as stack:
         sessions = []
+        accounts = []
         for _ in range(2):
             email = f"rpn-private-pdf-{secrets.token_hex(12)}@example.com"
             password = secrets.token_urlsafe(32)
@@ -77,6 +136,7 @@ def run(key, secret, sql, *, interpreter=None):
                     raise AcceptanceFailure("Hosted sign-in", "Identity did not match the created test account.")
                 stack.callback(lambda holder=session: sign_out(auth, holder) if holder else None)
                 sessions.append(session)
+                accounts.append((email, password))
         owner, other = (session[0].access_token for session in sessions)
         owner_headers = {"Authorization": f"Bearer {owner}"}
         other_headers = {"Authorization": f"Bearer {other}"}
@@ -84,6 +144,7 @@ def run(key, secret, sql, *, interpreter=None):
             workspace = workspaces.create(owner, "Backend-only PDF acceptance fixture").id
         base = f"/api/cloud/workspaces/{workspace}/pdfs"
         fixture = synthetic_pdf()
+        pipeline_workspace = web_pipeline(auth, workspaces, repo, accounts, fixture, interpreter) if interpreter else None
         with TestClient(app) as browser:
             with operation("Owner upload and range viewing"):
                 created = browser.post(base, headers=owner_headers | {"Content-Type": "application/pdf"}, content=fixture)
@@ -136,6 +197,12 @@ select not exists (select 1 from rpn_cloud.workspaces where id in ('{workspace}'
    and not exists (select 1 from rpn_cloud.private_pdfs where workspace_id in ('{workspace}', '{revocation_workspace}')) as cleaned;
 """, read_only=True)
     require(rows == [{"cleaned": True}], "Account and PDF cleanup postflight")
+    if pipeline_workspace is not None:
+        rows = sql(f"""
+select not exists (select 1 from rpn_cloud.private_pdf_jobs where workspace_id = '{pipeline_workspace}') as cleaned;
+""", read_only=True)
+        require(rows == [{"cleaned": True}], "Durable pipeline cleanup postflight")
+        print("Hosted Auth, durable fixture ingestion, exact searchable evidence and citation preview passed.")
     print("Hosted backend PDF delivery, exact bytes, range, authorization, deletion and cleanup passed.")
 
 

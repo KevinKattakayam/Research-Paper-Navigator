@@ -1,7 +1,10 @@
 """Same-origin staging web application for hosted workspaces and private PDF viewing."""
 
+import logging
 import os
-from asyncio import Semaphore, wait_for
+import re
+from asyncio import Event, Semaphore, create_task, wait_for
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from secrets import compare_digest, token_urlsafe
@@ -20,7 +23,9 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from navigator.cloud_auth import CloudAuthUnavailable, CloudSession, SupabaseAuth
 from navigator.cloud_discovery import CloudDiscovery
+from navigator.cloud_ingestion import ConfinedExtractionFailed, process_ingestion_job, render_stored_citation
 from navigator.cloud_workspaces import (
+    CITATION_ID,
     SupabaseWorkspaces, Theme, WorkspaceNotEmpty, WorkspaceQuotaReached, WorkspaceSessionRequired, WorkspaceUnavailable,
 )
 from navigator.private_pdf_delivery import DeliveryUnavailable, NO_CACHE, PrivatePdfRepository, private_pdf_router
@@ -31,6 +36,7 @@ STATIC = Path(__file__).parent / "web"
 COOKIE = "__Host-rpn-cloud-session"
 SESSION_SECONDS = 900
 MAX_SESSIONS = 128
+LOGGER = logging.getLogger(__name__)
 
 
 class Credentials(BaseModel):
@@ -59,16 +65,49 @@ class BrowserSession:
     expires: float
 
 
-def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None, lexical_enabled=False):
+def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None, lexical_enabled=False,
+                     ingestion_enabled=False, allowed_upload_hashes=frozenset(), preview_interpreter=None):
     address = urlsplit(origin)
     if address.scheme != "https" or not address.hostname or origin != f"https://{address.netloc}" or address.username:
         raise ValueError("Set the exact HTTPS application origin.")
-    app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None)
+    if allowed_upload_hashes and (not ingestion_enabled or preview_interpreter is None or not preview_interpreter.is_absolute()):
+        raise ValueError("Approved fixture uploads require a configured absolute PDFium worker path.")
+
+    @asynccontextmanager
+    async def lifespan(app):
+        if not allowed_upload_hashes:
+            yield
+            return
+        stopped = Event()
+
+        async def drain():
+            while not stopped.is_set():
+                try:
+                    processed = await run_in_threadpool(lambda: process_ingestion_job(
+                        pdf_repository, interpreter=preview_interpreter, approved_hashes=allowed_upload_hashes,
+                    ))
+                except DeliveryUnavailable:
+                    LOGGER.warning("Staging PDF worker could not reach the queue.")
+                    processed = False
+                try:
+                    await wait_for(stopped.wait(), timeout=0.5 if processed else 5)
+                except TimeoutError:
+                    pass
+
+        worker = create_task(drain())
+        try:
+            yield
+        finally:
+            stopped.set()
+            await worker
+
+    app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None, lifespan=lifespan)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=[address.hostname])
     app.mount("/cloud-assets", StaticFiles(directory=STATIC / "cloud_assets"), name="cloud-assets")
     sessions = {}
     logins = Semaphore(2)
     workspace_requests = Semaphore(4)
+    previews = Semaphore(1)
 
     @app.exception_handler(RequestValidationError)
     async def invalid_request(request, error):
@@ -161,7 +200,9 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
 
     @app.get("/api/cloud/capabilities")
     async def capabilities():
-        return {"discovery": discovery is not None, "lexical": lexical_enabled}
+        return {"discovery": discovery is not None, "lexical": lexical_enabled, "ingestion": ingestion_enabled,
+                "fixture_uploads": ingestion_enabled and bool(allowed_upload_hashes),
+                "citation_preview": preview_interpreter is not None}
 
     @app.post("/api/cloud/sign-out")
     async def sign_out(request: Request):
@@ -236,8 +277,35 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                 raise HTTPException(422, "Enter text to find in this workspace.")
             return await workspace_call(request, workspaces.search_evidence, workspace, data.query)
 
+    if preview_interpreter is not None:
+        @app.get("/api/cloud/workspaces/{workspace}/pdfs/{document}/citations/{citation_id}/preview")
+        async def citation_preview(request: Request, workspace: UUID, document: UUID, citation_id: str):
+            if CITATION_ID.fullmatch(citation_id) is None:
+                raise HTTPException(404, "Citation not found.")
+            citation = await workspace_call(request, workspaces.citation, workspace, citation_id)
+            if citation is None:
+                raise HTTPException(404, "Citation not found.")
+            try:
+                await wait_for(previews.acquire(), timeout=1)
+            except TimeoutError:
+                raise HTTPException(429, "Citation preview is busy.") from None
+            try:
+                principal = await run_in_threadpool(pdf_repository.identity, token(request))
+                source = await run_in_threadpool(pdf_repository.read, principal, workspace, document) if principal else None
+                preview = await run_in_threadpool(
+                    lambda: render_stored_citation(source, citation, interpreter=preview_interpreter)
+                ) if source else None
+            except (DeliveryUnavailable, ConfinedExtractionFailed):
+                raise HTTPException(503, "Citation preview is unavailable.") from None
+            finally:
+                previews.release()
+            if preview is None:
+                raise HTTPException(404, "The cited source PDF was not found.")
+            return Response(preview, media_type="image/png", headers=NO_CACHE)
+
     app.include_router(private_pdf_router(
-        pdf_repository, browser_session=token, uploads_enabled=False, catalogue_enabled=True,
+        pdf_repository, browser_session=token, uploads_enabled=ingestion_enabled and bool(allowed_upload_hashes),
+        catalogue_enabled=True, ingestion_enabled=ingestion_enabled, allowed_upload_hashes=allowed_upload_hashes,
     ))
     return app
 
@@ -247,6 +315,13 @@ def staging_app():
         "RPN_STAGING_SUPABASE_URL", "RPN_STAGING_SUPABASE_PUBLISHABLE_KEY", "RPN_STAGING_SUPABASE_SECRET_KEY",
     ))
     discovery = CloudDiscovery() if os.environ.get("RPN_CLOUD_DISCOVERY_ENABLED") == "1" else None
+    staging_hash = os.environ.get("RPN_STAGING_APPROVED_PDF_SHA256", "")
+    if staging_hash and not re.fullmatch(r"[0-9a-f]{64}", staging_hash):
+        raise ValueError("Configure the exact SHA-256 of the approved staging PDF.")
+    renderer = os.environ.get("RPN_STAGING_PDFIUM_INTERPRETER", "")
     return create_cloud_app(SupabaseAuth(origin, publishable), SupabaseWorkspaces(origin, publishable),
                             PrivatePdfRepository(origin, publishable, secret), origin=os.environ["RPN_CLOUD_WEB_ORIGIN"],
-                            discovery=discovery, lexical_enabled=os.environ.get("RPN_CLOUD_LEXICAL_ENABLED") == "1")
+                            discovery=discovery, lexical_enabled=os.environ.get("RPN_CLOUD_LEXICAL_ENABLED") == "1",
+                            ingestion_enabled=os.environ.get("RPN_CLOUD_INGESTION_STATUS_ENABLED") == "1",
+                            allowed_upload_hashes=frozenset({staging_hash}) if staging_hash else frozenset(),
+                            preview_interpreter=Path(renderer) if renderer else None)

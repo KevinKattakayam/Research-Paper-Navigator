@@ -12,6 +12,7 @@ def main():
     parser.add_argument("--screenshots", type=Path, required=True)
     parser.add_argument("--browser-executable", default="/usr/bin/google-chrome")
     parser.add_argument("--discovery", action="store_true", help="Exercise the configured discovery transport.")
+    parser.add_argument("--pipeline", action="store_true", help="Exercise the configured fixture PDF pipeline.")
     args = parser.parse_args()
     args.screenshots.mkdir(parents=True, exist_ok=True)
     with sync_playwright() as playwright:
@@ -37,6 +38,20 @@ def main():
                 page.get_by_role("checkbox").check()
                 page.get_by_role("button", name="Search publications").click()
                 expect(page.get_by_role("link", name="Gravitational waves fixture")).to_be_visible()
+            if args.pipeline:
+                page.get_by_label("Approved staging PDF").set_input_files({
+                    "name": "approved.pdf", "mimeType": "application/pdf", "buffer": b"%PDF-1.4",
+                })
+                page.get_by_role("button", name="Queue approved PDF").click()
+                expect(page.get_by_text("PDF queued.")).to_be_visible()
+                expect(page.get_by_text("Ready", exact=False).filter(has_text="1 of 3 attempts")).to_be_visible()
+                page.get_by_label("Words or phrases").fill("mean difference")
+                page.get_by_role("button", name="Search evidence").click()
+                expect(page.get_by_role("link", name="Open PDF at page 2")).to_be_visible()
+                page.get_by_role("button", name="Show exact highlight").click()
+                image = page.get_by_role("img", name="PDF page with the selected citation outlined")
+                expect(image).to_be_visible()
+                page.wait_for_function("document.querySelector('#citation-image').naturalWidth > 0")
             page.get_by_label("Theme").select_option("dark")
             page.get_by_role("button", name="Save settings").click()
             expect(page.locator("html")).to_have_attribute("data-theme", "dark")

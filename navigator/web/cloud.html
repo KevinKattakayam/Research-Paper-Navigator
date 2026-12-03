@@ -43,6 +43,15 @@
             <p class="note">Uploads will be available after hosted document parsing passes validation.</p>
             <p id="empty-library" hidden>This workspace has no PDFs yet.</p>
             <ul id="papers"></ul>
+            <form id="fixture-upload" hidden>
+              <label>Approved staging PDF<input name="pdf" type="file" accept="application/pdf,.pdf" required></label>
+              <button type="submit">Queue approved PDF</button>
+            </form>
+            <section id="ingestion-status" hidden aria-labelledby="ingestion-heading">
+              <h3 id="ingestion-heading">Ingestion status</h3>
+              <button id="refresh-ingestion" type="button">Refresh status</button>
+              <ul id="ingestion-jobs"></ul>
+            </section>
           </section>
           <section id="evidence-search" aria-labelledby="evidence-heading" hidden>
             <h2 id="evidence-heading">Search workspace evidence</h2>
@@ -52,6 +61,7 @@
             </form>
             <p id="evidence-status" class="note" role="status"></p>
             <ul id="evidence-results"></ul>
+            <figure id="citation-preview" hidden><img id="citation-image" alt="PDF page with the selected citation outlined"></figure>
           </section>
           <section id="academic-discovery" aria-labelledby="discovery-heading" hidden>
             <h2 id="discovery-heading">Academic discovery</h2>

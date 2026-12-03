@@ -156,3 +156,49 @@ def test_cloud_discovery_requires_workspace_ownership_and_explicit_consent():
         assert not queries
         assert client.post(path, json=request, headers=headers).status_code == 200
         assert len(queries) == 1
+
+
+def test_approved_upload_uses_queue_and_rejects_other_bytes(monkeypatch):
+    from hashlib import sha256
+    from pathlib import Path
+
+    monkeypatch.setattr("navigator.cloud_web.process_ingestion_job", lambda *args, **kwargs: False)
+    pdfs = Pdfs()
+    payload = b"%PDF-1.4"
+    queued = []
+    pdfs.enqueue_ingestion = lambda actor, workspace, data: queued.append(data) or PAPER
+    pdfs.ingestion_status = lambda actor, workspace: [{"document": str(PAPER), "state": "queued", "attempts": 0}]
+    app = create_cloud_app(Auth(), Workspaces(), pdfs, origin=ORIGIN, ingestion_enabled=True,
+                           allowed_upload_hashes={sha256(payload).hexdigest()}, preview_interpreter=Path("/reviewed/python"))
+    base = f"/api/cloud/workspaces/{WORKSPACE}/pdfs"
+    with TestClient(app, base_url=ORIGIN) as client:
+        login = sign_in(client)
+        headers = {"Origin": ORIGIN, "X-RPN-CSRF": login.json()["csrf"], "Content-Type": "application/pdf"}
+        assert client.post(base, content=payload + b" changed", headers=headers).status_code == 403
+        assert client.post(base, content=payload, headers=headers).status_code == 202
+        assert queued == [payload]
+        assert client.get(f"{base}/ingestion").json()["jobs"][0]["state"] == "queued"
+
+
+def test_highlight_requires_exact_source_bytes_and_owner(monkeypatch):
+    from hashlib import sha256
+    from pathlib import Path
+
+    digest = sha256(b"%PDF-1.4").hexdigest()
+    citation = SimpleNamespace(paper_id=digest, page=1, bbox=(1, 2, 3, 4))
+    workspaces = Workspaces()
+    workspaces.citation = lambda token, workspace, identity: citation if token == "owner-token" else None
+    monkeypatch.setattr("navigator.cloud_ingestion._run_confined", lambda *args: b"\x89PNG\r\n\x1a\nfixture")
+    pdfs = Pdfs()
+    app = create_cloud_app(Auth(), workspaces, pdfs, origin=ORIGIN, preview_interpreter=Path("/reviewed/python"))
+    base = f"/api/cloud/workspaces/{WORKSPACE}/pdfs/{PAPER}/citations/{digest}.100.1/preview"
+    with TestClient(app, base_url=ORIGIN) as client:
+        assert client.get(base).status_code == 401
+        sign_in(client)
+        response = client.get(base)
+        assert response.status_code == 200
+        assert response.headers["cache-control"] == "private, no-store"
+        citation.paper_id = "b" * 64
+        assert client.get(base).status_code == 404
+        sign_in(client, "b@example.test")
+        assert client.get(base).status_code == 404

@@ -1,6 +1,7 @@
 """Opt-in backend-only private PDF pilot, with no object/CDN URL in its contract."""
 
 import base64
+import hashlib
 import json
 import os
 import re
@@ -186,7 +187,7 @@ def interval(raw, size):
 
 
 def private_pdf_router(repository, *, browser_session=None, uploads_enabled=True, catalogue_enabled=False,
-                       ingestion_enabled=False):
+                       ingestion_enabled=False, allowed_upload_hashes=None):
     """Mount only after the private PDF schema and isolated acceptance checks pass."""
     router = APIRouter(prefix="/api/cloud/workspaces/{workspace}/pdfs")
     slots = Semaphore(4)
@@ -263,6 +264,8 @@ def private_pdf_router(repository, *, browser_session=None, uploads_enabled=True
                         body.extend(chunk)
                 if not body.startswith(b"%PDF-"):
                     return empty(422)
+                if allowed_upload_hashes is not None and hashlib.sha256(body).hexdigest() not in allowed_upload_hashes:
+                    return empty(403)
                 submit = repository.enqueue_ingestion if ingestion_enabled else repository.put
                 document = await call(submit, principal, workspace, bytes(body))
             finally:
