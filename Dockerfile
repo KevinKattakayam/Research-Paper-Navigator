@@ -6,9 +6,10 @@ ENV PYTHONUNBUFFERED=1 \
 WORKDIR /app
 RUN useradd --system --uid 10001 --no-create-home navigator \
     && install -d -m 700 -o navigator -g navigator /data
-COPY requirements.lock ./
+COPY --chmod=644 requirements.lock ./
 RUN python -m pip install --no-cache-dir --only-binary=:all: -r requirements.lock
 COPY navigator/ navigator/
+RUN chmod -R a+rX navigator
 USER navigator
 EXPOSE 8000
 CMD ["python", "-m", "uvicorn", "navigator.api:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log", "--limit-concurrency", "24"]
