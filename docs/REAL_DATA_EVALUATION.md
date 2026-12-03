@@ -41,3 +41,18 @@ curl --fail --max-time 45 --max-filesize 25165824 \
   -o "$PRIVATE_PDF_DIR/scifact.tar.gz"
 .venv/bin/python -m evaluation.scifact_lexical "$PRIVATE_PDF_DIR/scifact.tar.gz"
 ```
+
+## Native layout follow-up
+
+Sandve page 2 has three visibly separated text columns. In the stored passage order the six visible rule titles appeared as 1, 3, 5, 4, 2, 6. The document-structure projection now displays 1 through 6 in order and retains the same quotes, IDs and boxes. It reports the geometry adjustment on pages 2 and 3. FTS ranking, passage ordinals and citations stay stable. Pages without three sustained lanes or with spanning elements inside the body keep their existing order. This does not address arbitrary reading order or merged cross-gutter text blocks.
+
+Conte page 4 Table 1 contains a one-column list between two horizontal rules. It remains unavailable as structured cells. The inspector now exposes an unverified region and links to the native text at the original location. The measured box was `[200.0, 87.631, 576.0, 205.131]` PDF points with one native passage. The original three-PDF retrieval replay retained identical ranks and all 224 returned references resolved across both profiles.
+
+The separate Materials sample expands the layout check to a second publisher and materials science, without changing the retrieval corpus. The 11-page CC BY 4.0 PDF produced 99 passages and native text on all pages. Both manually checked headings were recovered on the expected pages. The page 4 Figure 2 caption was present and its panels remained unresolved. Figure 3 had a candidate placement. These checks cover selected anchors only and do not measure corpus-wide figure association accuracy. [Publisher article and license](https://pmc.ncbi.nlm.nih.gov/articles/PMC11312918/)
+
+```bash
+curl --fail --location --max-time 25 --max-filesize 6500000 \
+  https://mdpi-res.com/d_attachment/materials/materials-17-03716/article_deploy/materials-17-03716.pdf \
+  -o "$PRIVATE_PDF_DIR/materials-mdpi.pdf"
+.venv/bin/python -m evaluation.public_pdfs "$PRIVATE_PDF_DIR" --materials
+```

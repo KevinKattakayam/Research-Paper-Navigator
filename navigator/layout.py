@@ -3,7 +3,7 @@
 import math
 
 import pymupdf
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 Box = tuple[float, float, float, float]
 MAX_GRID_PAGES = 40
@@ -33,6 +33,7 @@ class PageLayout(BaseModel):
     page: int
     bounds: Box
     images: list[Box]
+    horizontal_rules: list[Box] = Field(default_factory=list)
 
 
 class Layout(BaseModel):
@@ -71,7 +72,8 @@ def extract_layout(document: pymupdf.Document) -> Layout:
             result.image_incomplete_pages.append(number)
             images = images[:remaining_images]
         image_count += len(images)
-        result.pages.append(PageLayout(page=number, bounds=_box(bounds), images=images))
+        page_layout = PageLayout(page=number, bounds=_box(bounds), images=images)
+        result.pages.append(page_layout)
 
         if number > MAX_GRID_PAGES or grid_cells >= MAX_GRID_CELLS or grid_text >= MAX_GRID_TEXT:
             result.grid_uninspected_pages.append(number)
@@ -83,6 +85,13 @@ def extract_layout(document: pymupdf.Document) -> Layout:
                 continue
             if not paths:
                 continue
+            page_layout.horizontal_rules = sorted({
+                _box(path["rect"]) for path in paths
+                if all(map(math.isfinite, path["rect"]))
+                and path["rect"].width >= 100 and 0 <= path["rect"].height <= 1
+                and 1 <= len(path["items"]) <= 4
+                and all(item[0] in {"l", "re"} for item in path["items"])
+            }, key=lambda box: (box[1], box[0], box[2], box[3]))[:40]
             grids = page.find_tables(strategy="lines_strict", paths=paths).tables
             for grid in sorted(grids, key=lambda item: (item.bbox[1], item.bbox[0])):
                 slots = grid.row_count * grid.col_count

@@ -172,3 +172,9 @@ The workspace retains the existing browser modules and a shared paper selection 
 ### Linux PDF confinement
 
 A startup probe verifies the child can enter Landlock ABI 4 and load a libseccomp syscall filter. A child repeats these restrictions before reading each PDF. PDF bytes and output pass through anonymous temporary files. Native mode grants no filesystem path access to the confined child. The parent retains timeouts and cancellation. Compose uses a read-only image filesystem, bounded temporary storage and a private writable corpus volume. [Threat model and tested limits](SECURITY_AUDIT.md)
+
+### Evidence checks and layout follow-up
+
+Context expansion batches up to six anchors in one corpus-scoped query. It retains the selected passage order, section-boundary checks and exact source IDs. Answers distinguish candidate evidence, insufficient evidence, unverified support, model assessment and possible conflicts. Without semantic verification, the answer surface can quote a complete candidate passage with literal topic overlap. This prevents strict substrings and truncated excerpts from being promoted as answer quotations. Literal evidence coverage remains a heuristic. Researcher confirmation is tracked separately in the claim graph.
+
+The document inspector projects clear three-column reading order without changing stored passage order or citation IDs. Captioned parallel horizontal rules can expose an unverified table region and native evidence links when no cells were recovered. The numerical pipeline continues to consume only existing structured table cells.

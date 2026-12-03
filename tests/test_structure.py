@@ -20,7 +20,16 @@ def draw_grid(page, top, texts):
                 page.insert_text((x, top + 16 + index * 24), value)
 
 
-def academic_pdf():
+def draw_unverified_table(page):
+    page.insert_text((64, 106), "Table 1. Collection constraints")
+    page.draw_line((60, 120), (360, 120), width=0.5)
+    page.insert_text((64, 144), "The laboratory reported 40 eligible samples.")
+    page.insert_text((64, 169), "Count only if the original protocol applies.")
+    page.draw_line((60, 181), (360, 181), width=0.5)
+    page.insert_text((61, 219), "Unrelated text follows.")
+
+
+def academic_pdf(*, include_partial=False):
     with pymupdf.open() as doc:
         doc.set_metadata({"title": "Annotated academic fixture", "author": "Example Author"})
         one = doc.new_page(width=480, height=640)
@@ -48,6 +57,8 @@ def academic_pdf():
         ]:
             two.insert_text(position, quote)
         draw_grid(two, 180, [("Metric", "Reading"), ("Elapsed time (s)", "1.25"), ("Noise", "")])
+        if include_partial:
+            draw_unverified_table(doc.new_page(width=480, height=640))
         return doc.tobytes(no_new_id=True)
 
 
@@ -144,3 +155,44 @@ def test_page_grid_fragments_and_raster_caption_with_partial_scan():
     assert [table["page"] for table in data["tables"]] == [1, 2]
     assert [table["cells"][-1]["text"] for table in data["tables"]] == ["2.25", "0.00"]
     assert data["tables"][0]["caption_id"] != data["tables"][1]["caption_id"]
+
+
+def test_three_column_projection_orders_original_citations(tmp_path):
+    with pymupdf.open() as doc:
+        page = doc.new_page(width=600, height=720)
+        for y in (100, 220, 360):
+            for index, x in enumerate((45, 222, 401), 1):
+                page.insert_text((x, y + (index - 1) * 18), f"Column {index} original statement at {y}.", fontsize=10)
+        pdf = doc.tobytes(no_new_id=True)
+    paper = parse_pdf(pdf, structured=True)
+    corpus = Corpus(tmp_path / "three-columns.sqlite3")
+    corpus.initialize()
+    paper_id = fingerprint(pdf)
+    corpus.save(paper_id, "three-columns.pdf", pdf, paper)
+    inputs = corpus.structure_inputs(paper_id)
+    structure = build_structure(*inputs)
+    assert structure["quality"]["three_column_order_pages"] == [1]
+    assert [item["quote"].split()[1] for item in structure["elements"]] == ["1"] * 3 + ["2"] * 3 + ["3"] * 3
+    assert [item["id"] for item in structure["elements"]] != [item["id"] for item in inputs[1]]
+    assert {item["id"]: (item["quote"], item["bbox"]) for item in structure["elements"]} == {
+        item["id"]: (item["quote"], item["bbox"]) for item in inputs[1]
+    }
+
+
+def test_captioned_horizontal_rules_preserve_unverified_table_source(tmp_path):
+    with pymupdf.open() as doc:
+        page = doc.new_page(width=480, height=640)
+        draw_unverified_table(page)
+        pdf = doc.tobytes(no_new_id=True)
+    corpus = Corpus(tmp_path / "partial-table.sqlite3")
+    corpus.initialize()
+    paper_id = fingerprint(pdf)
+    corpus.save(paper_id, "partial-table.pdf", pdf, parse_pdf(pdf, structured=True))
+    data = build_structure(*corpus.structure_inputs(paper_id))
+    assert data["tables"] == []
+    region, = data["table_regions"]
+    assert region["status"] == "unverified_region"
+    assert region["page"] == 1 and region["bbox"] == (60, 120, 360, 181)
+    assert len(region["fragment_ids"]) == 2
+    assert all(corpus.source_for_passage(item)[1] == 1 for item in region["fragment_ids"])
+    assert data["quality"]["unresolved_table_caption_ids"] == [region["caption_id"]]

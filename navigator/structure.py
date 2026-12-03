@@ -3,10 +3,15 @@
 import math
 import re
 from collections import defaultdict
+from itertools import groupby
 
 from navigator.layout import Layout
 
 NUMERIC_HEADING = re.compile(r"^(\d{1,2}(?:\.\d{1,2}){0,5})\.?\s+([^\n]{2,100})$")
+RULE_HEADING = re.compile(r"^Rule \d{1,2}:\s+[^.!?]{3,100}$", re.I)
+INLINE_CAPTION_REFERENCE = re.compile(
+    r"^(?:figure|fig\.|table)\s+[A-Z]?\d+[A-Za-z]?\s+(?:shows?|displays?|illustrates?|presents?)\b", re.I,
+)
 REFERENCE_START = re.compile(r"^(?:\[\d{1,4}\]|\d{1,4}[.)])\s+\S")
 CITATION_MARK = re.compile(r"\[\d{1,4}(?:\s*[,;–-]\s*\d{1,4})*\]")
 DOI = re.compile(r"(?<!\w)10\.\d{4,9}/[-._;()/:a-z0-9]+", re.I)
@@ -105,10 +110,83 @@ def _margin_candidates(passages, pages):
             if len({source["page"] for source in group}) >= minimum for source in group}
 
 
+def _reading_order(passages, pages, margins):
+    """Reorder only pages with clear three-column geometry and marginal spanning blocks."""
+    ordered = []
+    adjusted = []
+    for page, group in groupby(passages, key=lambda item: item["page"]):
+        group = list(group)
+        bounds = pages.get(page)
+        body = [item for item in group if item["id"] not in margins and item["extraction"] == "native"]
+        if bounds is None or len(body) < 9:
+            ordered.extend(group)
+            continue
+        left = min(item["bbox"][0] for item in body)
+        right = max(item["bbox"][2] for item in body)
+        width = (right - left) / 3
+        cuts = [left + width, left + 2 * width]
+        columns = [[], [], []]
+        spanning = []
+        for item in group:
+            x0, _, x1, _ = item["bbox"]
+            if item["id"] in margins or any(x0 < cut < x1 for cut in cuts):
+                spanning.append(item)
+            else:
+                columns[sum(x0 >= cut for cut in cuts)].append(item)
+        if any(len(column) < 3 for column in columns):
+            ordered.extend(group)
+            continue
+        tops = [min(item["bbox"][1] for item in column) for column in columns]
+        bottoms = [max(item["bbox"][3] for item in column) for column in columns]
+        top, bottom = min(tops), max(bottoms)
+        shared_height = min(bottoms) - max(tops)
+        if (shared_height < (bounds[3] - bounds[1]) * 0.15
+                or any(item["bbox"][3] > top and item["bbox"][1] < bottom for item in spanning)):
+            ordered.extend(group)
+            continue
+        spanning.sort(key=lambda item: (item["bbox"][1], item["bbox"][0]))
+        ordered.extend(item for item in spanning if item["bbox"][3] <= top)
+        for column in columns:
+            ordered.extend(sorted(column, key=lambda item: (item["bbox"][1], item["bbox"][0])))
+        ordered.extend(item for item in spanning if item["bbox"][1] >= bottom)
+        adjusted.append(page)
+    return ordered, adjusted
+
+
+def _unresolved_table_regions(layout, evidence, captions):
+    by_page = defaultdict(list)
+    for item in evidence:
+        if item["kind"] == "text" and item["extraction"] == "native":
+            by_page[item["page"]].append(item)
+    rules = {page.page: page.horizontal_rules for page in layout.pages}
+    for caption in captions:
+        x0, _, x1, y1 = caption["bbox"]
+        rails = rules.get(caption["page"], [])
+        matches = []
+        for top in rails:
+            if not (0 <= top[1] - y1 <= 24 and top[0] - 2 <= x0 and x1 <= top[2] + 2):
+                continue
+            for bottom in rails:
+                if (12 <= bottom[1] - top[3] <= 350
+                        and abs(bottom[0] - top[0]) <= 2 and abs(bottom[2] - top[2]) <= 2):
+                    matches.append((top, bottom))
+                    break
+        if len(matches) != 1:
+            continue
+        top, bottom = matches[0]
+        fragments = [item["id"] for item in by_page[caption["page"]]
+                     if item["bbox"][0] >= top[0] - 2 and item["bbox"][2] <= top[2] + 2
+                     and item["bbox"][1] >= top[3] - 1 and item["bbox"][3] <= bottom[1] + 1]
+        if fragments:
+            yield {"caption_id": caption["id"], "page": caption["page"], "status": "unverified_region",
+                   "bbox": (top[0], top[1], top[2], bottom[3]), "fragment_ids": fragments}
+
+
 def build_structure(paper, passages, serialized_layout):
     layout = Layout.model_validate_json(serialized_layout) if serialized_layout is not None else None
     pages = {page.page: page.bounds for page in layout.pages} if layout else {}
     margins = _margin_candidates(passages, pages)
+    passages, adjusted_pages = _reading_order(passages, pages, margins)
     sections = []
     stack = []
     evidence = []
@@ -124,13 +202,16 @@ def build_structure(paper, passages, serialized_layout):
         quote = source["quote"].strip()
         anchor = source["id"]
         role = margins.get(anchor) or source["kind"]
+        if role in {"figure_caption", "table_caption"} and INLINE_CAPTION_REFERENCE.match(quote):
+            role = "text"
         heading = NUMERIC_HEADING.fullmatch(quote)
         numbered = (heading and ("." in heading[1] or quote.startswith(heading[1] + "."))
                     and heading[2][0].isupper() and not heading[2].endswith((".", "!", "?")))
         name = (heading[2] if heading else quote).casefold()
         under_references = bool(stack and stack[-1]["role"] == "references")
         if anchor not in margins and (
-            source["kind"] == "heading" or name in SECTION_ROLES or (numbered and not under_references)
+            source["kind"] == "heading" or name in SECTION_ROLES
+            or (not under_references and (numbered or RULE_HEADING.fullmatch(" ".join(quote.split()))))
         ):
             depth = heading[1].count(".") + 1 if heading else 1
             while stack and stack[-1]["depth"] >= depth:
@@ -182,6 +263,8 @@ def build_structure(paper, passages, serialized_layout):
         previous = current
     tables = list(_tables(paper["id"], layout, captions)) if layout else []
     associated_captions = {table["caption_id"] for table in tables}
+    unresolved = [caption for caption in captions
+                  if caption["kind"] == "table_caption" and caption["id"] not in associated_captions]
     return {
         "schema_version": 1,
         "paper": paper,
@@ -191,6 +274,7 @@ def build_structure(paper, passages, serialized_layout):
         "citation_markers": citation_markers,
         "continuations": continuations,
         "tables": tables,
+        "table_regions": list(_unresolved_table_regions(layout, evidence, unresolved)) if layout else [],
         "figures": _candidate_figures(paper["id"], layout, captions) if layout else [],
         "quality": {
             "native_layout": "available" if layout else "not_recorded",
@@ -198,9 +282,8 @@ def build_structure(paper, passages, serialized_layout):
             "grid_uninspected_pages": layout.grid_uninspected_pages if layout else [],
             "grid_incomplete_pages": layout.grid_incomplete_pages if layout else [],
             "image_incomplete_pages": layout.image_incomplete_pages if layout else [],
-            "unresolved_table_caption_ids": [caption["id"] for caption in captions
-                                             if caption["kind"] == "table_caption"
-                                             and caption["id"] not in associated_captions],
+            "three_column_order_pages": adjusted_pages,
+            "unresolved_table_caption_ids": [caption["id"] for caption in unresolved],
             "marker_limit_reached": marker_limit_reached,
         },
     }

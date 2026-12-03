@@ -448,6 +448,22 @@ async function openStructure(paperId) {
         { page: item.page, filename: data.paper.filename }, `/api/papers/${paperId}/tables/${index + 1}/page.png`));
     });
     if (!data.tables.length) results.append(node("p", "No ruled tables extracted."));
+    if (data.table_regions?.length) {
+      results.append(node("h4", "Table regions for manual review"));
+      for (const region of data.table_regions) {
+        const caption = evidence.get(region.caption_id);
+        const fragments = node("ul");
+        for (const id of region.fragment_ids) {
+          const entry = node("li");
+          entry.append(sourceLink(`Inspect table text on page ${region.page}`, evidence.get(id)));
+          fragments.append(entry);
+        }
+        const detail = node("details");
+        detail.append(node("summary", caption.quote),
+          node("p", "The table region is unverified and has no extracted cells."), fragments);
+        results.append(detail);
+      }
+    }
     if (data.figures.length) {
       const figures = node("ul");
       for (const figure of data.figures) {

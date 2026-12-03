@@ -25,7 +25,7 @@ root = Path(sys.argv[1])
 scanned_pdf = runpy.run_path('tests/test_ocr.py')['scanned_pdf']
 (root / 'scan.pdf').write_bytes(scanned_pdf())
 academic_pdf = runpy.run_path('tests/test_structure.py')['academic_pdf']
-(root / 'academic.pdf').write_bytes(academic_pdf())
+(root / 'academic.pdf').write_bytes(academic_pdf(include_partial=True))
 (root / 'background.pdf').write_bytes(paper_bytes('The background specimen uses 12 observations.'))
 (root / 'provider.pdf').write_bytes(paper_bytes('Carbon levels rose in a controlled chamber.'))
 """
@@ -359,6 +359,14 @@ def check_browser(url, directory, executable, screenshot, ocr_enabled, mock_prov
         expect(page.get_by_role("cell", name="1.25", exact=True)).to_be_visible()
         page.get_by_role("link", name="Inspect table on page 2").click()
         expect(page.get_by_role("img", name="Page 2, with the cited passage outlined")).to_be_visible()
+        partial = page.get_by_text("Table 1. Collection constraints", exact=True)
+        partial.click()
+        region = page.locator("details").filter(has=partial)
+        expect(region.get_by_text("The table region is unverified and has no extracted cells.")).to_be_visible()
+        links = region.get_by_role("link", name="Inspect table text on page 3", exact=True)
+        expect(links).to_have_count(2)
+        links.first.click()
+        expect(page.get_by_role("img", name="Page 3, with the cited passage outlined")).to_be_visible()
         library.get_by_role("checkbox", name="Annotated academic fixture (academic.pdf)").check()
         open_stage(page, "Scientific analysis")
         math = page.get_by_role("region", name="Scientific calculations")

@@ -50,12 +50,14 @@ def measure(path):
     with tarfile.open(path, mode="r:gz") as archive:
         corpus = list(_records(archive, "data/corpus.jsonl", 24 * 1024 * 1024))
         claims = list(_records(archive, "data/claims_dev.jsonl", 2 * 1024 * 1024))
+    identifiers = {row["doc_id"] for row in corpus}
+    if len(identifiers) != len(corpus) or len({row["id"] for row in claims}) != len(claims):
+        raise ValueError("The corpus and evaluation split require unique identifiers.")
     db = sqlite3.connect(":memory:")
     try:
         db.execute("CREATE VIRTUAL TABLE abstracts USING fts5(doc_id UNINDEXED,title,abstract)")
         db.executemany("INSERT INTO abstracts VALUES (?,?,?)",
                        ((row["doc_id"], row["title"], " ".join(row["abstract"])) for row in corpus))
-        identifiers = {row["doc_id"] for row in corpus}
         results = {}
         for name, weight in (("abstract_only_bm25", 0), ("title_and_abstract_bm25", 1)):
             positives, negatives, resolved, returned = [], [], 0, 0
@@ -84,6 +86,9 @@ def measure(path):
         db.close()
     return {"dataset": "SciFact", "split": "development", "archive_sha256": ARCHIVE_SHA256,
             "documents": len(corpus), "queries": len(claims), "labeled_evidence": len(positives),
+            "unlabeled_rationale_with_cited_documents": sum(
+                not item["evidence"] and bool(item["cited_doc_ids"]) for item in claims
+            ),
             "no_labeled_evidence": len(negatives), "sqlite": sqlite3.sqlite_version,
             "peak_rss_kib": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss, "configurations": results}
 
