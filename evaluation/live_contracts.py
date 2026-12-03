@@ -99,8 +99,10 @@ def inference(corpus, boundary, embedding, research, *, embed_send=openai_transp
                 usage.append({"task": task, **safe})
 
     embed = OpenAIEmbeddings(embedding, corpus, embedding_transport)
-    provider = ResearchProvider(corpus, research, research_transport)
     check("embeddings", lambda: len(embed.embed([SOURCE], WorkflowBudget(boundary.spending, 2))) == 1)
+    if research is None:
+        return inference_report(corpus, boundary, results, usage)
+    provider = ResearchProvider(corpus, research, research_transport)
     answer = answer_question(corpus, provider, QUESTION, [identity], True)
     claims = answer["claims"]
     citations = [item for claim in claims for item in claim["supporting"] + claim["contradictory"]]
@@ -121,6 +123,10 @@ def inference(corpus, boundary, embedding, research, *, embed_send=openai_transp
     check("scientific_claims", claims_contract)
     check("query_refinement", lambda: bool(provider.decompose(QUESTION, provider.budget())))
     check("reranking", lambda: sorted(provider.rerank(QUESTION, passages, provider.budget())) == list(range(len(passages))))
+    return inference_report(corpus, boundary, results, usage)
+
+
+def inference_report(corpus, boundary, results, usage):
     with corpus.connect() as db:
         billed = [dict(row) for row in db.execute(
             "SELECT provider,input_tokens,reserved_microusd,charged_microusd FROM provider_usage ORDER BY id"
@@ -168,6 +174,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("scope", choices=("inference", "crossref", "arxiv"))
     parser.add_argument("--allow-live", action="store_true", help="Confirm explicitly authorized network requests.")
+    parser.add_argument("--profile", choices=("embeddings-smoke", "full-contract"))
     parser.add_argument("--requests", type=int, required=True)
     parser.add_argument("--tokens", type=int)
     parser.add_argument("--output-tokens", type=int)
@@ -177,17 +184,26 @@ def main():
     args = parser.parse_args()
     if not args.allow_live or not 1 <= args.requests <= MAX_CALLS:
         parser.error("Explicit live authorization and a request limit of 1 to 8 are required.")
+    if args.profile and args.scope != "inference":
+        parser.error("Select inference to use a profile.")
     if args.scope == "inference":
-        budget = (args.tokens, args.output_tokens, args.microusd)
-        if not all(isinstance(value, int) and value > 0 for value in budget):
+        smoke = args.profile == "embeddings-smoke"
+        if smoke and (args.requests != 1 or args.output_tokens not in (None, 0)):
+            parser.error("Embeddings smoke requires one request and zero output tokens.")
+        budget = (args.tokens, 0 if smoke else args.output_tokens, args.microusd)
+        if not args.tokens or args.tokens < 1 or not args.microusd or args.microusd < 1 or (
+                not smoke and (not args.output_tokens or args.output_tokens < 1)):
             parser.error("Set explicit total token, output token and spending limits.")
-        if args.output_tokens > args.tokens or args.tokens > MAX_TOKENS or args.microusd > MAX_MICROUSD:
+        if budget[1] > args.tokens or args.tokens > MAX_TOKENS or args.microusd > MAX_MICROUSD:
             parser.error("Budget exceeds the supported validation limits.")
         try:
-            embed, research = EmbeddingSettings.from_environment(), ResearchSettings.from_environment()
+            embed = EmbeddingSettings.from_environment()
+            research = None if smoke else ResearchSettings.from_environment()
         except ValueError:
             parser.error("Configure valid embedding and research profiles in the backend environment.")
-        if not embed or not research or not research.verifier_model:
+        if not embed:
+            parser.error("Configure an embedding model, credential and budget before running.")
+        if not smoke and (not research or not research.verifier_model):
             parser.error("Configure embedding, research and separate verifier models before running.")
     else:
         doi = normalize_doi(args.doi or "")

@@ -33,3 +33,15 @@ For arXiv, pass `--authorized-arxiv-pdf VERSIONED_ID` only after verifying that 
 ## Current status
 
 Mock transport tests verify explicit activation, shared request and token limits, configured spending checks, citation resolution and output redaction. Live inference and academic-provider checks have not been authorized or executed.
+
+## One-call embeddings smoke
+
+This profile needs only the embedding variables in the backend environment. It uses one generated input and accepts one authorized attempt, with zero output tokens. Fill in your approved token and microdollar limits based on the configured model's verified rate before running. No cost estimate is available without a selected model and rate.
+
+```bash
+timeout 60 .venv/bin/python -m evaluation.live_contracts inference \
+  --profile embeddings-smoke --allow-live --requests 1 \
+  --tokens "$APPROVED_TOKEN_CAP" --microusd "$APPROVED_MICROUSD_CAP"
+```
+
+For wider capability coverage, use the six-call command above with `--profile full-contract`. It still uses generated evidence. Representative evaluation requires a separately licensed corpus, frozen judgments and explicitly authorized experiment budgets. The normal test suite mocks both transport paths and records no real spending.

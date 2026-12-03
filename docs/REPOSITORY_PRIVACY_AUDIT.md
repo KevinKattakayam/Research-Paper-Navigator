@@ -52,3 +52,22 @@ These index changes would leave local files and historical commits intact. If th
 ### History remediation, after separate approval
 
 Preserve an offline backup and inventory the published branches, tags, clones and forks. In a separately approved disposable clone, run `git filter-repo --path chromadb/ --invert-paths` and repeat the aggregate scan before considering any publication action. Include `--path figures/` only if those files are separately approved for removal. The repository owner controls any rewritten-history publication and downstream coordination. Previously distributed copies require separate handling.
+
+## Strategy A — history-free source package
+
+Prepare a disposable directory with mode 0700 and extract only the reviewed package paths from the verified commit. Keep the Git repository and its local legacy data intact.
+
+```bash
+package=$(mktemp -d -t rpn-reviewed-source-XXXXXXXX)
+git archive HEAD -- .dockerignore .env.example .gitattributes .github .gitignore \
+  AGENTS.md Dockerfile README.md docker-compose.yml docs evaluation navigator \
+  requirements.lock requirements-dev.lock requirements.txt scripts src tests \
+  | tar -xf - -C "$package"
+python3 scripts/audit_repository_privacy.py --export "$package"
+```
+
+The scan reports only counts. It rejects inherited artifact directories, Git metadata, private environment files, PDFs, database and model extension matches, symbolic links, large unreviewed files, unexpected binaries and common credential signatures. The documented Chromium screenshot is the sole known binary demonstration asset in this package. Pattern checks are bounded and do not establish legal rights or absence of every kind of secret. Installation uses the pinned V2 dependency file and standard README instructions from the extracted directory. Preserve source notices and upstream attribution. Publication or creation of a new remote repository requires separate authorization and a licensing decision.
+
+## Strategy B — coordinate existing history remediation
+
+`git log --all --full-history --oneline -- chromadb figures` identifies `0adfe85` as the introducing commit in the inspected history. The affected trees are `chromadb/` and `figures/`. Follow the offline mirror and approved path-removal procedure above. After a separately authorized cleanup in a disposable mirror, compare all expected refs and verify both `git log --all -- chromadb figures` and `git rev-list --objects --all` for the affected paths before publishing. Prepare an old-to-new ref map for branch owners and CI, and arrange for collaborators to obtain clean copies. A rewritten branch changes descendant commit IDs and can invalidate signed tags and links. Existing clones, forks, release assets, reflogs and server caches may still hold historical objects. No repository rewriting or remote action took place.

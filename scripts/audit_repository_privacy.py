@@ -1,5 +1,6 @@
 """Read local Git objects and report only aggregate privacy signals."""
 
+import argparse
 import json
 import re
 import sqlite3
@@ -95,10 +96,54 @@ def legacy_index(root):
     return result
 
 
+def scan_package(root):
+    """Aggregate checks for a disposable, history-free V2 source export."""
+    findings = Counter()
+    signals = Counter()
+    scanned = 0
+    for path in sorted(root.rglob("*")):
+        relative = path.relative_to(root)
+        if path.is_symlink():
+            findings["symbolic_links"] += 1
+            continue
+        if path.name in {".git", "chromadb", "figures", "__pycache__", ".pytest_cache", ".venv"}:
+            findings["private_or_generated_paths"] += 1
+        if not path.is_file():
+            continue
+        if (path.suffix.lower() in DB_SUFFIX | MODEL_SUFFIX | {".pdf", ".bin", ".pyc", ".pem", ".key"}
+                or (path.name.startswith(".env") and path.name != ".env.example")):
+            findings["unapproved_file_types"] += 1
+            continue
+        if relative == Path("docs/workspace.png"):
+            continue
+        if path.stat().st_size > LIMIT:
+            findings["large_unreviewed_files"] += 1
+            continue
+        content = path.read_bytes()
+        if b"\x00" in content:
+            findings["unreviewed_binary_files"] += 1
+            continue
+        scanned += 1
+        for label, pattern in TOKENS.items():
+            if pattern.search(content):
+                signals[label] += 1
+    return {"scanned_text_files": scanned, "findings": dict(findings), "credential_shapes": dict(signals)}
+
+
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--export", type=Path, help="Check a disposable V2 source archive before installation.")
+    args = parser.parse_args()
+    if args.export:
+        if not args.export.is_dir() or args.export.is_symlink() or not (args.export / "navigator" / "api.py").is_file():
+            parser.error("Choose an extracted V2 source package.")
+        result = scan_package(args.export)
+        print(json.dumps(result, indent=2))
+        return int(bool(result["findings"] or result["credential_shapes"]))
     root = Path(git("rev-parse", "--show-toplevel").decode().strip())
     print(json.dumps({"git": history(), "legacy_chroma": legacy_index(root)}, indent=2))
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

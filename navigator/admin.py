@@ -57,7 +57,7 @@ def copy_corpus(source, target):
     target.touch(mode=0o600, exist_ok=False)
     try:
         _checked_backup(source, target)
-    except Exception:
+    except (Exception, KeyboardInterrupt):
         target.unlink(missing_ok=True)
         raise
 

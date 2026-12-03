@@ -34,7 +34,7 @@ def copy_authenticated(source_root, target_root):
         target.verify()
         if target.registered_workspaces() != workspace_ids:
             raise ValueError("Workspace membership changed during the offline copy.")
-    except Exception:
+    except (Exception, KeyboardInterrupt):
         for workspace in workspace_ids:
             target.corpus_path(workspace, existing=False).unlink(missing_ok=True)
         target.path.unlink(missing_ok=True)

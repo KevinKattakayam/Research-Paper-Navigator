@@ -10,7 +10,11 @@ import subprocess
 import tempfile
 import time
 import urllib.request
+from contextlib import contextmanager, nullcontext
+from http.client import HTTPConnection
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from threading import Thread
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -27,7 +31,8 @@ from navigator.workspace_app import create_workspace_app
 root, origin, fd, certificate, key = sys.argv[1:]
 registry = AccountStore(root)
 app = create_workspace_app(root, origin, create_app)
-uvicorn.run(app, fd=int(fd), ssl_certfile=certificate, ssl_keyfile=key, access_log=False)
+uvicorn.run(app, fd=int(fd), ssl_certfile=certificate or None, ssl_keyfile=key or None,
+            forwarded_allow_ips="127.0.0.1", access_log=False)
 """
 PROVISION = """
 import json
@@ -67,6 +72,70 @@ def sign_in(page, username):
     page.get_by_role("button", name="Sign in", exact=True).click()
 
 
+@contextmanager
+def tls_proxy(backend_port, certificate, key):
+    """Disposable TLS terminator for the authenticated browser fixture."""
+    hop_headers = {"connection", "transfer-encoding", "x-forwarded-for", "x-forwarded-proto",
+                   "x-forwarded-host", "proxy-connection", "forwarded"}
+
+    class FixtureProxy(BaseHTTPRequestHandler):
+        def log_message(self, *_args):
+            pass
+
+        def relay(self):
+            size = int(self.headers.get("Content-Length", "0"))
+            if size < 0 or size > 13 * 1024 * 1024:
+                self.send_error(413)
+                return
+            headers = {name: value for name, value in self.headers.items() if name.lower() not in hop_headers}
+            headers.update({"X-Forwarded-For": self.client_address[0], "X-Forwarded-Proto": "https"})
+            backend = HTTPConnection("127.0.0.1", backend_port, timeout=15)
+            try:
+                backend.request(self.command, self.path, self.rfile.read(size) if size else None, headers)
+                response = backend.getresponse()
+                body = response.read(16 * 1024 * 1024 + 1)
+                if len(body) > 16 * 1024 * 1024:
+                    self.send_error(502)
+                    return
+                self.send_response(response.status)
+                for name, value in response.getheaders():
+                    if name.lower() not in hop_headers | {"content-length", "date", "server"}:
+                        self.send_header(name, value)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                try:
+                    self.wfile.write(body)
+                except (BrokenPipeError, ConnectionResetError, ssl.SSLEOFError):
+                    # Chromium may cancel an in-flight image when the workspace changes.
+                    pass
+            finally:
+                backend.close()
+
+        do_GET = do_POST = do_DELETE = relay
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), FixtureProxy) as proxy:
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(certificate, key)
+        proxy.socket = context.wrap_socket(proxy.socket, server_side=True)
+        thread = Thread(target=proxy.serve_forever, daemon=True)
+        thread.start()
+        try:
+            yield f"https://127.0.0.1:{proxy.server_port}"
+        finally:
+            proxy.shutdown()
+            thread.join(timeout=5)
+
+
+def check_untrusted_proxy_peer(backend_port, url):
+    backend = HTTPConnection("127.0.0.1", backend_port, timeout=5, source_address=("127.0.0.2", 0))
+    try:
+        backend.request("GET", "/", headers={"Host": url.removeprefix("https://"),
+                                             "X-Forwarded-Proto": "https"})
+        assert backend.getresponse().status == 403
+    finally:
+        backend.close()
+
+
 def exercise(url, directory, identities, executable):
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(executable_path=executable)
@@ -78,6 +147,10 @@ def exercise(url, directory, identities, executable):
         sign_in(page, "researcher-one")
         page.get_by_role("link", name="Calibration studies").click()
         expect(page.get_by_text("Calibration studies · owner")).to_be_visible()
+        session, = [item for item in context.cookies() if item["name"] == "__Host-rpn_session"]
+        assert session["secure"] and session["httpOnly"] and session["sameSite"] == "Strict"
+        assert context.request.post(url + "/api/account/logout", headers={"Origin": url},
+                                    data={}).status == 403
         page.get_by_label("PDF files").set_input_files(directory / "quartz.pdf")
         page.get_by_role("button", name="Import PDFs").click()
         expect(page.get_by_text("quartz.pdf · imported")).to_be_visible()
@@ -114,6 +187,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--app-python", required=True)
     parser.add_argument("--browser-executable")
+    parser.add_argument("--tls-proxy", action="store_true", help="Run through a disposable local TLS terminator.")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="rpn-auth-browser-") as root, socket.socket() as sock:
         directory = Path(root)
@@ -127,19 +201,25 @@ def main():
         identities = json.loads(subprocess.check_output([args.app_python, "-c", PROVISION, storage], env=env))
         sock.bind(("127.0.0.1", 0))
         sock.listen()
-        url = f"https://127.0.0.1:{sock.getsockname()[1]}"
+        backend_port = sock.getsockname()[1]
         fd = str(sock.fileno())
-        with (directory / "server.log").open("wb") as output, subprocess.Popen(
-            [args.app_python, "-c", APP, storage, url, fd, str(certificate), str(key)],
-            env=env, pass_fds=(sock.fileno(),), stdout=output, stderr=output,
-        ) as server:
-            try:
-                wait_for_https(url, server)
-                exercise(url, directory, identities, args.browser_executable)
-                print("Chromium authenticated workspace smoke passed.")
-            finally:
-                server.terminate()
-                server.wait(timeout=15)
+        frontend = (tls_proxy(backend_port, certificate, key) if args.tls_proxy
+                    else nullcontext(f"https://127.0.0.1:{backend_port}"))
+        with frontend as url:
+            tls_options = ["", ""] if args.tls_proxy else [str(certificate), str(key)]
+            with (directory / "server.log").open("wb") as output, subprocess.Popen(
+                [args.app_python, "-c", APP, storage, url, fd, *tls_options],
+                env=env, pass_fds=(sock.fileno(),), stdout=output, stderr=output,
+            ) as server:
+                try:
+                    wait_for_https(url, server)
+                    if args.tls_proxy:
+                        check_untrusted_proxy_peer(backend_port, url)
+                    exercise(url, directory, identities, args.browser_executable)
+                    print("Chromium authenticated workspace smoke passed.")
+                finally:
+                    server.terminate()
+                    server.wait(timeout=15)
 
 
 if __name__ == "__main__":

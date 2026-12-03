@@ -29,6 +29,15 @@ def test_transport_budget_is_shared_and_never_spends_over_cap():
     assert account.attempted == 1 and account.accounted_output == 10
 
 
+def test_embeddings_smoke_checks_one_capability_with_no_research_setting(tmp_path):
+    corpus = Corpus(tmp_path / "smoke.sqlite3")
+    corpus.initialize()
+    report = live_contracts.inference(corpus, live_contracts.Boundary(1, 1000, 0, 10_000),
+                                      EMBEDDING, None, embed_send=FakeTransport())
+    assert report["checks"] == {"embeddings": "passed"}
+    assert report["attempts"] == 1 and len(report["reported_usage"]) == 1
+
+
 def test_inference_runner_checks_contracts_and_redacts_raw_responses(tmp_path):
     from dataclasses import replace
 
