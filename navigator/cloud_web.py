@@ -10,6 +10,7 @@ from pathlib import Path
 from secrets import compare_digest, token_urlsafe
 from time import monotonic
 from urllib.parse import urlsplit
+from typing import Literal
 from uuid import UUID
 
 from fastapi import FastAPI, Request
@@ -23,14 +24,17 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from navigator.cloud_auth import CloudAuthUnavailable, CloudSession, SupabaseAuth
 from navigator.cloud_discovery import CloudDiscovery
+from navigator.cloud_gemini import CloudGemini
 from navigator.cloud_ingestion import ConfinedExtractionFailed, process_ingestion_job, render_stored_citation
 from navigator.cloud_workspaces import (
     CITATION_ID,
     SupabaseWorkspaces, Theme, WorkspaceNotEmpty, WorkspaceQuotaReached, WorkspaceSessionRequired, WorkspaceUnavailable,
 )
 from navigator.private_pdf_delivery import DeliveryUnavailable, NO_CACHE, PrivatePdfRepository, private_pdf_router
+from navigator.providers import ProviderBudgetExceeded, ProviderFailure
 from navigator.discovery import SearchFilters
 from navigator.discovery_http import DiscoveryError
+from navigator.retrieval import fuse
 
 STATIC = Path(__file__).parent / "web"
 COOKIE = "__Host-rpn-cloud-session"
@@ -58,6 +62,16 @@ class EvidenceQuery(BaseModel):
     query: str = Field(min_length=1, max_length=300)
 
 
+class ResearchQuestion(EvidenceQuery):
+    allow_external: StrictBool
+    retrieval: Literal["lexical", "dense", "hybrid", "adaptive"] = "lexical"
+
+
+class EmbeddingRequest(BaseModel):
+    citation_id: str = Field(min_length=68, max_length=80)
+    allow_external: StrictBool
+
+
 @dataclass(frozen=True)
 class BrowserSession:
     provider: CloudSession
@@ -66,7 +80,8 @@ class BrowserSession:
 
 
 def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None, lexical_enabled=False,
-                     ingestion_enabled=False, allowed_upload_hashes=frozenset(), preview_interpreter=None):
+                     ingestion_enabled=False, allowed_upload_hashes=frozenset(), preview_interpreter=None,
+                     research_provider=None):
     address = urlsplit(origin)
     if address.scheme != "https" or not address.hostname or origin != f"https://{address.netloc}" or address.username:
         raise ValueError("Set the exact HTTPS application origin.")
@@ -202,7 +217,7 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
     async def capabilities():
         return {"discovery": discovery is not None, "lexical": lexical_enabled, "ingestion": ingestion_enabled,
                 "fixture_uploads": ingestion_enabled and bool(allowed_upload_hashes),
-                "citation_preview": preview_interpreter is not None}
+                "citation_preview": preview_interpreter is not None, "gemini": research_provider is not None}
 
     @app.post("/api/cloud/sign-out")
     async def sign_out(request: Request):
@@ -277,6 +292,69 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                 raise HTTPException(422, "Enter text to find in this workspace.")
             return await workspace_call(request, workspaces.search_evidence, workspace, data.query)
 
+    if lexical_enabled:
+        @app.post("/api/cloud/workspaces/{workspace}/research-assistant")
+        async def research_assistant(request: Request, workspace: UUID, data: ResearchQuestion):
+            if not data.query.strip():
+                raise HTTPException(422, "Enter a research question.")
+            evidence = await workspace_call(request, workspaces.search_evidence, workspace, data.query)
+            if not data.allow_external or research_provider is None:
+                return {"mode": "evidence", "answer": "", "evidence": evidence}
+            if data.retrieval != "lexical" and (data.retrieval != "adaptive" or len(evidence) < 3):
+                try:
+                    actor = await run_in_threadpool(pdf_repository.identity, token(request))
+                    if actor is None:
+                        raise HTTPException(401, "Sign in to continue.")
+                    vector = await run_in_threadpool(lambda: research_provider.embed(
+                        actor, workspace, data.query, purpose="query", consent=True,
+                    ))
+                    rows = await run_in_threadpool(pdf_repository.search_fixture_vectors, actor, workspace, vector)
+                    dense = [row.model_dump() for row in rows if row.provenance == "authored_fixture"]
+                    lexical = [row.model_dump() for row in evidence]
+                    results = dense if data.retrieval == "dense" else fuse(lexical, dense, limit=8)
+                    return {"mode": "evidence", "answer": "", "evidence": results,
+                            "retrieval": data.retrieval, "semantic_results": len(dense)}
+                except (DeliveryUnavailable, ProviderFailure, ValueError):
+                    return {"mode": "evidence", "answer": "", "evidence": evidence, "external_unavailable": True}
+            if data.retrieval != "lexical":
+                return {"mode": "evidence", "answer": "", "evidence": evidence, "retrieval": "lexical"}
+            try:
+                actor = await run_in_threadpool(pdf_repository.identity, token(request))
+                if actor is None:
+                    raise HTTPException(401, "Sign in to continue.")
+                answer = await run_in_threadpool(lambda: research_provider.answer(
+                    actor, workspace, data.query, evidence[:6], consent=True,
+                ))
+            except (DeliveryUnavailable, ProviderBudgetExceeded, ProviderFailure, ValueError):
+                return {"mode": "evidence", "answer": "", "evidence": evidence, "external_unavailable": True}
+            cited = {identity for identity in answer["citations"]}
+            return {"mode": "external" if cited else "evidence", "answer": answer["answer"],
+                    "evidence": [row for row in evidence if row.id in cited] if cited else evidence}
+
+        if research_provider is not None:
+            @app.post("/api/cloud/workspaces/{workspace}/embeddings")
+            async def index_fixture(request: Request, workspace: UUID, data: EmbeddingRequest):
+                if not data.allow_external or CITATION_ID.fullmatch(data.citation_id) is None:
+                    raise HTTPException(422, "Approve external processing of a valid fixture citation.")
+                citation = await workspace_call(request, workspaces.citation, workspace, data.citation_id)
+                if citation is None or citation.provenance != "authored_fixture":
+                    raise HTTPException(404, "An approved public fixture citation was not found.")
+                try:
+                    actor = await run_in_threadpool(pdf_repository.identity, token(request))
+                    if actor is None:
+                        raise HTTPException(401, "Sign in to continue.")
+                    vector = await run_in_threadpool(lambda: research_provider.embed(
+                        actor, workspace, citation.quote, purpose="document", consent=True,
+                    ))
+                    stored = await run_in_threadpool(pdf_repository.store_fixture_vector, actor, workspace, citation.id, vector)
+                except ProviderBudgetExceeded:
+                    raise HTTPException(429, "External embedding budget is exhausted or cooling down.") from None
+                except (DeliveryUnavailable, ProviderFailure, ValueError):
+                    raise HTTPException(503, "External embedding is temporarily unavailable.") from None
+                if not stored:
+                    raise HTTPException(409, "The citation changed or the fixture index is full.")
+                return Response(status_code=204)
+
     if preview_interpreter is not None:
         @app.get("/api/cloud/workspaces/{workspace}/pdfs/{document}/citations/{citation_id}/preview")
         async def citation_preview(request: Request, workspace: UUID, document: UUID, citation_id: str):
@@ -319,9 +397,13 @@ def staging_app():
     if staging_hash and not re.fullmatch(r"[0-9a-f]{64}", staging_hash):
         raise ValueError("Configure the exact SHA-256 of the approved staging PDF.")
     renderer = os.environ.get("RPN_STAGING_PDFIUM_INTERPRETER", "")
+    pdfs = PrivatePdfRepository(origin, publishable, secret)
+    research = None
+    if os.environ.get("RPN_CLOUD_GEMINI_FREE_CONFIRMED") == "1":
+        research = CloudGemini(os.environ["RPN_STAGING_GEMINI_KEY"], pdfs.reserve_cloud_ai)
     return create_cloud_app(SupabaseAuth(origin, publishable), SupabaseWorkspaces(origin, publishable),
-                            PrivatePdfRepository(origin, publishable, secret), origin=os.environ["RPN_CLOUD_WEB_ORIGIN"],
+                            pdfs, origin=os.environ["RPN_CLOUD_WEB_ORIGIN"],
                             discovery=discovery, lexical_enabled=os.environ.get("RPN_CLOUD_LEXICAL_ENABLED") == "1",
                             ingestion_enabled=os.environ.get("RPN_CLOUD_INGESTION_STATUS_ENABLED") == "1",
                             allowed_upload_hashes=frozenset({staging_hash}) if staging_hash else frozenset(),
-                            preview_interpreter=Path(renderer) if renderer else None)
+                            preview_interpreter=Path(renderer) if renderer else None, research_provider=research)

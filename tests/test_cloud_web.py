@@ -202,3 +202,58 @@ def test_highlight_requires_exact_source_bytes_and_owner(monkeypatch):
         assert client.get(base).status_code == 404
         sign_in(client, "b@example.test")
         assert client.get(base).status_code == 404
+
+
+def test_assistant_falls_back_to_stored_evidence_when_provider_budget_is_exhausted():
+    from navigator.cloud_workspaces import SearchCitation
+    from navigator.providers import ProviderBudgetExceeded
+
+    passage = SearchCitation(
+        id=f"{'a' * 64}.100.1", paper_id="a" * 64, page=1, bbox=(1, 2, 3, 4),
+        section=None, kind="text", quote="Exact evidence.", provenance="authored_fixture", document_id=PAPER,
+    )
+    workspaces = Workspaces()
+    workspaces.search_evidence = lambda *args: [passage]
+    called = []
+
+    def unavailable(*args, **kwargs):
+        called.append(True)
+        raise ProviderBudgetExceeded("secret provider response")
+
+    app = create_cloud_app(Auth(), workspaces, Pdfs(), origin=ORIGIN, lexical_enabled=True,
+                           research_provider=SimpleNamespace(answer=unavailable))
+    route = f"/api/cloud/workspaces/{WORKSPACE}/research-assistant"
+    with TestClient(app, base_url=ORIGIN) as client:
+        login = sign_in(client)
+        headers = {"Origin": ORIGIN, "X-RPN-CSRF": login.json()["csrf"]}
+        first = client.post(route, json={"query": "Evidence", "allow_external": False}, headers=headers)
+        assert first.json()["mode"] == "evidence" and not called
+        fallback = client.post(route, json={"query": "Evidence", "allow_external": True}, headers=headers)
+        assert fallback.json()["external_unavailable"]
+        assert fallback.json()["evidence"][0]["id"] == passage.id
+        assert "secret provider response" not in fallback.text
+        assert called == [True]
+
+
+def test_dense_only_result_retains_the_exact_pdf_link():
+    from navigator.cloud_workspaces import SearchCitation
+
+    passage = SearchCitation(
+        id=f"{'a' * 64}.100.1", paper_id="a" * 64, page=2, bbox=(1, 2, 3, 4),
+        section=None, kind="text", quote="Exact evidence.", provenance="authored_fixture", document_id=PAPER,
+    )
+    workspaces = Workspaces()
+    workspaces.search_evidence = lambda *args: []
+    pdfs = Pdfs()
+    pdfs.search_fixture_vectors = lambda *args: [passage]
+    app = create_cloud_app(Auth(), workspaces, pdfs, origin=ORIGIN, lexical_enabled=True,
+                           research_provider=SimpleNamespace(embed=lambda *args, **kwargs: [1.0]))
+    route = f"/api/cloud/workspaces/{WORKSPACE}/research-assistant"
+    with TestClient(app, base_url=ORIGIN) as client:
+        login = sign_in(client)
+        headers = {"Origin": ORIGIN, "X-RPN-CSRF": login.json()["csrf"]}
+        result = client.post(route, json={
+            "query": "Evidence", "allow_external": True, "retrieval": "dense",
+        }, headers=headers)
+    assert result.status_code == 200
+    assert result.json()["evidence"][0] == passage.model_dump(mode="json")

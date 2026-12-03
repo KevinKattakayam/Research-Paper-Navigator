@@ -12,6 +12,8 @@ let capabilities = {};
 function clearPreview() {
   byId("citation-preview").hidden = true;
   byId("citation-image").removeAttribute("src");
+  byId("research-answer").hidden = true;
+  byId("research-answer-text").textContent = "";
 }
 
 function showSession(signedIn) {
@@ -250,7 +252,7 @@ submit(byId("discovery-form"), async ({query, provider, consent}) => {
   }
 });
 
-submit(byId("evidence-form"), async ({query}) => {
+submit(byId("evidence-form"), async ({query, external, retrieval}) => {
   const sequence = ++evidenceRequest;
   const workspace = selected;
   const list = byId("evidence-results");
@@ -258,9 +260,17 @@ submit(byId("evidence-form"), async ({query}) => {
   list.replaceChildren();
   clearPreview();
   message.textContent = "Searching workspace evidence…";
+  const consent = external === "on" && capabilities.gemini === true;
   try {
-    const items = await api(`/workspaces/${workspace}/evidence-search`, "POST", {query});
+    const result = await api(`/workspaces/${workspace}/research-assistant`, "POST", {
+      query, allow_external: consent, retrieval: consent ? retrieval : "lexical",
+    });
     if (sequence !== evidenceRequest) return;
+    const items = result.evidence;
+    if (result.mode === "external") {
+      byId("research-answer-text").textContent = result.answer;
+      byId("research-answer").hidden = false;
+    }
     for (const item of items) {
       const row = document.createElement("li");
       const quote = document.createElement("blockquote");
@@ -287,9 +297,23 @@ submit(byId("evidence-form"), async ({query}) => {
           row.append(highlight);
         }
       }
+      if (consent && item.provenance === "authored_fixture") {
+        const index = document.createElement("button");
+        index.type = "button";
+        index.textContent = "Index approved excerpt";
+        index.addEventListener("click", run(index, async () => {
+          if (!byId("evidence-form").elements.external.checked || workspace !== selected) {
+            throw new Error("Approve external processing before indexing this excerpt.");
+          }
+          await api(`/workspaces/${workspace}/embeddings`, "POST", {citation_id: item.id, allow_external: true});
+          status.textContent = "Excerpt indexed for semantic search.";
+        }));
+        row.append(index);
+      }
       list.append(row);
     }
-    message.textContent = items.length ? "" : "No matching stored evidence.";
+    message.textContent = result.external_unavailable ? "External assistance is unavailable. Showing stored evidence." :
+      (items.length ? "" : "No matching stored evidence.");
   } catch (error) {
     if (sequence === evidenceRequest) message.textContent = error.message;
   }
@@ -301,6 +325,8 @@ try {
   capabilities = await api("/capabilities");
   byId("academic-discovery").hidden = !capabilities.discovery;
   byId("evidence-search").hidden = !capabilities.lexical;
+  byId("external-research").hidden = !capabilities.gemini;
+  byId("research-mode").hidden = !capabilities.gemini;
   byId("ingestion-status").hidden = !capabilities.ingestion;
   byId("fixture-upload").hidden = !capabilities.fixture_uploads;
   if (csrf) await dashboard();

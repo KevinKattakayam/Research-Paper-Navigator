@@ -54,12 +54,18 @@
             </section>
           </section>
           <section id="evidence-search" aria-labelledby="evidence-heading" hidden>
-            <h2 id="evidence-heading">Search workspace evidence</h2>
+            <h2 id="evidence-heading">Research assistant</h2>
             <form id="evidence-form">
               <label>Words or phrases<input name="query" required maxlength="300"></label>
+              <label id="external-research" hidden><span><input name="external" type="checkbox"> Ask Gemini using approved public fixtures. The question must contain no personal or confidential information.</span></label>
+              <label id="research-mode" hidden>Research mode<select name="retrieval">
+                <option value="lexical">Keyword search and cited answer</option><option value="dense">Semantic search</option>
+                <option value="hybrid">Keyword and semantic search</option><option value="adaptive">Adaptive search</option>
+              </select></label>
               <button class="primary" type="submit">Search evidence</button>
             </form>
             <p id="evidence-status" class="note" role="status"></p>
+            <div id="research-answer" hidden><h3>Gemini interpretation</h3><p id="research-answer-text"></p></div>
             <ul id="evidence-results"></ul>
             <figure id="citation-preview" hidden><img id="citation-image" alt="PDF page with the selected citation outlined"></figure>
           </section>

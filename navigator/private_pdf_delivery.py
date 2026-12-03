@@ -14,12 +14,13 @@ from uuid import UUID
 
 from fastapi import APIRouter, FastAPI, Request as WebRequest
 from fastapi.responses import JSONResponse, Response, StreamingResponse
+from pydantic import ValidationError
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from navigator.cloud_errors import http_diagnostic
 from navigator.cloud_pdf_storage import MAX_PDF_BYTES
-from navigator.cloud_workspaces import SupabaseProject, _user_jwt
+from navigator.cloud_workspaces import SEARCH_CITATIONS, SupabaseProject, _user_jwt
 
 NO_CACHE = {"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"}
 PDF_HEADERS = NO_CACHE | {"Content-Disposition": 'inline; filename="document.pdf"', "Accept-Ranges": "bytes"}
@@ -105,6 +106,34 @@ class PrivatePdfRepository(SupabaseProject):
         if type(active) is not bool:
             raise DeliveryUnavailable()
         return active
+
+    def reserve_cloud_ai(self, actor, workspace, units):
+        result = self._server_rpc("rpn_reserve_cloud_ai", {
+            "actor_id": str(actor.user_id), "actor_session": str(actor.session_id),
+            "corpus_id": str(workspace), "units": units,
+        })
+        if type(result) is not bool:
+            raise DeliveryUnavailable()
+        return result
+
+    def store_fixture_vector(self, actor, workspace, citation_id, vector):
+        result = self._server_rpc("rpn_store_fixture_vector", {
+            "actor_id": str(actor.user_id), "actor_session": str(actor.session_id),
+            "corpus_id": str(workspace), "source_id": citation_id, "vector": vector,
+        })
+        if type(result) is not bool:
+            raise DeliveryUnavailable()
+        return result
+
+    def search_fixture_vectors(self, actor, workspace, vector):
+        result = self._server_rpc("rpn_search_fixture_vectors", {
+            "actor_id": str(actor.user_id), "actor_session": str(actor.session_id),
+            "corpus_id": str(workspace), "vector": vector,
+        })
+        try:
+            return SEARCH_CITATIONS.validate_python(result)
+        except ValidationError:
+            raise DeliveryUnavailable() from None
 
     def put(self, actor, workspace, data):
         result = self._rpc("put", actor, workspace, payload=base64.b64encode(data).decode())
