@@ -1,0 +1,219 @@
+{
+  "total": 8,
+  "methods": {
+    "context_free": {
+      "macro_f1": 0.1429,
+      "confusion": {
+        "context_dependent_difference": {
+          "context_dependent_difference": 0,
+          "direct_contradiction": 0,
+          "insufficient_evidence": 1,
+          "methodological_difference": 0,
+          "not_comparable": 0,
+          "numerical_disagreement": 0,
+          "supports": 0
+        },
+        "direct_contradiction": {
+          "context_dependent_difference": 0,
+          "direct_contradiction": 0,
+          "insufficient_evidence": 1,
+          "methodological_difference": 0,
+          "not_comparable": 0,
+          "numerical_disagreement": 0,
+          "supports": 0
+        },
+        "insufficient_evidence": {
+          "context_dependent_difference": 0,
+          "direct_contradiction": 1,
+          "insufficient_evidence": 0,
+          "methodological_difference": 0,
+          "not_comparable": 0,
+          "numerical_disagreement": 0,
+          "supports": 0
+        },
+        "methodological_difference": {
+          "context_dependent_difference": 0,
+          "direct_contradiction": 0,
+          "insufficient_evidence": 1,
+          "methodological_difference": 0,
+          "not_comparable": 0,
+          "numerical_disagreement": 0,
+          "supports": 0
+        },
+        "not_comparable": {
+          "context_dependent_difference": 0,
+          "direct_contradiction": 2,
+          "insufficient_evidence": 0,
+          "methodological_difference": 0,
+          "not_comparable": 0,
+          "numerical_disagreement": 0,
+          "supports": 0
+        },
+        "numerical_disagreement": {
+          "context_dependent_difference": 0,
+          "direct_contradiction": 1,
+          "insufficient_evidence": 0,
+          "methodological_difference": 0,
+          "not_comparable": 0,
+          "numerical_disagreement": 0,
+          "supports": 0
+        },
+        "supports": {
+          "context_dependent_difference": 0,
+          "direct_contradiction": 0,
+          "insufficient_evidence": 0,
+          "methodological_difference": 0,
+          "not_comparable": 0,
+          "numerical_disagreement": 0,
+          "supports": 1
+        }
+      },
+      "correct": 1
+    },
+    "context_gate": {
+      "macro_f1": 0.8095,
+      "confusion": {
+        "context_dependent_difference": {
+          "context_dependent_difference": 1,
+          "direct_contradiction": 0,
+          "insufficient_evidence": 0,
+          "methodological_difference": 0,
+          "not_comparable": 0,
+          "numerical_disagreement": 0,
+          "supports": 0
+        },
+        "direct_contradiction": {
+          "context_dependent_difference": 0,
+          "direct_contradiction": 0,
+          "insufficient_evidence": 1,
+          "methodological_difference": 0,
+          "not_comparable": 0,
+          "numerical_disagreement": 0,
+          "supports": 0
+        },
+        "insufficient_evidence": {
+          "context_dependent_difference": 0,
+          "direct_contradiction": 0,
+          "insufficient_evidence": 1,
+          "methodological_difference": 0,
+          "not_comparable": 0,
+          "numerical_disagreement": 0,
+          "supports": 0
+        },
+        "methodological_difference": {
+          "context_dependent_difference": 0,
+          "direct_contradiction": 0,
+          "insufficient_evidence": 0,
+          "methodological_difference": 1,
+          "not_comparable": 0,
+          "numerical_disagreement": 0,
+          "supports": 0
+        },
+        "not_comparable": {
+          "context_dependent_difference": 0,
+          "direct_contradiction": 0,
+          "insufficient_evidence": 0,
+          "methodological_difference": 0,
+          "not_comparable": 2,
+          "numerical_disagreement": 0,
+          "supports": 0
+        },
+        "numerical_disagreement": {
+          "context_dependent_difference": 0,
+          "direct_contradiction": 0,
+          "insufficient_evidence": 0,
+          "methodological_difference": 0,
+          "not_comparable": 0,
+          "numerical_disagreement": 1,
+          "supports": 0
+        },
+        "supports": {
+          "context_dependent_difference": 0,
+          "direct_contradiction": 0,
+          "insufficient_evidence": 0,
+          "methodological_difference": 0,
+          "not_comparable": 0,
+          "numerical_disagreement": 0,
+          "supports": 1
+        }
+      },
+      "correct": 7
+    }
+  },
+  "cases": [
+    {
+      "name": "agreement",
+      "gold": "supports",
+      "context_free": "supports",
+      "context_gate": "supports",
+      "compatibility": "required_disclosures_match",
+      "numeric": "missing_or_ambiguous",
+      "wall_ms": 0.11
+    },
+    {
+      "name": "different_dataset",
+      "gold": "not_comparable",
+      "context_free": "direct_contradiction",
+      "context_gate": "not_comparable",
+      "compatibility": "incompatible",
+      "numeric": "comparison_not_permitted",
+      "wall_ms": 0.146
+    },
+    {
+      "name": "different_metric",
+      "gold": "not_comparable",
+      "context_free": "direct_contradiction",
+      "context_gate": "not_comparable",
+      "compatibility": "incompatible",
+      "numeric": "comparison_not_permitted",
+      "wall_ms": 0.083
+    },
+    {
+      "name": "same_context_values",
+      "gold": "numerical_disagreement",
+      "context_free": "direct_contradiction",
+      "context_gate": "numerical_disagreement",
+      "compatibility": "required_disclosures_match",
+      "numeric": "compared",
+      "wall_ms": 0.108
+    },
+    {
+      "name": "different_assay",
+      "gold": "methodological_difference",
+      "context_free": "insufficient_evidence",
+      "context_gate": "methodological_difference",
+      "compatibility": "incompatible",
+      "numeric": "comparison_not_permitted",
+      "wall_ms": 0.069
+    },
+    {
+      "name": "different_settings",
+      "gold": "context_dependent_difference",
+      "context_free": "insufficient_evidence",
+      "context_gate": "context_dependent_difference",
+      "compatibility": "incompatible",
+      "numeric": "comparison_not_permitted",
+      "wall_ms": 0.066
+    },
+    {
+      "name": "insufficient_context",
+      "gold": "insufficient_evidence",
+      "context_free": "direct_contradiction",
+      "context_gate": "insufficient_evidence",
+      "compatibility": "undetermined",
+      "numeric": "comparison_not_permitted",
+      "wall_ms": 0.07
+    },
+    {
+      "name": "opposite_directions",
+      "gold": "direct_contradiction",
+      "context_free": "insufficient_evidence",
+      "context_gate": "insufficient_evidence",
+      "compatibility": "required_disclosures_match",
+      "numeric": "missing_or_ambiguous",
+      "wall_ms": 0.067
+    }
+  ],
+  "source": "authored synthetic checks only",
+  "live_model_calls": 0
+}

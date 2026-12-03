@@ -40,12 +40,14 @@ from navigator.api import create_app
 import json
 def mock_research(_key, request):
     data = json.loads(request['input'])
-    evidence = next(item for item in data['evidence'] if 'Carbon levels' in item['excerpt'])
+    extraction = request['text']['format']['name'] == 'scientific_claims'
+    evidence = data['evidence'][0] if extraction else next(item for item in data['evidence'] if 'Carbon levels' in item['excerpt'])
     citation = {field: evidence[field] for field in ('paper_id', 'passage_id', 'page')}
     citation['quotation'] = evidence['excerpt']
     claim = {'statement': evidence['excerpt'], 'supporting': [citation], 'contradictory': []}
-    if request['text']['format']['name'] == 'scientific_claims':
-        claim['context'] = [{'kind': 'setting', 'exact_value': 'controlled chamber', 'passage_id': evidence['passage_id']}]
+    if extraction:
+        claim['context'] = ([{'kind': 'setting', 'exact_value': 'controlled chamber', 'passage_id': evidence['passage_id']}]
+                            if 'controlled chamber' in evidence['excerpt'] else [])
     return envelope({'claims': [claim]})
 uvicorn.run(create_app(embedding_settings=SETTINGS, embedding_transport=FakeTransport(),
                        research_settings=RESEARCH_SETTINGS, research_transport=mock_research), fd=int(sys.argv[1]))
@@ -163,6 +165,24 @@ def check_browser(url, directory, executable, screenshot, ocr_enabled, mock_prov
             expect(graph.get_by_text("Candidate with validated citations · confirmed", exact=False)).to_be_visible()
             graph.get_by_role("link", name="Page 1 · supporting candidate").click()
             expect(page.get_by_text("provider.pdf · Page 1", exact=True)).to_be_visible()
+            library.get_by_role("checkbox", name="Fixture paper (amber.pdf)").check()
+            page.get_by_label("Retrieval", exact=True).select_option("lexical")
+            query.fill("benchmark")
+            query.press("Enter")
+            graph.get_by_role("checkbox", name="amber.pdf · Page 1", exact=False).check()
+            graph.get_by_role("button", name="Extract claim candidates").click()
+            expect(graph.get_by_text("Saved 1 new claim candidates.", exact=False)).to_be_visible()
+            graph.get_by_role("button", name="Load graph for selected papers").click()
+            explorer = page.get_by_role("region", name="Scientific contradiction explorer")
+            explorer.get_by_role("button", name="Compare selected claims").click()
+            expect(explorer.get_by_text("Proposed relationship: insufficient evidence", exact=True)).to_be_visible()
+            expect(explorer.get_by_text("Experimental context and compatibility", exact=True)).to_be_visible()
+            explorer.get_by_label("Comparison review decision").select_option("confirmed")
+            explorer.get_by_role("button", name="Save comparison review").click()
+            expect(explorer.get_by_text("Review: confirmed.", exact=False)).to_be_visible()
+            explorer.get_by_role("button", name="Load comparison history").click()
+            explorer.get_by_role("button", name="Open comparison 1").click()
+            expect(explorer.get_by_text("Review: confirmed.", exact=False)).to_be_visible()
         else:
             expect(page.get_by_text("Semantic search requires an embedding API configuration.")).to_be_visible()
             page.get_by_label("Question", exact=True).fill("What does the benchmark report?")

@@ -115,3 +115,15 @@ Tests use synthetic sources and mocked API contracts. OCR, live model quality, i
 | `env -u RPN_RESEARCH_MODEL -u RPN_RESEARCH_OPENAI_API_KEY -u RPN_EMBEDDING_MODEL -u RPN_OPENAI_API_KEY docker compose -p rpn-v2-smoke up --build --wait --wait-timeout 75` | CPU smoke deployment migrated the previous volume to schema 6 and reached readiness. Smoke instance stopped. |
 
 Provider tests are synthetic and use no credentials or live inference. The graph preserves extraction provenance and supports researcher-authored relationships. Live extraction, automatic context-aware contradiction classification, representative scientific accuracy and multi-tenant security are still open.
+
+## Milestone D — scientific comparison
+
+| Command | Observed result |
+| --- | --- |
+| `env -u RPN_OCR_LANGUAGE -u RPN_TEST_TESSDATA -u RPN_RESEARCH_MODEL -u RPN_RESEARCH_OPENAI_API_KEY -u RPN_EMBEDDING_MODEL -u RPN_OPENAI_API_KEY PYTHONDONTWRITEBYTECODE=1 /tmp/rpn-api-first/bin/python -m pytest -q` on `407f487` | Clean checkout at the reported commits. Baseline 46 passed, 2 OCR execution skips, 1 existing TestClient deprecation warning. |
+| Same command after integration | 62 passed, 2 skips, 1 warning. Checks include context incompatibility, missing methodological disclosures, exact percentage-point arithmetic, OCR uncertainty, mocked semantic evidence validation, numeric overreach, review history, scope restrictions and cascading deletion. |
+| `PYTHONDONTWRITEBYTECODE=1 /tmp/rpn-api-first/bin/python -m evaluation.comparison_fixture` | Eight authored comparison cases. Context-free rule matched 1 of 8 (macro-F1 0.1429); context gate matched 7 of 8 (macro-F1 0.8095) and abstained on the direct semantic contradiction. Cases exercise the gate by design. [Raw results](COMPARISON_FIXTURE_RESULTS.json) |
+| `PYTHONDONTWRITEBYTECODE=1 python3 tests/browser_smoke.py --app-python /tmp/rpn-api-first/bin/python --browser-executable /usr/bin/google-chrome` with and without `--mock-provider` | Both passed. Mocked workflow imported claims, ran a source-scoped comparison, reviewed it, and reopened it from history. |
+| `env -u RPN_RESEARCH_MODEL -u RPN_RESEARCH_OPENAI_API_KEY -u RPN_EMBEDDING_MODEL -u RPN_OPENAI_API_KEY docker compose -p rpn-v2-smoke up --build --wait --wait-timeout 75` | CPU deployment migrated the existing smoke volume and returned healthy readiness. Smoke service stopped. |
+
+No live inference or local OCR ran. The deterministic comparison gate uses literal disclosed context and does not establish significance. Live semantic performance and research accuracy remain unmeasured.

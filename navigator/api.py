@@ -14,6 +14,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from navigator.answers import Support, answer_question
 from navigator.claims import Relationship, ReviewDecision, extract_claims, get_graph, relate_claims, review_claim
+from navigator.comparisons import Classification, ComparisonDecision, PairMissing, candidates, compare, get_comparison, history, review
 from navigator.jobs import IngestionQueue, QueueFull
 from navigator.pdf import (
     MAX_PDF_BYTES, BBox, ElementKind, ExtractionMethod, InvalidPDF, OCRConfig, OCRIssue, has_pdf_header,
@@ -219,6 +220,23 @@ class ClaimRelationshipRequest(GraphScope):
     target_id: PaperID
     relationship: Relationship
     rationale: str = Field(min_length=1, max_length=800)
+
+
+class ComparisonCandidateRequest(GraphScope):
+    limit: int = Field(default=12, ge=1, le=30)
+
+
+class CompareRequest(GraphScope):
+    left_id: PaperID
+    right_id: PaperID
+    semantic: bool = False
+    allow_external: bool = False
+
+
+class ComparisonReviewRequest(GraphScope):
+    decision: ComparisonDecision
+    relationship: Classification | None = None
+    note: str = Field(default="", max_length=800)
 
 
 def page_image(source: tuple | None) -> Response:
@@ -522,6 +540,44 @@ def create_app(database_path: Path | None = None, ocr: OCRConfig | None = None, 
         if relation is None:
             raise HTTPException(404, "Both claims must belong to the selected papers.")
         return {"relationship_id": relation}
+
+    @app.post("/api/research/comparisons/candidates")
+    def comparison_candidates(request: ComparisonCandidateRequest):
+        return candidates(corpus, request.paper_ids, request.limit)
+
+    @app.post("/api/research/comparisons", status_code=201)
+    def run_comparison(request: CompareRequest):
+        if request.left_id == request.right_id:
+            raise HTTPException(422, "Choose two distinct claims.")
+        try:
+            return compare(corpus, request.paper_ids, (request.left_id, request.right_id),
+                           semantic=request.semantic, allow_external=request.allow_external,
+                           provider=app.state.research)
+        except PairMissing as exc:
+            raise HTTPException(404, str(exc)) from exc
+
+    @app.post("/api/research/comparisons/history")
+    def comparison_history(request: ComparisonCandidateRequest):
+        return history(corpus, request.paper_ids, request.limit)
+
+    @app.post("/api/research/comparisons/{comparison_id}/inspect")
+    def comparison_detail(comparison_id: int, request: GraphScope):
+        try:
+            return get_comparison(corpus, request.paper_ids, comparison_id)
+        except PairMissing as exc:
+            raise HTTPException(404, str(exc)) from exc
+
+    @app.post("/api/research/comparisons/{comparison_id}/reviews", status_code=201)
+    def comparison_review(comparison_id: int, request: ComparisonReviewRequest):
+        if request.decision == "corrected" and (not request.relationship or not request.note.strip()):
+            raise HTTPException(422, "A correction requires a classification and review note.")
+        if request.decision != "corrected" and request.relationship is not None:
+            raise HTTPException(422, "Set a replacement classification only when correcting a comparison.")
+        try:
+            return review(corpus, request.paper_ids, comparison_id, request.decision,
+                          request.relationship, request.note.strip())
+        except PairMissing as exc:
+            raise HTTPException(404, str(exc)) from exc
 
     @app.get("/api/evidence/{passage_id}/page.png", response_class=Response,
              responses={200: {"content": {"image/png": {}}}})

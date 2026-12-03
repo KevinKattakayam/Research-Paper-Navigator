@@ -68,3 +68,10 @@ figcaption { margin-top: .75rem; overflow-wrap: anywhere; }
 #claim-graph .matches > li { border-left: 2px solid var(--line); padding-left: 0.75rem; }
 #claim-graph blockquote { margin: 0.4rem 0; }
 #load-graph { margin-top: 0.75rem; }
+#claim-comparison { margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--line); }
+#claim-comparison .paper-actions { margin-top: 0.7rem; }
+.comparison-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: 1rem; }
+.comparison-columns section { border: 1px solid var(--line); padding: 0.6rem; overflow-wrap: anywhere; }
+.comparison-columns blockquote { margin: 0.35rem 0; }
+.comparison-table { overflow: auto; }
+.comparison-table th, .comparison-table td { text-align: left; border-bottom: 1px solid var(--line); padding: 0.35rem; }

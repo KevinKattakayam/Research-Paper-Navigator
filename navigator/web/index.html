@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="/assets/workspace.css">
   <script src="/assets/workspace.js" defer></script>
   <script src="/assets/claim-graph.js" defer></script>
+  <script src="/assets/claim-comparison.js" defer></script>
 </head>
 <body>
   <header class="topbar"><a href="/">Research Paper Navigator</a><span>Local workspace</span></header>
@@ -100,6 +101,18 @@
             <button type="button" id="graph-prev">Previous claims</button>
             <button type="button" id="graph-next">Next claims</button>
           </div>
+        </section>
+        <section id="claim-comparison" aria-labelledby="comparison-title">
+          <h2 id="comparison-title">Scientific contradiction explorer</h2>
+          <div id="comparison-choices"></div>
+          <label><input id="comparison-semantic" type="checkbox"> Allow a semantic check with cited excerpts after the context checks</label>
+          <div class="paper-actions">
+            <button type="button" id="suggest-comparison">Find candidate pairs</button>
+            <button type="button" id="comparison-history">Load comparison history</button>
+          </div>
+          <p id="comparison-status" role="status"></p>
+          <ol id="comparison-pairs" class="matches"></ol>
+          <div id="comparison-result"></div>
         </section>
       </section>
       <section class="panel inspector" aria-labelledby="inspector-title">

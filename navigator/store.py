@@ -105,6 +105,28 @@ CLAIM_MIGRATION = (
     )""",
     "CREATE INDEX claim_relationships_source ON claim_relationships(source_id, target_id, id)",
 )
+COMPARISON_MIGRATION = (
+    """CREATE TABLE comparison_candidates (
+        left_id TEXT NOT NULL REFERENCES scientific_claims(id) ON DELETE CASCADE,
+        right_id TEXT NOT NULL REFERENCES scientific_claims(id) ON DELETE CASCADE,
+        algorithm TEXT NOT NULL, signals TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        PRIMARY KEY (left_id, right_id, algorithm), CHECK (left_id < right_id)
+    )""",
+    """CREATE TABLE claim_comparisons (
+        id INTEGER PRIMARY KEY, left_id TEXT NOT NULL, right_id TEXT NOT NULL, algorithm TEXT NOT NULL,
+        result TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        FOREIGN KEY (left_id, right_id, algorithm)
+            REFERENCES comparison_candidates(left_id, right_id, algorithm) ON DELETE CASCADE
+    )""",
+    "CREATE INDEX comparisons_pair_runs ON claim_comparisons(left_id, right_id, algorithm, id)",
+    """CREATE TABLE comparison_reviews (
+        id INTEGER PRIMARY KEY, comparison_id INTEGER NOT NULL REFERENCES claim_comparisons(id) ON DELETE CASCADE,
+        decision TEXT NOT NULL, relationship TEXT, note TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+    )""",
+    "CREATE INDEX comparison_review_history ON comparison_reviews(comparison_id, id)",
+)
 PAPER_FIELDS = """id, filename, title, authors, page_count, pages_without_text,
                   parser_version, created_at, ocr"""
 
@@ -163,7 +185,11 @@ class Corpus:
                 for statement in CLAIM_MIGRATION:
                     connection.execute(statement)
                 connection.execute("PRAGMA user_version = 6")
-            elif version != 6:
+            if version in {0, 1, 2, 3, 4, 5, 6}:
+                for statement in COMPARISON_MIGRATION:
+                    connection.execute(statement)
+                connection.execute("PRAGMA user_version = 7")
+            elif version != 7:
                 raise RuntimeError(f"Unsupported corpus schema version: {version}")
 
     def ready(self) -> None:

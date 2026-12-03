@@ -114,3 +114,9 @@ Use **Research question** to inspect evidence even without credentials. For API 
 Select evidence passages from one paper in the **Scientific claim graph** panel and explicitly allow sending them to the configured research API. The workspace persists claim candidates, verified quote links and context values that occur in cited source text. Load the graph for selected papers to inspect source pages, save review decisions, and record relationships between visible claims. Automated contradiction decisions and live extraction accuracy are still pending.
 
 The graph API provides `POST /api/research/claims/extract`, scoped `POST /api/research/graph`, `POST /api/research/claims/{claim_id}/reviews`, and `POST /api/research/relationships`. Extraction requires explicit `allow_external: true`. Graph reads and human reviews work without provider credentials.
+
+### Scientific contradiction explorer
+
+Load graph claims from selected papers, then choose two claims or request bounded candidate suggestions. The explorer displays side-by-side excerpts and cited context, distinguishes missing disclosures from incompatible findings, and calculates any eligible point-value difference. Optional semantic checking uses the configured research API after the compatibility gate. Save a review or correction without changing the original claims or comparison.
+
+The API provides scoped `POST /api/research/comparisons/candidates`, `POST /api/research/comparisons`, `POST /api/research/comparisons/history`, and scoped `/inspect` and `/reviews` under each comparison ID. Run `.venv/bin/python -m evaluation.comparison_fixture` for the offline synthetic replay. A JSON Lines file of reviewed pairs is accepted with `--manifest`.

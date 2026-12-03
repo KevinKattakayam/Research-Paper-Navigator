@@ -23,6 +23,7 @@ function setGraphCandidates(items) {
 }
 
 function forgetGraphPaper(paperId) {
+  forgetComparisonPaper(paperId);
   setGraphCandidates(graphSources.filter((item) => item.paper_id !== paperId));
   if (!graphScope.includes(paperId)) return;
   graphRequest += 1;
@@ -190,6 +191,7 @@ async function loadClaimGraph(scope, offset = 0) {
     byId("graph-pages").hidden = !offset && !graph.has_more;
     byId("graph-prev").disabled = !offset;
     byId("graph-next").disabled = !graph.has_more;
+    setComparisonChoices(graph.claims);
   } catch (error) {
     if (version === graphRequest) graphStatus.textContent = error.message;
   }
