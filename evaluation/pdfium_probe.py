@@ -20,6 +20,21 @@ MAX_PAGES = 12
 MAX_PIXELS = 2_000_000
 
 
+def display_box(page_box, rotation, source_box):
+    left, bottom, right, top = page_box
+    x1, y1, x2, y2 = source_box
+    if not (left <= x1 < x2 <= right and bottom <= y1 < y2 <= top):
+        raise ValueError("The exact source line is partially outside the visible page.")
+    # Convert PDF canvas coordinates to points from the displayed top-left corner.
+    transforms = {
+        0: (x1 - left, top - y2, x2 - left, top - y1),
+        90: (y1 - bottom, x1 - left, y2 - bottom, x2 - left),
+        180: (right - x2, y1 - bottom, right - x1, y2 - bottom),
+        270: (top - y2, right - x2, top - y1, right - x1),
+    }
+    return transforms[rotation]
+
+
 def denied(operation):
     try:
         operation()
@@ -60,8 +75,6 @@ def run():
             raise ValueError("Choose extract or preview.")
         with closing(document[0]) as page:
             width, height = page.get_size()
-            if page.get_rotation() or page.get_bbox() != (0, 0, width, height):
-                raise ValueError("The feasibility probe requires an upright, uncropped fixture.")
             if not 1 <= width <= 2000 or not 1 <= height <= 2000 or width * height > MAX_PIXELS:
                 raise ValueError("The first page exceeds the preview limit.")
             with closing(page.get_textpage()) as text:
@@ -69,15 +82,22 @@ def run():
                 if not 1 <= count <= MAX_TEXT:
                     raise ValueError("The first page has no bounded native text.")
                 # The fixture command highlights a single first line. Preserve its exact returned text.
-                line = text.get_text_range().splitlines()[0]
+                line = text.get_text_range().partition("\r")[0].partition("\n")[0]
                 if not line.strip() or not line.isascii():
                     raise ValueError("The first native line must be a nonempty ASCII fixture.")
-                spans = [text.get_charbox(index) for index in range(len(line))]
-                x1 = min(box[0] for box in spans)
-                y1 = height - max(box[3] for box in spans)
-                x2 = max(box[2] for box in spans)
-                y2 = height - min(box[1] for box in spans)
-            bbox = [x1, y1, x2, y2]
+                indices = [pdfium.raw.FPDFText_GetCharIndexFromTextIndex(text, index) for index in range(len(line))]
+                if any(index < 0 for index in indices) or any(
+                    pdfium.raw.FPDFText_GetUnicode(text, index) != ord(character)
+                    for index, character in zip(indices, line, strict=True)
+                ):
+                    raise ValueError("The fixture line could not be matched to exact glyph coordinates.")
+                spans = [text.get_charbox(index) for index in indices]
+                source_box = (
+                    min(box[0] for box in spans), min(box[1] for box in spans),
+                    max(box[2] for box in spans), max(box[3] for box in spans),
+                )
+                bbox = display_box(page.get_bbox(), page.get_rotation(), source_box)
+            x1, y1, x2, y2 = bbox
             if not (0 <= x1 < x2 <= width and 0 <= y1 < y2 <= height):
                 raise ValueError("The fixture requires unsupported page coordinate normalization.")
             if sys.argv[1] == "extract":
@@ -87,7 +107,11 @@ def run():
                 return
             with closing(page.render(scale=1)) as bitmap:
                 preview = bitmap.to_pil()
-                ImageDraw.Draw(preview).rectangle(tuple(bbox), outline="red", width=2)
+                position = bitmap.get_posconv(page)
+                first_x, first_y = position.to_bitmap(*source_box[:2])
+                last_x, last_y = position.to_bitmap(*source_box[2:])
+                pixel_box = (min(first_x, last_x), min(first_y, last_y), max(first_x, last_x), max(first_y, last_y))
+                ImageDraw.Draw(preview).rectangle(pixel_box, outline="red", width=2)
                 preview.save(sys.stdout.buffer, format="PNG")
 
 
