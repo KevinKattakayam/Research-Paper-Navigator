@@ -12,10 +12,12 @@ from urllib.error import HTTPError
 from urllib.request import ProxyHandler, Request, build_opener
 from uuid import UUID
 
+from evaluation.staging_diagnostics import AcceptanceFailure, failure_reports, operation
 from evaluation.supabase_migrations import (
     PRESENT, PROJECT, VERSIONS, NoRedirect, StagingError, migrate, migration_state, query, token_from_file,
 )
 from evaluation.supabase_staging import synthetic_pdf, verify_storage
+from navigator.cloud_errors import http_diagnostic
 from navigator.cloud_auth import SupabaseAuth
 from navigator.cloud_pdf_storage import BUCKET, MAX_PDF_BYTES, PdfStorageError, SupabaseStagingPdfs
 from navigator.cloud_workspaces import SupabaseWorkspaces
@@ -47,8 +49,10 @@ class AuthAdmin:
                 raise StagingError("Auth Admin response exceeded the size limit.")
             return json.loads(body) if body else None
         except HTTPError as error:
-            error.close()
-            raise StagingError(f"Auth Admin returned HTTP {error.code}.") from None
+            status, code = http_diagnostic(error)
+            action = "creation" if method == "POST" else "deletion"
+            raise AcceptanceFailure(f"Auth Admin fixture {action}", "Supabase rejected the request.",
+                                    status=status, provider_code=code) from None
         except (OSError, HTTPException, ValueError):
             raise StagingError("Could not confirm Auth Admin result. Check the disposable accounts in the dashboard.") from None
 
@@ -106,18 +110,14 @@ def confirm_anonymous_denial(store):
         with store._open(request, timeout=5):
             raise StagingError("Anonymous catalogue access succeeded.")
     except HTTPError as error:
-        with error:
-            body = error.read(2048)
+        status, code = http_diagnostic(error)
         # PostgREST may hide an inaccessible function from the anonymous schema cache.
-        if error.code in (401, 403):
+        if status in (401, 403):
             return
-        if error.code == 404:
-            try:
-                if json.loads(body).get("code") == "PGRST202":
-                    return
-            except (AttributeError, ValueError):
-                pass
-        raise StagingError(f"Could not verify anonymous RPC denial (HTTP {error.code}).") from None
+        if status == 404 and code == "PGRST202":
+            return
+        raise AcceptanceFailure("Anonymous workspace RPC", "Could not establish anonymous denial.",
+                                status=status, provider_code=code) from None
 
 
 def verify_evidence(store, a, b, workspace):
@@ -129,25 +129,37 @@ def verify_evidence(store, a, b, workspace):
         or (citation.quote, citation.page, citation.bbox, citation.provenance)
             != (QUOTE, 2, (10, 20, 30, 40), "authored_fixture")
     ):
-        raise StagingError("Exact citation or paper metadata did not round-trip.")
+        raise AcceptanceFailure("Evidence catalogue and citation RPCs", "Exact citation or paper metadata did not round-trip.")
     if store.papers(b, workspace) or store.citation(b, workspace, CITATION) is not None:
-        raise StagingError("Another account could read the fixture evidence.")
+        raise AcceptanceFailure("Evidence cross-account read", "Another account could read the fixture evidence.")
 
 
 def verify_storage_limits(store, token, workspace):
     fixture = synthetic_pdf()
-    for body, mime, expected in (
-        (fixture, "text/plain", (400, 415)),
-        (fixture + b" " * (MAX_PDF_BYTES - len(fixture) + 1), "application/pdf", (400, 413)),
+    for body, mime, expected_status, expected_code in (
+        (fixture, "text/plain", 415, "InvalidMimeType"),
+        (fixture + b" " * (MAX_PDF_BYTES - len(fixture) + 1), "application/pdf", 413, "EntityTooLarge"),
     ):
         try:
             store._send(token, f"{BUCKET}/{workspace}/slot-2.pdf", method="POST", body=body, content_type=mime)
         except PdfStorageError as error:
-            if error.status not in expected:
+            if error.status != expected_status and not (
+                error.status == 400 and getattr(error, "provider_code", None) == expected_code
+            ):
                 raise
         else:
             store.delete(token, workspace, 2)
-            raise StagingError("Private Storage accepted a fixture outside the configured MIME or size limits.")
+            raise AcceptanceFailure("Storage MIME and size checks", "Storage accepted an out-of-policy fixture.")
+
+
+def sign_out(auth, session):
+    with operation("Auth local sign-out"):
+        auth.sign_out(session[0].access_token)
+
+
+def delete_user(admin, user_id):
+    with operation("Auth Admin fixture deletion"):
+        admin.delete(user_id)
 
 
 def accept(admin, auth, store, storage, sql):
@@ -161,50 +173,63 @@ def accept(admin, auth, store, storage, sql):
                 timestamp = datetime.now(timezone.utc).strftime("%Y%m%d")
                 email = f"rpn-stage-{timestamp}-{secrets.token_hex(8)}-{label}@example.com"
                 password = secrets.token_urlsafe(36)
-                user_id = admin.create(email, password)
+                with operation("Auth Admin fixture creation"):
+                    user_id = admin.create(email, password)
                 users.append(user_id)
-                session = [auth.sign_in(email, password)]
-                sessions.callback(lambda session=session: auth.sign_out(session[0].access_token))
+                with operation("Auth password sign-in"):
+                    session = [auth.sign_in(email, password)]
+                sessions.callback(sign_out, auth, session)
                 if session[0].user_id != user_id:
-                    raise StagingError("Auth did not return the provisioned fixture identity.")
+                    raise AcceptanceFailure("Auth fixture identity", "Auth did not return the provisioned identity.")
                 signed_in.append(session)
             first, second = signed_in
             a, b = first[0].access_token, second[0].access_token
-            workspace = store.create(a, "Hosted acceptance fixture").id
-            other = store.create(b, "Independent hosted fixture").id
-            if workspace in {row.id for row in store.list(b)} or other in {row.id for row in store.list(a)}:
-                raise StagingError("A workspace appeared in the wrong account.")
-            if store.update(b, workspace, "Unauthorized change", "dark") is not None or store.delete(b, workspace):
-                raise StagingError("Cross-account workspace write succeeded.")
-            update = store.update(a, workspace, "Hosted acceptance fixture", "dark")
-            if update is None or update.theme != "dark":
-                raise StagingError("The owner preference did not persist.")
-            confirm_anonymous_denial(store)
+            with operation("Workspace RPC creation"):
+                workspace = store.create(a, "Hosted acceptance fixture").id
+                other = store.create(b, "Independent hosted fixture").id
+            with operation("Workspace RPC ownership"):
+                if workspace in {row.id for row in store.list(b)} or other in {row.id for row in store.list(a)}:
+                    raise AcceptanceFailure("Workspace RPC list", "A workspace appeared in the wrong account.")
+                if store.update(b, workspace, "Unauthorized change", "dark") is not None or store.delete(b, workspace):
+                    raise AcceptanceFailure("Workspace RPC write", "A cross-account write succeeded.")
+                update = store.update(a, workspace, "Hosted acceptance fixture", "dark")
+                if update is None or update.theme != "dark":
+                    raise AcceptanceFailure("Workspace RPC update", "The owner preference did not persist.")
+            with operation("Anonymous workspace RPC"):
+                confirm_anonymous_denial(store)
             seeded = True
-            seed_fixture(sql, workspace)
-            verify_evidence(store, a, b, workspace)
+            with operation("Management API evidence seed and Storage enrollment"):
+                seed_fixture(sql, workspace)
+            with operation("Evidence catalogue and citation RPCs"):
+                verify_evidence(store, a, b, workspace)
             verify_storage(storage, a, b, workspace)
-            verify_storage_limits(storage, a, workspace)
-            first[0] = auth.refresh(first[0].refresh_token)
+            with operation("Storage MIME and size checks"):
+                verify_storage_limits(storage, a, workspace)
+            with operation("Auth session renewal"):
+                first[0] = auth.refresh(first[0].refresh_token)
             a = first[0].access_token
-            if first[0].user_id != users[0] or not any(
-                row.id == workspace and row.theme == "dark" for row in store.list(a)
-            ):
-                raise StagingError("Workspace or preference was lost after session renewal.")
-            verify_evidence(store, a, b, workspace)
-            cleanup_fixture(sql, workspace)
+            with operation("Workspace and evidence after session renewal"):
+                if first[0].user_id != users[0] or not any(
+                    row.id == workspace and row.theme == "dark" for row in store.list(a)
+                ):
+                    raise AcceptanceFailure("Workspace after session renewal", "The workspace or preference was lost.")
+                verify_evidence(store, a, b, workspace)
+            with operation("Fixture database cleanup"):
+                cleanup_fixture(sql, workspace)
             seeded = False
-            if store.citation(a, workspace, CITATION) is not None or store.papers(a, workspace):
-                raise StagingError("Deleted source evidence remains visible.")
-            if not store.delete(a, workspace) or not store.delete(b, other):
-                raise StagingError("The owner could not delete an empty workspace.")
+            with operation("Deleted fixture verification"):
+                if store.citation(a, workspace, CITATION) is not None or store.papers(a, workspace):
+                    raise AcceptanceFailure("Deleted evidence", "Deleted source evidence remains visible.")
+                if not store.delete(a, workspace) or not store.delete(b, other):
+                    raise AcceptanceFailure("Workspace RPC deletion", "The owner could not delete an empty workspace.")
     finally:
         if seeded:
-            cleanup_fixture(sql, workspace)
+            with operation("Fixture database cleanup"):
+                cleanup_fixture(sql, workspace)
         # Keep an account available for operator cleanup if the fixture's objects still exist.
         with ExitStack() as accounts:
             for user_id in users:
-                accounts.callback(admin.delete, user_id)
+                accounts.callback(delete_user, admin, user_id)
     print("Hosted Auth, workspace isolation, exact citations, private Storage and fixture cleanup passed.")
 
 
@@ -223,19 +248,29 @@ def main():
                 raise StagingError("Hosted schema or staging bucket was not ready.")
             return rows
 
-        migrate(ready, apply=False)
+        with operation("Management API schema preflight"):
+            migrate(ready, apply=False)
         key = getpass.getpass("Staging publishable key: ").strip()
         auth = SupabaseAuth(ORIGIN, key)
         store = SupabaseWorkspaces(ORIGIN, key)
         storage = SupabaseStagingPdfs(ORIGIN, key)
+        with operation("Auth publishable key health check"):
+            request = Request(f"{ORIGIN}/auth/v1/health", headers={"apikey": key})
+            try:
+                with auth._open(request, timeout=5):
+                    pass
+            except HTTPError as error:
+                status, code = http_diagnostic(error)
+                raise AcceptanceFailure("Auth publishable key health check", "Auth rejected the request.",
+                                        status=status, provider_code=code) from None
         admin = AuthAdmin(getpass.getpass("Temporary staging secret key: ").strip())
         accept(admin, auth, store, storage, sql)
     except Exception as error:
-        # Do not display HTTP response bodies, credentials, or fixture account details.
+        reports = failure_reports(error)
+        if reports:
+            raise SystemExit("\n".join(reports)) from None
         if isinstance(error, StagingError):
             raise SystemExit(str(error)) from None
-        if isinstance(error, PdfStorageError):
-            raise SystemExit(f"Storage acceptance failed (HTTP {error.status}).") from None
         raise SystemExit(f"Hosted acceptance stopped ({type(error).__name__}).") from None
 
 

@@ -8,6 +8,7 @@ from urllib.error import HTTPError
 from urllib.request import Request
 from uuid import UUID
 
+from navigator.cloud_errors import http_diagnostic, with_http_diagnostic
 from navigator.cloud_workspaces import SupabaseProject, WorkspaceSessionRequired, _user_jwt
 
 MAX_AUTH_RESPONSE = 32 * 1024
@@ -35,12 +36,12 @@ class SupabaseAuth(SupabaseProject):
             with self._open(request, timeout=10) as response:
                 body = response.read(MAX_AUTH_RESPONSE + 1)
         except HTTPError as error:
-            error.close()
+            diagnostic = http_diagnostic(error)
             if error.code in (400, 401, 403, 422):
-                raise WorkspaceSessionRequired("Supabase did not accept this sign-in or session.") from None
+                raise with_http_diagnostic(WorkspaceSessionRequired("Supabase did not accept this sign-in or session."), diagnostic) from None
             if error.code == 429:
-                raise CloudAuthUnavailable("Too many sign-in requests. Try again later.") from None
-            raise CloudAuthUnavailable("Supabase Auth is unavailable.") from None
+                raise with_http_diagnostic(CloudAuthUnavailable("Too many sign-in requests. Try again later."), diagnostic) from None
+            raise with_http_diagnostic(CloudAuthUnavailable("Supabase Auth is unavailable."), diagnostic) from None
         except (OSError, HTTPException):
             raise CloudAuthUnavailable("Supabase Auth is unavailable.") from None
         if len(body) > MAX_AUTH_RESPONSE:
@@ -55,7 +56,7 @@ class SupabaseAuth(SupabaseProject):
             session = CloudSession(UUID(user["id"]), data["access_token"], data["refresh_token"])
             valid = (
                 user.get("is_anonymous") is not True
-                and _user_jwt(session.access_token)
+                and _user_jwt(session.access_token, subject=session.user_id)
                 and OPAQUE_TOKEN.fullmatch(session.refresh_token)
             )
         except (AttributeError, KeyError, TypeError, ValueError):

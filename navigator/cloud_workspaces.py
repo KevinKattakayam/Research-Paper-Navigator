@@ -13,6 +13,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
+from navigator.cloud_errors import http_diagnostic, with_http_diagnostic
 from navigator.providers import NoRedirect
 
 PROJECT_ORIGIN = re.compile(r"https://[a-z0-9]{20}\.supabase\.co", re.ASCII)
@@ -77,7 +78,7 @@ CITATIONS = TypeAdapter(Annotated[list[CloudCitation], Field(max_length=1)])
 WORKSPACES = TypeAdapter(Annotated[list[CloudWorkspace], Field(max_length=3)])
 
 
-def _user_jwt(token):
+def _user_jwt(token, *, subject=None):
     if not isinstance(token, str) or len(token) > 8192 or not JWT.fullmatch(token):
         return False
     claims = token.split(".")[1]
@@ -86,7 +87,11 @@ def _user_jwt(token):
     except (ValueError, UnicodeError, Base64Error):
         return False
     # This rejects service/admin-shaped credentials before transport. The Data API verifies the JWT signature.
-    return isinstance(data, dict) and data.get("role") == "authenticated" and data.get("is_anonymous") is not True
+    return (
+        isinstance(data, dict) and data.get("role") == "authenticated"
+        and data.get("is_anonymous") is not True
+        and (subject is None or data.get("sub") == str(subject))
+    )
 
 
 class SupabaseProject:
@@ -118,8 +123,9 @@ class SupabaseWorkspaces(SupabaseProject):
             with error:
                 code = error.code
                 data = error.read(2048)
+                diagnostic = http_diagnostic(error, body=data)
             if code in (401, 403):
-                raise WorkspaceSessionRequired("Sign in again to use persistent workspaces.") from None
+                raise with_http_diagnostic(WorkspaceSessionRequired("Sign in again to use persistent workspaces."), diagnostic) from None
             if code in (400, 409):
                 try:
                     detail = json.loads(data)
@@ -130,7 +136,7 @@ class SupabaseWorkspaces(SupabaseProject):
                         raise WorkspaceQuotaReached("The three-workspace limit has been reached.") from None
                     if function == "rpn_delete_workspace" and detail.get("code") == "23503":
                         raise WorkspaceNotEmpty("Export this workspace and remove its source records before deleting it.") from None
-            raise WorkspaceUnavailable("Persistent workspace storage is unavailable.") from None
+            raise with_http_diagnostic(WorkspaceUnavailable("Persistent workspace storage is unavailable."), diagnostic) from None
         except (OSError, URLError, HTTPException):
             raise WorkspaceUnavailable("Persistent workspace storage is unavailable.") from None
         if len(body) > limit:

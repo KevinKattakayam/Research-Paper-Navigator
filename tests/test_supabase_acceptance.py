@@ -52,3 +52,68 @@ def test_storage_limit_probe_does_not_treat_provider_failure_as_policy_success()
 
     with pytest.raises(PdfStorageError):
         verify_storage_limits(Storage(), "fixture", UUID(int=2))
+
+
+def test_storage_reports_public_probe_status_and_retains_cleanup_failure():
+    from urllib.error import HTTPError
+
+    from evaluation.staging_diagnostics import AcceptanceFailure, failure_reports
+    from evaluation.supabase_staging import synthetic_pdf, verify_storage
+
+    class Storage:
+        _origin = ORIGIN
+        _key = "sb_publishable_synthetic_fixture"
+        saved = False
+
+        def download(self, token, workspace, slot):
+            if self.saved and token == "owner":
+                return synthetic_pdf()
+            raise PdfStorageError(404)
+
+        def upload(self, token, workspace, slot, data):
+            if token != "owner":
+                raise PdfStorageError(403)
+            self.saved = True
+
+        def _open(self, request, *, timeout):
+            if request.get_header("Apikey"):
+                raise HTTPError(request.full_url, 503, "secret response", {},
+                                io.BytesIO(b'{"error":"DatabaseError","message":"sensitive text"}'))
+            raise HTTPError(request.full_url, 404, "missing", {}, io.BytesIO(b"{}"))
+
+        def delete(self, token, workspace, slot):
+            raise PdfStorageError(500)
+
+    with pytest.raises(AcceptanceFailure) as failure:
+        verify_storage(Storage(), "owner", "other", UUID(int=2))
+    assert failure_reports(failure.value) == [
+        "Storage public URL with an anonymous key / HTTP 503 / DatabaseError: Could not establish anonymous denial.",
+        "Storage owner deletion / HTTP 500: PdfStorageError",
+    ]
+
+
+def test_denial_does_not_treat_conflict_as_access_control():
+    from evaluation.staging_diagnostics import AcceptanceFailure
+    from evaluation.supabase_staging import expect_storage_denial
+
+    def conflict():
+        raise PdfStorageError(409)
+
+    with pytest.raises(AcceptanceFailure, match="PdfStorageError") as failure:
+        expect_storage_denial("Storage cross-account upload", conflict)
+    assert failure.value.status == 409
+
+
+def test_auth_admin_never_displays_unrecognized_provider_code_or_message():
+    from urllib.error import HTTPError
+
+    from evaluation.staging_diagnostics import AcceptanceFailure
+
+    def send(request, *, timeout):
+        body = b'{"error_code":"sensitive-key-value","msg":"private fixture email"}'
+        raise HTTPError(request.full_url, 401, "raw details", {}, io.BytesIO(body))
+
+    admin = AuthAdmin("sb_secret_synthetic_fixture_only", open_response=send)
+    with pytest.raises(AcceptanceFailure) as failure:
+        admin.create("fixture@example.com", "synthetic password")
+    assert failure.value.report() == "Auth Admin fixture creation / HTTP 401: Supabase rejected the request."

@@ -13,6 +13,8 @@ from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
+from navigator.cloud_errors import http_diagnostic, with_http_diagnostic
+
 PROJECT = "zuidhymdxnsagupkkmkh"
 QUERY_URL = f"https://api.supabase.com/v1/projects/{PROJECT}/database/query"
 SQL_DIR = Path(__file__).resolve().parents[1] / "supabase"
@@ -79,8 +81,10 @@ def query(token, sql, *, read_only, open_response=None):
             raise StagingError("Supabase returned an oversized response.")
         return json.loads(body)
     except HTTPError as error:
-        error.close()
-        raise StagingError(f"Supabase Management API returned HTTP {error.code}.") from None
+        diagnostic = http_diagnostic(error)
+        raise with_http_diagnostic(
+            StagingError(f"Supabase Management API returned HTTP {error.code}."), diagnostic,
+        ) from None
     except (OSError, HTTPException, ValueError):
         raise StagingError("Could not verify the Management API response. Run status before any retry.") from None
 

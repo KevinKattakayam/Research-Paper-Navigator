@@ -7,6 +7,8 @@ import sys
 from urllib.error import HTTPError
 from urllib.request import Request
 
+from evaluation.staging_diagnostics import AcceptanceFailure, operation
+from navigator.cloud_errors import http_diagnostic
 from navigator.cloud_auth import CloudAuthUnavailable, SupabaseAuth
 from navigator.cloud_pdf_storage import BUCKET, PdfStorageError, SupabaseStagingPdfs
 from navigator.cloud_workspaces import SupabaseWorkspaces, WorkspaceSessionRequired
@@ -52,39 +54,50 @@ def synthetic_pdf():
     return bytes(data)
 
 
-def expect_storage_denial(operation):
-    try:
-        operation()
-    except PdfStorageError as error:
-        # Storage may mask absent/unauthorized object keys as 400 or 404.
-        if error.status in (400, 401, 403, 404, 409):
-            return
-        raise
-    raise RuntimeError("Private Storage accepted a request that should have been blocked.")
+def expect_storage_denial(label, action):
+    with operation(label):
+        try:
+            action()
+        except PdfStorageError as error:
+            # Storage may mask an absent/private key behind a 400 or 404.
+            if error.status in (400, 401, 403, 404):
+                return
+            raise
+        raise AcceptanceFailure(label, "Storage unexpectedly allowed the request.")
 
 
 def verify_storage(store, a, b, workspace_id):
     fixture = synthetic_pdf()
     slot = 4
-    expect_storage_denial(lambda: store.download(a, workspace_id, slot))
+    expect_storage_denial("Storage initial owner read", lambda: store.download(a, workspace_id, slot))
     # Upload does not upsert. A collision leaves any existing object alone.
-    store.upload(a, workspace_id, slot, fixture)
+    with operation("Storage owner upload"):
+        store.upload(a, workspace_id, slot, fixture)
     try:
-        if store.download(a, workspace_id, slot) != fixture:
-            raise RuntimeError("Owner download did not preserve the uploaded bytes.")
-        expect_storage_denial(lambda: store.download(b, workspace_id, slot))
-        expect_storage_denial(lambda: store.upload(b, workspace_id, 3, fixture))
-        public = Request(f"{store._origin}/storage/v1/object/public/{BUCKET}/{workspace_id}/slot-{slot}.pdf")
-        try:
-            with store._open(public, timeout=5):
-                raise RuntimeError("The public Storage path returned the private fixture.")
-        except HTTPError as error:
-            error.close()
-            if error.code not in (400, 401, 403, 404):
-                raise RuntimeError("Bucket privacy could not be verified.") from None
+        with operation("Storage exact owner download"):
+            if store.download(a, workspace_id, slot) != fixture:
+                raise AcceptanceFailure("Storage exact owner download", "Downloaded bytes differ from the fixture.")
+        expect_storage_denial("Storage cross-account download", lambda: store.download(b, workspace_id, slot))
+        expect_storage_denial("Storage cross-account upload", lambda: store.upload(b, workspace_id, 3, fixture))
+        public_url = f"{store._origin}/storage/v1/object/public/{BUCKET}/{workspace_id}/slot-{slot}.pdf"
+        for label, headers in (
+            ("Storage public URL without a key", {}),
+            ("Storage public URL with an anonymous key", {"apikey": store._key}),
+        ):
+            with operation(label):
+                try:
+                    with store._open(Request(public_url, headers=headers), timeout=5) as response:
+                        raise AcceptanceFailure(label, "The public object URL returned a successful response.",
+                                                status=response.status)
+                except HTTPError as error:
+                    status, code = http_diagnostic(error)
+                    if status not in (400, 401, 403, 404):
+                        raise AcceptanceFailure(label, "Could not establish anonymous denial.",
+                                                status=status, provider_code=code) from error
     finally:
-        store.delete(a, workspace_id, slot)
-    expect_storage_denial(lambda: store.download(a, workspace_id, slot))
+        with operation("Storage owner deletion"):
+            store.delete(a, workspace_id, slot)
+    expect_storage_denial("Storage read after deletion", lambda: store.download(a, workspace_id, slot))
 
 
 def main():

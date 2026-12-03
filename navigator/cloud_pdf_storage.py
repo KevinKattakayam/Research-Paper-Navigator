@@ -7,6 +7,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request
 from uuid import UUID
 
+from navigator.cloud_errors import http_diagnostic, with_http_diagnostic
 from navigator.cloud_workspaces import SupabaseProject, WorkspaceSessionRequired, _user_jwt
 
 BUCKET = "rpn-staging-pdfs"
@@ -49,8 +50,8 @@ class SupabaseStagingPdfs(SupabaseProject):
                         return bytes(result)
                     result.extend(chunk)
         except HTTPError as error:
-            error.close()
-            raise PdfStorageError(error.code) from None
+            diagnostic = http_diagnostic(error)
+            raise with_http_diagnostic(PdfStorageError(error.code), diagnostic) from None
         except (OSError, HTTPException, URLError):
             raise PdfStorageError() from None
         raise PdfStorageError()

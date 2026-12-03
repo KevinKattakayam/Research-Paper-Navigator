@@ -15,7 +15,7 @@ USER_ID = UUID("a0ac30e1-cabb-4349-ab5b-12d432ddac85")
 
 
 def reply(**claims):
-    payload = urlsafe_b64encode(json.dumps({"role": "authenticated"} | claims).encode()).decode().rstrip("=")
+    payload = urlsafe_b64encode(json.dumps({"role": "authenticated", "sub": str(USER_ID)} | claims).encode()).decode().rstrip("=")
     return {
         "user": {"id": str(USER_ID)},
         "access_token": f"header.{payload}.signature",
@@ -63,3 +63,10 @@ def test_auth_rejects_anonymous_and_sanitizes_provider_failure():
     with pytest.raises(CloudAuthUnavailable, match="Too many") as failure:
         auth.sign_in("researcher@example.test", "fixture-only")
     assert "sensitive detail" not in str(failure.value)
+
+
+def test_auth_rejects_session_with_a_mismatched_jwt_subject():
+    auth = SupabaseAuth(ORIGIN, KEY, open_response=lambda *a, **kw: io.BytesIO(
+        json.dumps(reply(sub=str(UUID(int=1)))).encode()))
+    with pytest.raises(CloudAuthUnavailable, match="invalid session"):
+        auth.sign_in("researcher@example.test", "fixture-only")
