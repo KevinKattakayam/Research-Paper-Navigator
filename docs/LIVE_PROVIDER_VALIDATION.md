@@ -4,6 +4,10 @@ Ordinary tests use fixtures and mocked transports. Run this module only after ex
 
 ## Inference
 
+The inference runner uses OpenAI. Set `RPN_OPENAI_API_KEY` and `RPN_EMBEDDING_MODEL` for embeddings. Set `RPN_RESEARCH_OPENAI_API_KEY` and `RPN_RESEARCH_MODEL` for structured research operations. Configure `RPN_RESEARCH_VERIFIER_MODEL` if verification uses a different model. Set the per-million token rates and daily and workflow limits documented in [.env.example](../.env.example). Use a research rate ceiling that covers both research models if they differ. Confirm the selected model prices before approving a run. [OpenAI API pricing](https://openai.com/api/pricing/)
+
+The example caps the reservation at 20,000 microdollars (USD 0.02) across at most six requests. The authorized cost limit depends on the selected models and configured rate ceilings. Redirect standard output to a local JSON file to retain the bounded validation record.
+
 With approved settings for embeddings, answer generation and semantic verification, use:
 
 ```bash

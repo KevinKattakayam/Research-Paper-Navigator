@@ -30,3 +30,9 @@ env -i PATH=/usr/bin:/bin PYTHONDONTWRITEBYTECODE=1 timeout 65 .venv/bin/python 
 ```
 
 The first restricted-shell attempt timed out with exit 124 before emitting measurements. The same bounded command with subprocess and test-transport permissions completed. Only that completed run supplies the results above.
+
+## Published PDF and SciFact runs
+
+Three licensed publisher PDFs spanning 33 pages produced 456 passages. Single-paper ingestion took 0.745–2.483 s, and checked cited PNGs took 365–418 ms. Median search latency was 4.872 ms for BM25 and 24.016 ms for adaptive lexical retrieval in this small corpus. These results use the confined worker after the larger-input fix.
+
+The independent SciFact development run used 5,183 abstracts and 300 claims. Median query time for claims with labeled evidence was 14.158 ms for title-and-abstract BM25. The SciFact evaluator peaked at 53,724 KiB RSS. This measures a standalone SQLite workload. [Commands, scope and raw results](REAL_DATA_EVALUATION.md)

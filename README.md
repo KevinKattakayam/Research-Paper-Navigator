@@ -6,7 +6,7 @@ Research Paper Navigator is a local research workspace for building a PDF corpus
 
 ## Run locally
 
-Python 3.12 and SQLite with FTS5 are required. The dependency lock was verified on Linux. The V2 runtime has no local AI inference stack. The legacy `requirements.txt` is historical. Install `requirements.lock` for V2.
+Python 3.12 and SQLite with FTS5 are required. The supported native PDF worker requires Linux with Landlock ABI 4 or later and libseccomp 2. The Docker image supplies libseccomp and uses the host kernel. The dependency lock was verified on Linux. The V2 runtime has no local AI inference stack. The legacy `requirements.txt` is historical. Install `requirements.lock` for V2.
 
 ```bash
 python3.12 -m venv .venv
@@ -29,7 +29,7 @@ RPN_OCR_LANGUAGE=eng TESSDATA_PREFIX=/usr/share/tesseract-ocr/5/tessdata \
   .venv/bin/python -m uvicorn navigator.api:app --host 127.0.0.1 --port 8000 --no-access-log --limit-concurrency 24
 ```
 
-New uploads can use OCR on up to ten image pages per paper that have no extractable text. The workspace labels OCR transcriptions and highlights their source regions. Check the page image before using an OCR result as evidence. Already imported PDFs retain their existing index when the setting changes.
+New uploads can use OCR on up to ten image pages per paper that have no extractable text. The workspace labels OCR transcriptions and highlights their source regions. Check the page image before using an OCR result as evidence. Already imported PDFs retain their existing index when the setting changes. Recognition remains unverified with the current worker confinement.
 
 ## Run with Docker Compose
 
@@ -96,7 +96,7 @@ The synthetic retrieval smoke benchmark resolved all 7 returned citation IDs to 
 
 The trusted local mode is designed for one researcher. Authenticated mode stores each workspace's PDFs, indexes, scientific artifacts, jobs and usage in its own corpus. Optional provider workflows send selected evidence or queries after configuration and explicit consent. Removing a paper clears its active corpus entry, citations and searchable content. The dependency registry retains scoped identifiers and change events for impact inspection. Jobs retain filenames and status history after the paper is deleted. Terminal jobs discard their payload. Backups and physical storage retention are governed separately. Keep the service bound to loopback and use a private database directory.
 
-The default search returns keyword-ranked quotations. Section and column ordering are heuristic. The current parser supports native text, captions, and optional image-only page OCR. OCR accuracy on varied commercial or archival scans is unmeasured. The document inspector exposes detected ruled table cells with source highlights. Complex or borderless grids may be unresolved. Optional configured research APIs support evidence-grounded answers. Academic discovery and scientific comparison are available with the coverage described below. Multi-user deployment remains pending.
+The default search returns keyword-ranked quotations. Section and column ordering are heuristic. The current parser supports native text, captions, and optional image-only page OCR. OCR accuracy on varied commercial or archival scans is unmeasured. The document inspector exposes detected ruled table cells with source highlights. Complex or borderless grids may be unresolved. Optional configured research APIs support evidence-grounded answers. Academic discovery and scientific comparison are available with the coverage described below. Authenticated workspace isolation is fixture verified. Production acceptance remains open.
 
 The existing Streamlit components, Chroma code and local model integration are preserved under `src/`, with `requirements.txt` retained for the legacy code. Their integrated launch was missing from the initial checkout. The supported runtime uses [FastAPI](https://fastapi.tiangolo.com/), [PyMuPDF](https://pymupdf.readthedocs.io/), [Uvicorn](https://www.uvicorn.org/) and [SQLite FTS5](https://www.sqlite.org/fts5.html). PyMuPDF is dual-licensed under AGPL or commercial terms, which must be reviewed for redistribution or a hosted release.
 
@@ -214,3 +214,5 @@ Reports export to Markdown, HTML, JSON and CSV. BibTeX and RIS export the biblio
 The [opt-in provider validation guide](docs/LIVE_PROVIDER_VALIDATION.md) describes isolated inference and metadata contract checks. Ordinary tests remain offline. See the [release acceptance matrix](docs/RELEASE_ACCEPTANCE.md) for current release gates.
 
 Follow the [reproducible demonstration](docs/DEMONSTRATION.md) to replay the research lifecycle with generated PDFs. The [performance report](docs/PERFORMANCE_REPORT.md) records the measured local fixture workload and its limits.
+
+Published-paper ingestion and citation checks and the independent SciFact lexical benchmark are documented with runnable commands and raw rankings. Representative scientific reasoning accuracy remains unmeasured. [Real-data evaluation](docs/REAL_DATA_EVALUATION.md)

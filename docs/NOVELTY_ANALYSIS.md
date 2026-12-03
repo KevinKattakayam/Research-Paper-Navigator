@@ -101,3 +101,7 @@ The retrieval CLI accepts a separate provenance document containing dataset and 
 .venv/bin/python -m evaluation.research_retrieval --corpus approved.sqlite3 \
   --manifest held-out.jsonl --provenance held-out-provenance.json
 ```
+
+## Real-data retrieval evidence
+
+The strongest measured result is deterministic ranking on SciFact's labeled development claims. Adding title terms to abstract BM25 raised document Recall@10 from .914 to .936. The PDF smoke run found the same five of six gold passages at ten with BM25 and adaptive lexical ranking. Adaptive lexical improved early ranking on that small sample and took more query time. Neither result establishes scientific novelty. The benchmark rates documents and passages rather than evidence entailment, and both corpus sizes and question sources matter. The existing context-aware comparison, counterexample, stress and invalidation experiments still require independent paired scientific judgments to establish their effects. [Methods and results](REAL_DATA_EVALUATION.md)
