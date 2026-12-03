@@ -102,3 +102,9 @@ For Compose, use `docker compose --env-file .env up --build --wait`. For the hos
 Open **Evidence settings** to expand within the same section, adapt retrieval to the question, or balance results across papers. The browser shows how each result was selected. The original keyword search remains the default. Optionally configure the separate Responses API variables in `.env.example` for decomposition and reranking. Select papers and explicitly allow external processing before using either operation.
 
 Run `.venv/bin/python -m evaluation.research_retrieval` for the six-profile synthetic replay. Provide `--corpus /path/to/corpus.sqlite3 --manifest /path/to/reviewed.jsonl` to run the lexical profiles on a separately prepared corpus. Each manifest line contains `name`, `question`, `paper_ids`, and independently reviewed `relevant_ids`. The harness checks all gold passage IDs against the selected papers. It reports ranks and expanded context separately.
+
+### Evidence-grounded Q&A
+
+Use **Research question** to inspect evidence even without credentials. For API drafting, select the papers you want to use and explicitly allow sending the question and excerpts. The answer is assembled from claims with resolved source citations. Optional `RPN_RESEARCH_VERIFIER_MODEL` enables a second semantic support assessment using the same research API configuration. Set research prices conservatively for both models. Without a verifier the answer can display exact source quotations, and the workspace identifies them as quotations.
+
+`POST /api/research/answers` accepts `question`, optional `paper_ids`, and `allow_external`. It returns answer text when supported, individual claim support states and citations, warnings, provider provenance, and an abstention reason where applicable.

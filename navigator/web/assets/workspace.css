@@ -59,3 +59,6 @@ figcaption { margin-top: .75rem; overflow-wrap: anywhere; }
 #search-form details label { display: block; margin-top: 0.45rem; }
 .matches small { display: block; margin-top: 0.25rem; }
 #context-details { margin-top: 1rem; }
+#research-answers { margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--line); }
+#answer-result .answer-text { white-space: pre-wrap; }
+#answer-result blockquote { margin: 0.35rem 0 0.65rem; overflow-wrap: anywhere; }

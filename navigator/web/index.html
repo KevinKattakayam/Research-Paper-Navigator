@@ -74,6 +74,17 @@
         <p role="status" id="search-status">Search for keywords to see matching source passages.</p>
         <ol class="matches" id="matches"></ol>
         <details id="context-details" hidden><summary>Additional section context</summary><ol class="matches" id="context-matches"></ol></details>
+        <section id="research-answers" aria-labelledby="answers-title">
+          <h2 id="answers-title">Research question</h2>
+          <form id="answer-form">
+            <label for="research-question">Question</label>
+            <input id="research-question" type="text" maxlength="500" required>
+            <label><input id="answer-consent" type="checkbox"> Allow sending the question and excerpts from selected papers for drafting and configured verification</label>
+            <button type="submit">Check evidence</button>
+          </form>
+          <p id="answer-status" role="status"></p>
+          <div id="answer-result"></div>
+        </section>
       </section>
       <section class="panel inspector" aria-labelledby="inspector-title">
         <h2 id="inspector-title" tabindex="-1">Source page</h2>

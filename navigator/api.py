@@ -19,6 +19,7 @@ from navigator.pdf import (
 from navigator.pdf_process import WorkerFailure, extract_in_worker, render_in_worker
 from navigator.providers import EmbeddingSettings, OpenAIEmbeddings, ProviderBudgetExceeded, ProviderFailure, openai_transport
 from navigator.retrieval import RetrievalEngine
+from navigator.answers import Support, answer_question
 from navigator.orchestration import RetrievalOptions, orchestrate
 from navigator.research_provider import ResearchProvider, ResearchSettings, responses_transport
 from navigator.store import Corpus, fingerprint
@@ -144,6 +145,51 @@ class OrchestrationResponse(BaseModel):
     matches: list[TracedMatch]
     context: list[TracedMatch]
     stages: list[dict[str, str]]
+
+
+class AnswerRequest(BaseModel):
+    question: str = Field(min_length=1, max_length=500)
+    paper_ids: list[PaperID] | None = Field(default=None, max_length=20)
+    allow_external: bool = False
+
+
+class AnswerCitation(BaseModel):
+    passage_id: PassageID
+    paper_id: PaperID
+    page: int
+    quotation: str
+    bbox: BBox
+    extraction: ExtractionMethod
+
+
+class ReportedNumber(BaseModel):
+    original: str
+    decimal: str
+    percent: bool
+
+
+class AnswerClaim(BaseModel):
+    id: str
+    statement: str
+    status: Support
+    supporting: list[AnswerCitation]
+    contradictory: list[AnswerCitation]
+    assessment: Literal["model_judgment", "exact_quotation", "integrity_only"]
+    reported_numbers: list[ReportedNumber]
+
+
+class AnswerResponse(BaseModel):
+    question: str
+    answer: str | None
+    claims: list[AnswerClaim]
+    evidence: list[TracedMatch]
+    intent: str
+    evidence_sufficiency: Literal["candidate", "partial", "insufficient"]
+    warnings: list[dict[str, str | None]]
+    abstention_reason: str | None
+    uncertainty: str
+    limitations: list[str]
+    provenance: dict[str, str | None]
 
 
 def page_image(source: tuple | None) -> Response:
@@ -407,6 +453,11 @@ def create_app(database_path: Path | None = None, ocr: OCRConfig | None = None, 
                                assistant=app.state.research)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
+
+    @app.post("/api/research/answers", response_model=AnswerResponse)
+    def research_answer(request: AnswerRequest):
+        return answer_question(corpus, app.state.research, request.question, request.paper_ids,
+                               request.allow_external)
 
     @app.get("/api/evidence/{passage_id}/page.png", response_class=Response,
              responses={200: {"content": {"image/png": {}}}})

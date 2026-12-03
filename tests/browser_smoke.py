@@ -35,8 +35,17 @@ import sys
 import uvicorn
 sys.path.insert(0, 'tests')
 from test_retrieval import SETTINGS, FakeTransport
+from test_orchestration import SETTINGS as RESEARCH_SETTINGS, envelope
 from navigator.api import create_app
-uvicorn.run(create_app(embedding_settings=SETTINGS, embedding_transport=FakeTransport()), fd=int(sys.argv[1]))
+import json
+def mock_research(_key, request):
+    data = json.loads(request['input'])
+    evidence = next(item for item in data['evidence'] if 'Carbon levels' in item['excerpt'])
+    citation = {field: evidence[field] for field in ('paper_id', 'passage_id', 'page')}
+    citation['quotation'] = evidence['excerpt']
+    return envelope({'claims': [{'statement': evidence['excerpt'], 'supporting': [citation], 'contradictory': []}]})
+uvicorn.run(create_app(embedding_settings=SETTINGS, embedding_transport=FakeTransport(),
+                       research_settings=RESEARCH_SETTINGS, research_transport=mock_research), fd=int(sys.argv[1]))
 """
 
 
@@ -135,8 +144,18 @@ def check_browser(url, directory, executable, screenshot, ocr_enabled, mock_prov
             expect(page.get_by_text("Carbon levels rose in a controlled chamber.")).to_be_visible()
             page.get_by_role("link", name="provider.pdf · Page 1 · 1. Methods").click()
             expect(page.get_by_role("img", name="Page 1, with the cited passage outlined")).to_be_visible()
+            page.get_by_label("Question", exact=True).fill("How were carbon levels measured?")
+            page.get_by_label("Allow sending the question and excerpts from selected papers for drafting and configured verification").check()
+            page.get_by_role("button", name="Check evidence", exact=True).click()
+            expect(page.get_by_text("Answer ready. Review the cited sources.")).to_be_visible()
+            page.get_by_role("link", name="Supporting source · provider.pdf · Page 1").click()
+            expect(page.get_by_text("provider.pdf · Page 1", exact=True)).to_be_visible()
         else:
             expect(page.get_by_text("Semantic search requires an embedding API configuration.")).to_be_visible()
+            page.get_by_label("Question", exact=True).fill("What does the benchmark report?")
+            page.get_by_role("button", name="Check evidence", exact=True).click()
+            expect(page.get_by_text("Answer generation requires a research API configuration.", exact=False)).to_be_visible()
+            expect(page.get_by_text("Candidate evidence", exact=True)).to_be_visible()
         if ocr_enabled:
             page.get_by_label("PDF files").set_input_files(directory / "scan.pdf")
             page.get_by_role("button", name="Import PDFs").click()
@@ -166,6 +185,9 @@ def main():
         env = os.environ | {"RPN_DATABASE_PATH": str(directory / "corpus.sqlite3")}
         env.pop("RPN_EMBEDDING_MODEL", None)
         env.pop("RPN_OPENAI_API_KEY", None)
+        env.pop("RPN_RESEARCH_MODEL", None)
+        env.pop("RPN_RESEARCH_VERIFIER_MODEL", None)
+        env.pop("RPN_RESEARCH_OPENAI_API_KEY", None)
         if args.tessdata:
             env.update(RPN_OCR_LANGUAGE="eng", TESSDATA_PREFIX=args.tessdata)
         else:

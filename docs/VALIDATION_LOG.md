@@ -93,3 +93,14 @@ OpenAI contract details came from the official embedding reference. No model was
 | `env -u RPN_RESEARCH_MODEL -u RPN_RESEARCH_OPENAI_API_KEY -u RPN_EMBEDDING_MODEL -u RPN_OPENAI_API_KEY docker compose -p rpn-v2-smoke up --build --wait --wait-timeout 75` | Credential-free CPU service healthy. Smoke instance stopped. |
 
 Official [Scale and licensing documentation for QASPER](https://huggingface.co/datasets/allenai/qasper) identifies CC BY 4.0 dataset licensing. [SciFact](https://github.com/allenai/scifact) provides claim labels and abstract rationale positions. The evaluation CLI accepts separately ingested PDFs and a JSON Lines manifest with paper IDs and reviewed passage qrels. External datasets were not downloaded, mapped or redistributed in this milestone. Live model effectiveness, given provider latency, and research accuracy are unmeasured. [OpenAI Responses contract](https://developers.openai.com/api/reference/resources/responses/methods/create)
+
+## Milestone B — grounded question answering
+
+| Command | Observed result |
+| --- | --- |
+| `env -u RPN_OCR_LANGUAGE -u RPN_TEST_TESSDATA -u RPN_RESEARCH_MODEL -u RPN_RESEARCH_OPENAI_API_KEY -u RPN_EMBEDDING_MODEL PYTHONDONTWRITEBYTECODE=1 /tmp/rpn-api-first/bin/python -m pytest -q` | 43 passed (8.53 s), 2 OCR skips, 1 existing warning. Mocked cases rejected fabricated citation IDs, mismatched paper and page IDs, cross-scope evidence, altered quotes, unsupported numerical values, unauthorized model tool actions, timeout, malformed objects and out-of-budget token usage. A distinct mock verifier withheld contradicted claims and labeled support judgments. |
+| `PYTHONDONTWRITEBYTECODE=1 python3 tests/browser_smoke.py --app-python /tmp/rpn-api-first/bin/python --browser-executable /usr/bin/google-chrome --mock-provider` | Passed consented mock drafting, quote-only output and claim-level click-through, alongside earlier workspace checks. |
+| `PYTHONDONTWRITEBYTECODE=1 python3 tests/browser_smoke.py --app-python /tmp/rpn-api-first/bin/python --browser-executable /usr/bin/google-chrome` | Passed credential-free candidate evidence and abstention. |
+| `env -u RPN_RESEARCH_MODEL -u RPN_RESEARCH_VERIFIER_MODEL -u RPN_RESEARCH_OPENAI_API_KEY -u RPN_EMBEDDING_MODEL -u RPN_OPENAI_API_KEY docker compose -p rpn-v2-smoke up --build --wait --wait-timeout 75` | CPU service healthy. Research status returned `configuration_required`. Smoke instance stopped. |
+
+Tests use synthetic sources and mocked API contracts. OCR, live model quality, independent scientific entailment evaluation, arithmetic, and representative accuracy are unmeasured.

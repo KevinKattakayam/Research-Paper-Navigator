@@ -419,6 +419,83 @@ byId("index-selected").addEventListener("click", async (event) => {
   }
 });
 
+function presentAnswer(data) {
+  const status = byId("answer-status");
+  const output = byId("answer-result");
+  const messages = {
+    insufficient_evidence: "There is insufficient evidence in the selected corpus.",
+    configuration_required: "Answer generation requires a research API configuration. Candidate evidence is available below.",
+    explicit_papers_and_consent_required: "Select papers and allow external processing to generate an answer.",
+    budget_exhausted: "The research API budget is exhausted.",
+    provider_unavailable_or_invalid: "The research provider did not return a valid answer.",
+    no_claim_passed_support_checks: "No proposed claim passed the support checks.",
+  };
+  status.textContent = data.abstention_reason ? messages[data.abstention_reason] : "Answer ready. Review the cited sources.";
+  if (data.answer) {
+    const answer = node("p", data.answer);
+    answer.className = "answer-text";
+    output.append(answer, node("small", data.uncertainty));
+  }
+  const evidence = new Map(data.evidence.map((item) => [item.id, item]));
+  if (data.claims.length) {
+    const list = node("ol");
+    for (const claim of data.claims) {
+      const item = node("li");
+      const state = claim.status.replaceAll("_", " ");
+      item.append(node("strong", state), node("p", claim.statement));
+      const refs = node("ul");
+      for (const [role, citations] of [["Supporting source", claim.supporting], ["Conflicting source", claim.contradictory]]) {
+        for (const citation of citations) {
+          const source = evidence.get(citation.passage_id);
+          const entry = node("li");
+          entry.append(sourceLink(`${role} · ${source?.filename || "Paper"} · Page ${citation.page}`,
+            { ...citation, id: citation.passage_id, filename: source?.filename || "Paper" }),
+            node("blockquote", citation.quotation));
+          refs.append(entry);
+        }
+      }
+      item.append(refs);
+      list.append(item);
+    }
+    output.append(list);
+  } else if (data.evidence.length) {
+    const sources = node("details");
+    const list = node("ol");
+    list.className = "matches";
+    list.append(...data.evidence.map(makeMatch));
+    sources.append(node("summary", "Candidate evidence"), list);
+    output.append(sources);
+  }
+  if (data.warnings.length) output.append(node("small", `${data.warnings.length} support or integrity warnings.`));
+}
+
+byId("answer-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const button = event.currentTarget.querySelector("button");
+  const status = byId("answer-status");
+  const paperIds = Array.from(selected);
+  const allowExternal = byId("answer-consent").checked;
+  if (paperIds.length > 20 || (allowExternal && !paperIds.length)) {
+    status.textContent = "Select 1 to 20 papers before sending evidence for an answer.";
+    return;
+  }
+  button.disabled = true;
+  status.textContent = "Checking evidence…";
+  byId("answer-result").replaceChildren();
+  try {
+    const data = await request("/api/research/answers", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ question: byId("research-question").value.trim(),
+        paper_ids: paperIds.length ? paperIds : null, allow_external: allowExternal }),
+    });
+    presentAnswer(data);
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+});
+
 for (const [id, direction] of [["previous", -1], ["next", 1]]) {
   byId(id).addEventListener("click", async () => {
     const prior = offset;

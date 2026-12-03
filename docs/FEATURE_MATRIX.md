@@ -13,7 +13,7 @@ The table tracks the new application. Legacy behavior is documented in the audit
 | Ingestion orchestration | Verified locally | Observable stages, cancel, retry and recover after interruption | SQLite and Linux PDF workers | Native timeout, corrupt file handling, persistent restart recovery, payload cleanup, and cancellation contract tested. Stage progress is available. Per-page percentages and a full security sandbox remain open. |
 | Lexical retrieval and evidence endpoints | Verified locally | Corpus and section filters, deterministic order and resolvable quotations | SQLite FTS5 | API, Chromium and synthetic benchmark passed. BM25 uses corpus-wide term statistics; representative recall unmeasured. |
 | Hybrid and advanced RAG | Partial | Dense, lexical and fused ranking with scoped persisted vectors, explicit consent, and held-out evaluation | External OpenAI embeddings, SQLite, RRF | A–F exercise prescribed embeddings and reranking. Section expansion, topical routing, rank traces and budget behavior verified locally. Reranking and decomposition are mock-provider verified. Live API and representative research accuracy are unmeasured. Table-aware ranking uses captions; direct table-cell ranking remains open. |
-| Scientific verification | Partial | Exact citations, unit/dataset compatibility, numerical checks, abstention, publication status | Evidence schema, provider metadata | Source quote and page resolution tested; empty search returns insufficient evidence. Entailment, arithmetic and bibliography checks pending. |
+| Scientific verification | Partial | Exact citations, evidence support, numerical checks, abstention | Evidence schema and optional separate Responses model | IDs, pages, quotations and numeric tokens checked locally. Semantic support classifications are mock-provider verified. Unit normalization, arithmetic, context compatibility and live accuracy remain open. |
 | Claim/evidence graph, contradiction review | Planned | Traceable context, reviewed typed relationships and baseline comparison | Claim schema, retrieval, annotated pairs | No coverage |
 | Research gaps and reproducibility | Planned | Exact evidence, configurable rubric, scoped hypotheses and challenge searches | Evidence engine, provider discovery | No coverage |
 | Academic discovery | Planned | Contract-checked adapters, rate limits, cache, filtering, deduplication and citation traversal | Provider access and terms | No live calls |
@@ -35,8 +35,8 @@ Proposed targets remain 90% citation precision, 85% Recall@10, 80% contradiction
 | 4 | Duplicate detection | Passed API, concurrent storage and browser. |
 | 5 | Structured extraction | Partial. Source text, page bounds, metadata, basic sections and captions verified. |
 | 6 | Scanned PDF | Passed on two generated image-only pages, one with PDF rotation metadata, using configured English language data. |
-| 7 | Single-paper QA | Pending. Single-paper lexical evidence search verified. |
-| 8 | Cross-paper QA | Pending. Corpus-wide lexical evidence search verified. |
+| 7 | Single-paper QA | Mock-provider verified with scoped quotations and source navigation. Live answer accuracy is unmeasured. |
+| 8 | Cross-paper QA | Mock-provider verified for selected corpus and separate contradictory evidence. General comparison and inference quality is unmeasured. |
 | 9 | Clickable citations | Passed keyboard navigation, matching source metadata and highlighted PDF rendering. |
 | 10 | Table-based numerical QA | Ruled-table cells and source highlights verified on fixtures. Numerical QA pending. |
 | 11 | Figure and caption analysis | Partial. Caption extraction verified. Figure interpretation pending. |
@@ -50,7 +50,7 @@ Proposed targets remain 90% citation precision, 85% Recall@10, 80% contradiction
 | 19 | Review screening | Pending. |
 | 20 | Research report export | Pending. |
 | 21 | AI provider operation | OpenAI embedding contract verified using mocked transport. Live calls require user authorization and an agreed budget. |
-| 22 | Model/provider failures | Mocked rate-limit, cooldown, invalid vector, budget exhaustion and unconfigured fallback verified. Answer providers pending. |
+| 22 | Model/provider failures | Mocked rate-limit, cooldown, invalid vector, budget exhaustion and unconfigured fallback verified. Answer drafting and verification are mock-provider verified, including malformed output, timeouts and unexpected usage. |
 | 23 | Background job cancellation and recovery | Passed restart recovery and idempotency against a persisted processing record, real child timeout recovery and mocked in-flight cancellation. Browser queue completion verified. |
 | 24 | Authentication and workspace isolation | Pending multi-user mode. Local host and origin enforcement tested. |
 | 25 | Malicious input and prompt injection resistance | Partial. Invalid/encrypted PDFs and unsafe query syntax exercised. PDF runs in resource-bounded child processes. A hardened security sandbox and model-level prompt injection cases remain pending. |

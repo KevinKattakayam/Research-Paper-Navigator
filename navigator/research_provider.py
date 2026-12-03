@@ -36,6 +36,7 @@ class ResearchSettings:
     daily_microusd: int
     workflow_microusd: int
     daily_requests: int
+    verifier_model: str | None = None
 
     @classmethod
     def from_environment(cls):
@@ -53,7 +54,10 @@ class ResearchSettings:
             raise ValueError("Configure research rates and limits as positive integers.") from None
         if any(not 0 < value <= 1_000_000_000 for value in values):
             raise ValueError("Research rates or limits are outside their supported range.")
-        return cls(model, key, *values)
+        verifier_model = os.environ.get("RPN_RESEARCH_VERIFIER_MODEL", "").strip() or None
+        if verifier_model and len(verifier_model) > 100:
+            raise ValueError("The research verifier model identifier is too long.")
+        return cls(model, key, *values, verifier_model=verifier_model)
 
 
 def responses_transport(key: str, payload: dict):
@@ -83,7 +87,7 @@ class ResearchProvider:
         total = input_tokens * self.settings.input_rate + output_tokens * self.settings.output_rate
         return (total + 999_999) // 1_000_000
 
-    def _reserve(self, estimate, budget):
+    def _reserve(self, estimate, budget, model):
         if budget.remaining_requests <= 0 or estimate > budget.remaining_microusd:
             raise ProviderBudgetExceeded("The research workflow budget was exhausted.")
         with self.corpus.connect() as db:
@@ -96,16 +100,17 @@ class ResearchProvider:
                 raise ProviderBudgetExceeded("The research daily budget was exhausted.")
             row_id = db.execute(
                 "INSERT INTO provider_usage(provider, profile, reserved_microusd) VALUES (?, ?, ?)",
-                (PROVIDER, fingerprint(self.settings.model.encode()), estimate),
+                (PROVIDER, fingerprint(model.encode()), estimate),
             ).lastrowid
         budget.remaining_requests -= 1
         budget.remaining_microusd -= estimate
         return row_id
 
     def complete(self, task: str, instructions: str, data: dict, schema: type[ProviderSchema],
-                 budget: WorkflowBudget, max_output: int = 320) -> tuple[ProviderSchema, str]:
+                 budget: WorkflowBudget, max_output: int = 320, *, model: str | None = None) -> tuple[ProviderSchema, str]:
+        model = model or self.settings.model
         payload = {
-            "model": self.settings.model, "store": False, "max_output_tokens": max_output,
+            "model": model, "store": False, "max_output_tokens": max_output,
             "instructions": instructions, "input": json.dumps(data, ensure_ascii=False), "tools": [],
             "text": {"format": {"type": "json_schema", "name": task, "strict": True,
                                 "schema": schema.model_json_schema()}},
@@ -120,7 +125,7 @@ class ResearchProvider:
             if monotonic() < self.cooldown:
                 raise ProviderBusy("The research provider is in a cooldown period.")
             estimate = self._cost(input_bound, max_output)
-            row_id = self._reserve(estimate, budget)
+            row_id = self._reserve(estimate, budget, model)
             try:
                 response = self.transport(self.settings.key, payload)
             except ProviderBusy as exc:
