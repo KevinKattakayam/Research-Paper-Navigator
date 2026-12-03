@@ -6,7 +6,7 @@ The same-origin frontend remains the implementation for this release slice. Reac
 
 | Capability | Existing implementation and interface | Authenticated cloud interface | Integration needed |
 | --- | --- | --- | --- |
-| Dashboard and onboarding | Account workspace UI in `account.html` and `workspace_app.py` | Live workspace counts, first-workspace creation and settings | User-controlled invitations or verified registration and secure recovery; no anonymous Auth Admin access |
+| Dashboard and onboarding | Account workspace UI in `account.html` and `workspace_app.py` | Live workspace counts and settings, guest demo link, server-side OAuth and automatic private workspace provisioning prepared | Activate the signup hook and Google provider, verify new external account registration, and complete secure recovery and account deletion |
 | Paper library and upload | `api.py`, `jobs.py`, `store.py`, `pdf_process.py`; local intake and library | PDF list, approved upload, durable status, range delivery and deletion tested on the four-page CC BY ASTRA research paper | Broader representative coverage, documented resource limits and quota, qualified production credential, source metadata in library |
 | PDF structure, tables and figures | `structure.py`, `layout.py`; local page panels | Highlighted source image and page link | PDFium extraction parity for tables and figures, broader Unicode and layout acceptance |
 | Exact citations and evidence search | `store.py`, `answers.py`, `api.py`; evidence and reader | Indexed keyword search and exact passage inspector verified on ASTRA across extraction, storage and rendering | Coverage for more publication layouts, and ranking that avoids over-representing repeated footers |
