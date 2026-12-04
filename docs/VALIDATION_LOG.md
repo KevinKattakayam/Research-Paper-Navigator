@@ -699,3 +699,11 @@ Created one image-backed Render web service, `research-paper-navigator` (`srv-dc
 - `node --check navigator/web/cloud_assets/workspace.js` and `git diff --check` passed.
 - Complete credential-free regression: `env -i PATH=/usr/bin:/bin PYTHONDONTWRITEBYTECODE=1 timeout 170 /tmp/rpn-rollout-venv/bin/python -m pytest -q --tb=short -p no:cacheprovider` passed **205 tests, 2 intentional OCR skips**, no test warnings, in 71.25 s (latest run after removing the fixed Gemini source hash). No OCR, local model, live Gemini request or academic-provider request ran.
 - Hosted Gemini remains disabled; candidate SQL is not installed on staging or production. The UI requires a selected PDF and an explicit opt-in. The unpaid provider's data-improvement/human-review terms are displayed; the feature must be deployed only after the migration and a live, generated/public-text contract check are separately authorized.
+
+
+## Hosted evidence-state integrity
+
+- The hosted research-assistant response now distinguishes `candidates_available`, `insufficient`, and `support_unverified`. Lexical and dense retrieval never label candidates as scientific support; a cited Gemini answer remains explicitly unverified because this hosted path has no independent semantic verifier or reviewer record. Adaptive lexical fallback is identified as `adaptive_lexical`. The UI displays these states as accessible status text.
+- Focused command: `env -i PATH=/usr/bin:/bin PYTHONDONTWRITEBYTECODE=1 timeout 70 /tmp/rpn-rollout-venv/bin/python -m pytest -q --tb=short -p no:cacheprovider tests/test_cloud_web.py` — **23 passed**. `node --check navigator/web/cloud_assets/workspace.js` and `git diff --check` passed.
+- Full development suite: `env -i PATH=/usr/bin:/bin PYTHONDONTWRITEBYTECODE=1 timeout 170 /tmp/rpn-rollout-venv/bin/python -m pytest -q --tb=short -p no:cacheprovider` — **206 passed, 2 intentional OCR skips, no warnings**, 45.46 seconds. `bash tests/postgres/run_private_pdf_delivery_test.sh` passed using a disposable database. No hosted migration, live Gemini call, local model, or OCR ran.
+- These changes are implemented and fixture/mock verified locally; they are not yet deployed to Render.

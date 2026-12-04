@@ -925,8 +925,16 @@ submit(byId("evidence-form"), async ({query, external, retrieval}) => {
       row.append(actions);
       list.append(row);
     }
-    message.textContent = result.external_unavailable ? "External assistance is unavailable. Showing stored evidence." :
-      (items.length ? "" : "No matching stored evidence.");
+    const states = {
+      candidates_available: "Retrieved passages are evidence candidates; scientific support has not been assessed.",
+      insufficient: "Evidence is insufficient in the selected papers. No scientific conclusion was established.",
+      support_unverified: "Gemini returned a cited interpretation. Scientific support has not been independently verified.",
+    };
+    const state = states[result.evidence_state] || (items.length
+      ? "Retrieved passages are candidates; scientific support has not been assessed."
+      : "Evidence is insufficient in the selected papers.");
+    message.textContent = result.external_unavailable
+      ? `External assistance is unavailable. Showing stored evidence. ${state}` : state;
   } catch (error) {
     if (sequence === evidenceRequest) message.textContent = error.message;
   }

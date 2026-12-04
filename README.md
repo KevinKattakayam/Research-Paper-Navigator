@@ -117,7 +117,7 @@ The PostgreSQL script uses a disposable local Docker database and a cached `post
 
 | Scope | Verified observation |
 | --- | --- |
-| Regression | The current development checkout passed 205 tests with two intentional OCR skips and no test warnings in 71.25 seconds. The source-only tree requires independent revalidation after checkout. Tests cover parser bounds, exact citations, workspace boundaries, migrations, adapters and local scientific modules. |
+| Regression | The current development checkout passed 206 tests with two intentional OCR skips and no test warnings in 45.46 seconds. The source-only tree requires independent revalidation after checkout. Tests cover parser bounds, exact citations, workspace boundaries, migrations, adapters and local scientific modules. |
 | Chromium | The three-viewport research desk replay exercised the signed-in flow using fixtures. Hosted Chromium verified staging Google entry and anonymous denial for the catalogue and reporting endpoints. The production landing and account pages passed checks at 1440, 768 and 390 pixels. |
 | Authored lexical baseline | All seven returned citations resolved. Five positive queries recovered their expected passage at rank 3 and the two negative cases returned no evidence. |
 | SciFact development split | BM25 title-and-abstract retrieval measured 93.6% Recall@10 across 188 claims with labeled evidence, against 5,183 corpus abstracts. The full set contained 300 claims. This measures retrieval, with no inference evaluation. |
