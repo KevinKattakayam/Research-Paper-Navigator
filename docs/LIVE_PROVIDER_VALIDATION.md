@@ -65,3 +65,11 @@ For wider capability coverage, use the six-call command above with `--profile fu
 | Semantic verification in full-contract | Also configure `RPN_RESEARCH_VERIFIER_MODEL`. The research rates must cover the verifier. |
 
 The documented example commands request one embedding attempt and six full-contract attempts respectively. The hard runner ceilings are eight attempts, 40,000 combined reserved tokens and 50,000 reserved microdollars. Use `umask 077` and append `> "$PRIVATE_OUTPUT_DIR/openai-contract.json"` to the authorized command for a private validation record of checks, usage and accounting. No model-specific cost estimate is asserted. [OpenAI API reference](https://developers.openai.com/api/reference/resources/responses/methods/create)
+
+### Staging trial preparation
+
+Run `python3 -m evaluation.cloud_vector_migration` for a read-only check of proposal 020 against the existing Supabase project. The runner checks database and vector storage headroom, forced RLS, grants and migration completeness. Add `--apply` only for the approved schema rollout on the shared project. The runner pins the SQL checksum, uses transaction timeouts and repeats the checks afterward. Proposal 020 caps the consented index at 4,096 vectors across the deployment and 64 per workspace.
+
+Confirm that the AI Studio project shows the Free tier with no billing and quota for both configured models. Run `python3 -m evaluation.cloud_gemini_acceptance` from the project environment. Type `FREE` to authorize exactly three API requests with generated text. Enter the key at the hidden prompt. The runner reports the result without printing the key or provider response.
+
+A staged application trial also requires `RPN_STAGING_GEMINI_TEST_USER_IDS` alongside the protected `RPN_STAGING_GEMINI_KEY` and `RPN_CLOUD_GEMINI_FREE_CONFIRMED=1`. Set up to four comma-separated Supabase user UUIDs in the staging service. Admit only adult test users who are eligible to use the unpaid API in their region. Keep private, sensitive and personal material out of prompts. The staging server suppresses Gemini capability and refuses direct embedding calls for other accounts. A successful trial covers those accounts and the generated test inputs. A public rollout requires a separate review of regional eligibility, age requirements and provider terms.

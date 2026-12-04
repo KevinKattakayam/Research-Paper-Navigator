@@ -51,7 +51,7 @@ def _web_sign_in(client, origin, account):
 
 
 def web_pipeline(auth, workspaces, repo, accounts, fixture, interpreter, render_origin=None, *, restart=None,
-                 hardened=False, saved_reports=False):
+                 hardened=False, saved_reports=False, qualified=False):
     origin = render_origin or "https://localhost"
     if restart is not None and render_origin is None:
         raise ValueError("A hosted restart requires a disposable Render origin.")
@@ -72,6 +72,11 @@ def web_pipeline(auth, workspaces, repo, accounts, fixture, interpreter, render_
             other = clients.enter_context(TestClient(observer, base_url=origin))
         for browser, account in zip((owner, other), accounts, strict=True):
             _web_sign_in(browser, origin, account)
+        if qualified:
+            capabilities = owner.get("/api/cloud/capabilities")
+            require(capabilities.status_code == 200 and capabilities.json().get("pdf_upload") == {
+                "max_bytes": 10 * 1024 * 1024, "max_pages": 24, "approved_files_only": False,
+            }, "Qualified PDF profile")
         if hardened:
             oversized = owner.post("/api/cloud/workspaces", content=b" " * 8193,
                                    headers={"Content-Type": "application/json"})
@@ -82,8 +87,9 @@ def web_pipeline(auth, workspaces, repo, accounts, fixture, interpreter, render_
         base = f"/api/cloud/workspaces/{workspace}"
         pdf_headers = {"Content-Type": "application/pdf"}
         require(other.get(f"{base}/pdfs").status_code == 404, "Cross-account PDF catalogue denied")
-        require(owner.post(f"{base}/pdfs", content=fixture + b"\n", headers=pdf_headers).status_code == 403,
-                "Unapproved fixture denied")
+        if not qualified:
+            require(owner.post(f"{base}/pdfs", content=fixture + b"\n", headers=pdf_headers).status_code == 403,
+                    "Unapproved fixture denied")
         first = owner.post(f"{base}/pdfs", content=fixture, headers=pdf_headers)
         require(first.status_code == 202, "Approved fixture queued")
         document = UUID(first.json()["id"])
@@ -99,7 +105,7 @@ def web_pipeline(auth, workspaces, repo, accounts, fixture, interpreter, render_
             require(partial.headers.get("cross-origin-resource-policy") == "same-origin",
                     "Hosted PDF same-origin resource policy")
             require(partial.headers.get("content-disposition") == 'inline; filename="document.pdf"',
-                    "Only the reviewed upload fixture is served inline")
+                    "Reviewed startup fixture remains available inline")
         require(other.get(url).status_code == 404, "Cross-account application PDF denied")
         if render_origin:
             with httpx2.Client(base_url=origin, follow_redirects=False, trust_env=False, timeout=15) as anonymous:
@@ -125,6 +131,37 @@ def web_pipeline(auth, workspaces, repo, accounts, fixture, interpreter, render_
         require(highlight.status_code == 200 and highlight.content.startswith(b"\x89PNG\r\n\x1a\n"),
                 "Confined exact citation preview")
         require(other.get(preview).status_code == 404, "Cross-account preview denied")
+        if qualified:
+            page = owner.get(f"{url}/pages/1/preview")
+            require(page.status_code == 200 and page.content.startswith(b"\x89PNG\r\n\x1a\n"),
+                    "Original page renders in the integrated reader")
+            second_pdf = synthetic_pdf(label="Replication staging fixture", padding_bytes=2_100_000)
+            response = owner.post(f"{base}/pdfs", content=second_pdf, headers=pdf_headers)
+            if response.status_code != 202:
+                raise AcceptanceFailure("Qualified PDF upload", "Application rejected the generated PDF above 2 MiB.",
+                                        status=response.status_code)
+            second = UUID(response.json()["id"])
+            deadline = monotonic() + 45
+            while True:
+                response = owner.get(f"{base}/pdfs/ingestion")
+                require(response.status_code == 200, "Second PDF ingestion status")
+                job = next((row for row in response.json()["jobs"] if row["document"] == str(second)), None)
+                require(job is not None and job["state"] != "failed", "Second PDF ingestion succeeded")
+                if job["state"] == "ready":
+                    break
+                require(monotonic() < deadline, "Second PDF ingestion finished within the deadline")
+                sleep(1)
+            response = owner.post(path, json={"query": "staging fixture"})
+            require(response.status_code == 200 and {row["document_id"] for row in response.json()} ==
+                    {str(document), str(second)}, "Multi-paper retrieval resolves both originals")
+            second_url = f"{base}/pdfs/{second}"
+            original = owner.get(second_url)
+            require(original.status_code == 200 and original.content == second_pdf
+                    and original.headers.get("content-disposition") == 'attachment; filename="document.pdf"',
+                    "Second PDF bytes preserved with download-only delivery")
+            require(other.get(second_url).status_code == 404, "Second PDF denied across accounts")
+            require(owner.delete(second_url).status_code == 204 and owner.get(second_url).status_code == 404,
+                    "Second PDF access revoked after deletion")
         report_url = None
         if saved_reports:
             collection = f"{base}/evidence-reports"
@@ -227,7 +264,8 @@ def cleanup_fixture_workspaces(auth, workspaces, repo, user, email, password):
             sign_out(auth, [session])
 
 
-def run(key, secret, sql, *, interpreter=None, render_origin=None, restart=None, hardened=False, saved_reports=False):
+def run(key, secret, sql, *, interpreter=None, render_origin=None, restart=None, hardened=False, saved_reports=False,
+        qualified=False):
     repo = PrivatePdfRepository(ORIGIN, key, secret)
     app = FastAPI()
     app.include_router(private_pdf_router(repo))
@@ -259,7 +297,8 @@ def run(key, secret, sql, *, interpreter=None, render_origin=None, restart=None,
         pipeline_workspace = None
         if render_origin or interpreter:
             pipeline_workspace = web_pipeline(auth, workspaces, repo, accounts, fixture, interpreter, render_origin,
-                                              restart=restart, hardened=hardened, saved_reports=saved_reports)
+                                              restart=restart, hardened=hardened, saved_reports=saved_reports,
+                                              qualified=qualified)
         with TestClient(app) as browser:
             with operation("Owner upload and range viewing"):
                 created = browser.post(base, headers=owner_headers | {"Content-Type": "application/pdf"}, content=fixture)
@@ -333,7 +372,10 @@ def main():
     parser.add_argument("--render-origin", type=disposable_render_origin)
     parser.add_argument("--hardened", action="store_true", help="Require the bounded cloud request and PDF headers.")
     parser.add_argument("--saved-reports", action="store_true", help="Check saved evidence reports and isolation.")
+    parser.add_argument("--qualified", action="store_true", help="Check the hosted 10 MiB profile with two generated PDFs.")
     options = parser.parse_args()
+    if options.qualified and not options.render_origin:
+        parser.error("--qualified requires --render-origin")
     if not sys.stdin.isatty() or not sys.stderr.isatty():
         raise SystemExit("Run in your terminal for hidden key prompts.")
     try:
@@ -354,7 +396,7 @@ select to_regclass('rpn_cloud.private_pdfs') is not null
         secret = getpass.getpass("Temporary staging backend key: ").strip()
         worker = os.environ.get("RPN_STAGING_PDFIUM_INTERPRETER")
         run(key, secret, sql, interpreter=Path(worker) if worker else None, render_origin=options.render_origin,
-            hardened=options.hardened, saved_reports=options.saved_reports)
+            hardened=options.hardened, saved_reports=options.saved_reports, qualified=options.qualified)
     except Exception as error:
         raise SystemExit("\n".join(failure_reports(error)) or f"Hosted acceptance stopped ({type(error).__name__}).") from None
 

@@ -110,3 +110,15 @@ The existing staging service now accepts supported born-digital PDFs up to 10 Mi
 The Unicode fix checks the exact UTF-16 code units and geometry exported by PDFium. It keeps verified source quotations, does not synthesize text for unmappable glyphs, and does not change prior successful manifests. All six licensed publisher samples now processed, including the previously rejected five-page PyNumDiff article and the 20-page PLOS article. A generated 10,371,924-byte PDF passed confined extraction. See the validation log for local measurements and the current hosted lifecycle status.
 
 For the next live Gemini check, use the existing command `python -m evaluation.cloud_gemini_acceptance` in a terminal. It asks for confirmation of a billing-disabled Gemini project and reads the key without echo. The three-call trial uses generated public text only. After that, the `qualified-gemini` build profile can opt in through Render's protected `RPN_STAGING_GEMINI_KEY` and `RPN_CLOUD_GEMINI_FREE_CONFIRMED=1` settings. Without opt-in it sends no Gemini traffic. The database caps requests to two across any rolling 60 seconds, 12 uses daily across the deployment, and four daily per account, with additional input/output unit limits and workspace checks. Exact vector search currently indexes up to 64 approved citations per workspace. Generation runs after eligible hybrid and adaptive retrieval. Private papers remain ineligible for Gemini processing because of the unpaid tier's data-use terms and the absence of a private-data egress policy. The active project-specific Google quota and credentials have not been verified. [Google Gemini pricing](https://ai.google.dev/gemini-api/docs/pricing) · [Gemini API rate limits](https://ai.google.dev/gemini-api/docs/rate-limits) · [Gemini data-use terms](https://ai.google.dev/gemini-api/terms)
+
+### Qualified upload replay
+
+The staging profile reports 10 MiB per PDF, up to 24 pages, and no approved hash requirement. The legacy fixture test and qualified test use different upload expectations. Use the qualified replay on staging with disposable test accounts:
+
+```bash
+python3 -m evaluation.private_pdf_delivery_acceptance \
+  --render-origin https://rpn-cloud-staging-34730be.onrender.com \
+  --qualified --hardened --saved-reports
+```
+
+The runner uses the existing scoped Management token setup and prompts for the publishable key and a temporary backend key in the terminal. It checks durable processing, PDF bytes, the page reader, an exact highlighted citation, isolation, report links and deletion. The qualified path also queues a second generated PDF above the former 2 MiB limit and requires evidence from both documents. This is an authored transport and isolation check. Repeat the browser journey with an authorized ordinary research PDF and two Google identities to verify real account use. The command above does not restart Render.

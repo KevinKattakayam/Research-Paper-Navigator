@@ -24,7 +24,13 @@ begin
     ) then
         return false;
     end if;
-    perform pg_advisory_xact_lock(hashtextextended('rpn_workspace_vectors:' || corpus_id::text,0));
+    -- Serialize growth of the shared consented index across workspaces.
+    perform pg_advisory_xact_lock(726746902);
+    if (select count(*) from rpn_cloud.fixture_vectors v where v.external_consent_at is not null) >= 4096
+        and not exists (select 1 from rpn_cloud.fixture_vectors v where v.workspace_id = corpus_id
+                        and v.citation_id = source_id and v.external_consent_at is not null) then
+        return false;
+    end if;
     if (select count(*) from rpn_cloud.fixture_vectors v where v.workspace_id = corpus_id) >= 64
         and not exists (select 1 from rpn_cloud.fixture_vectors v
                         where v.workspace_id = corpus_id and v.citation_id = source_id) then

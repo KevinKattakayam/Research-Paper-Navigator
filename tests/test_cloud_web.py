@@ -659,3 +659,29 @@ def test_research_desk_compares_exact_hosted_evidence_and_rejects_foreign_paper(
         assert opted_in.json()["evidence"][0]["id"] == left["evidence"]["passage_id"]
         other = {"Origin": ORIGIN, "X-RPN-CSRF": sign_in(client, "b@example.test").json()["csrf"]}
         assert client.post(route + "/reporting-comparison", json={"paper_ids": identities}, headers=other).status_code == 404
+
+
+def test_staging_provider_trial_is_limited_to_configured_identity():
+    class IndependentAuth(Auth):
+        def sign_in(self, email, password):
+            result = super().sign_in(email, password)
+            return CloudSession(UUID(int=2), result.access_token, result.refresh_token) if email.startswith("b@") else result
+
+    workspaces = Workspaces()
+    workspaces.search_evidence = lambda *args: []
+    provider = SimpleNamespace()
+    app = create_cloud_app(IndependentAuth(), workspaces, Pdfs(), origin=ORIGIN, lexical_enabled=True,
+                           research_provider=provider, research_test_users={UUID(int=1)})
+    base = f"/api/cloud/workspaces/{WORKSPACE}"
+    with TestClient(app, base_url=ORIGIN) as client:
+        assert not client.get("/api/cloud/capabilities").json()["gemini"]
+        other = sign_in(client, "b@example.test")
+        headers = {"Origin": ORIGIN, "X-RPN-CSRF": other.json()["csrf"]}
+        assert not client.get("/api/cloud/capabilities").json()["gemini"]
+        assert client.post(f"{base}/embeddings", json={"citation_id": "a" * 64 + ".100.1",
+                           "allow_external": True}, headers=headers).status_code == 404
+        answer = client.post(f"{base}/research-assistant", json={"query": "fixture", "allow_external": True},
+                             headers=headers)
+        assert answer.status_code == 200 and answer.json()["mode"] == "evidence"
+        sign_in(client)
+        assert client.get("/api/cloud/capabilities").json()["gemini"]
