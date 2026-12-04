@@ -67,7 +67,11 @@ test "$(sort "$claims/first" "$claims/second" | paste -sd ' ')" = 'f t'
     -f /rpn-tests/cloud_ai_hybrid_budget.sql \
     -f /rpn-tests/cloud_pdf_capacity.sql \
     -f /rpn-sql/proposals/202612030019_cloud_research_sources.sql \
-    -f /rpn-tests/cloud_research_sources.sql \
-    -f /rpn-sql/proposals/202612030020_consent_scoped_workspace_vectors.sql \
+    -f /rpn-tests/cloud_research_sources.sql >/dev/null
+pending=$("${pg[@]}" -Atf /rpn-sql/checks/cloud_workspace_vectors.sql)
+[[ "$pending" == *'|t|0|f|0|t|t' ]]
+"${pg[@]}" -f /rpn-sql/proposals/202612030020_consent_scoped_workspace_vectors.sql \
     -f /rpn-tests/cloud_workspace_vectors.sql >/dev/null
+installed=$("${pg[@]}" -Atf /rpn-sql/checks/cloud_workspace_vectors.sql)
+[[ "$installed" == *'|t|2|t|2|t|t' ]]
 printf 'Private PDF database acceptance passed.\n'

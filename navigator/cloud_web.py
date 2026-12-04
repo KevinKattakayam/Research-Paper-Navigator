@@ -113,7 +113,7 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                      ingestion_enabled=False, allowed_upload_hashes=frozenset(), preview_interpreter=None,
                      research_provider=None, saved_reports_enabled=False, inline_pdf_hashes=None,
                      oauth_providers=(), guest_snapshot=None, account_entry=False, qualified_uploads=False,
-                     research_desk=False):
+                     research_desk=False, research_test_users=None):
     address = urlsplit(origin)
     if address.scheme != "https" or not address.hostname or origin != f"https://{address.netloc}" or address.username:
         raise ValueError("Set the exact HTTPS application origin.")
@@ -241,6 +241,13 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
         session = current(request)
         return session.provider.access_token if session else None
 
+    def can_use_research_provider(request):
+        session = current(request)
+        return research_provider is not None and (
+            research_test_users is None
+            or (session is not None and session.provider.user_id in research_test_users)
+        )
+
     @app.get("/")
     async def index():
         return HTMLResponse(landing)
@@ -365,13 +372,13 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
         return JSONResponse({"csrf": session.csrf} if session else {"csrf": None})
 
     @app.get("/api/cloud/capabilities")
-    async def capabilities():
+    async def capabilities(request: Request):
         return {"discovery": discovery is not None, "lexical": lexical_enabled, "ingestion": ingestion_enabled,
                 "fixture_uploads": ingestion_enabled and bool(allowed_upload_hashes),
                 "pdf_upload": {"max_bytes": max_pdf_bytes, "max_pages": 24 if qualified_uploads else 12,
                                "approved_files_only": not qualified_uploads}
                 if uploads_enabled else None,
-                "citation_preview": preview_interpreter is not None, "gemini": research_provider is not None,
+                "citation_preview": preview_interpreter is not None, "gemini": can_use_research_provider(request),
                 "pdf_reader": preview_interpreter is not None, "research_desk": research_desk,
                 "saved_reports": saved_reports_enabled, "oauth_providers": oauth_providers,
                 "guest_available": guest_available, "paper_library": pdf_repository is not None,
@@ -527,7 +534,8 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
         async def research_assistant(request: Request, workspace: UUID, data: ResearchQuestion):
             if not data.query.strip():
                 raise HTTPException(422, "Enter a research question.")
-            if data.allow_external and research_provider is not None and not data.document_ids:
+            external = data.allow_external and can_use_research_provider(request)
+            if external and not data.document_ids:
                 raise HTTPException(422, "Select the papers whose non-confidential excerpts may be sent to Gemini.")
             if data.document_ids:
                 if not research_desk:
@@ -536,7 +544,7 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                                                 workspace, data.query.strip(), data.document_ids)
             else:
                 evidence = await workspace_call(request, workspaces.search_evidence, workspace, data.query)
-            if not data.allow_external or research_provider is None:
+            if not external:
                 return {"mode": "evidence", "answer": "", "evidence": evidence,
                         "evidence_state": evidence_state(evidence)}
             retrieval = "adaptive_lexical" if data.retrieval == "adaptive" and len(evidence) >= 3 else "lexical"
@@ -597,6 +605,8 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
         if research_provider is not None:
             @app.post("/api/cloud/workspaces/{workspace}/embeddings")
             async def index_evidence(request: Request, workspace: UUID, data: EmbeddingRequest):
+                if not can_use_research_provider(request):
+                    raise HTTPException(404, "External indexing is unavailable.")
                 if not data.allow_external or CITATION_ID.fullmatch(data.citation_id) is None:
                     raise HTTPException(422, "Explicitly approve external processing of a valid citation.")
                 citation = await workspace_call(request, workspaces.citation, workspace, data.citation_id)
@@ -706,7 +716,16 @@ def staging_app():
     pdfs = PrivatePdfRepository(origin, publishable, secret,
                                 max_pdf_bytes=QUALIFIED_PDF_BYTES if qualified_uploads else MAX_PDF_BYTES)
     research = None
+    research_test_users = None
     if os.environ.get("RPN_CLOUD_GEMINI_FREE_CONFIRMED") == "1":
+        try:
+            research_test_users = frozenset(
+                UUID(value.strip()) for value in os.environ.get("RPN_STAGING_GEMINI_TEST_USER_IDS", "").split(",")
+            )
+        except ValueError:
+            raise ValueError("Configure verified staging Gemini test identities.") from None
+        if len(research_test_users) > 4:
+            raise ValueError("The hosted Gemini trial supports at most four verified test identities.")
         research = CloudGemini(os.environ["RPN_STAGING_GEMINI_KEY"], pdfs.reserve_cloud_ai)
     return create_cloud_app(SupabaseAuth(origin, publishable), SupabaseWorkspaces(origin, publishable),
                             pdfs, origin=os.environ["RPN_CLOUD_WEB_ORIGIN"],
@@ -719,7 +738,8 @@ def staging_app():
                             oauth_providers=tuple(filter(None, os.environ.get("RPN_CLOUD_OAUTH_PROVIDERS", "").split(","))),
                             guest_snapshot=Path("/guest-snapshot")
                             if os.environ.get("RPN_CLOUD_GUEST_LINK_ENABLED") == "1" else None,
-                            qualified_uploads=qualified_uploads, research_desk=os.environ.get("RPN_RESEARCH_DESK") == "1")
+                            qualified_uploads=qualified_uploads, research_desk=os.environ.get("RPN_RESEARCH_DESK") == "1",
+                            research_test_users=research_test_users)
 
 
 def workspace_release_app():

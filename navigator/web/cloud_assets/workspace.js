@@ -125,6 +125,8 @@ function showSession(signedIn) {
     byId("workspace-selector").open = false;
   }
   if (!signedIn) {
+    byId("evidence-form").reset();
+    setResearchAvailability(false);
     closeReader();
     clearDesk();
     libraryRequest += 1;
@@ -142,6 +144,15 @@ function showSession(signedIn) {
     byId("workspace-title").textContent = "Research dashboard";
     byId("workspace-detail").hidden = true;
   }
+}
+
+function setResearchAvailability(enabled) {
+  capabilities.gemini = enabled;
+  byId("external-research").hidden = !enabled;
+  byId("research-mode").hidden = !enabled;
+  byId("assistant-mode").textContent = enabled
+    ? "Search stored evidence or ask Gemini about public excerpts from selected papers."
+    : "Keyword search across this workspace’s indexed passages.";
 }
 
 function closeReader() {
@@ -631,6 +642,7 @@ for (const provider of ["google", "github"]) {
 submit(login, async (credentials) => {
   try {
     ({csrf} = await api("/sign-in", "POST", credentials));
+    setResearchAvailability((await api("/capabilities")).gemini === true);
     showSession(true);
     await dashboard();
   } finally {
@@ -962,8 +974,7 @@ try {
   toolLinks.find((link) => link.hash === "#evidence-search").hidden = !capabilities.lexical;
   toolLinks.find((link) => link.hash === "#numerical-verification").hidden = !capabilities.lexical;
   toolLinks.find((link) => link.hash === "#evidence-reports").hidden = !capabilities.saved_reports;
-  byId("external-research").hidden = !capabilities.gemini;
-  byId("research-mode").hidden = !capabilities.gemini;
+  setResearchAvailability(capabilities.gemini === true);
   byId("ingestion-status").hidden = !capabilities.ingestion;
   const uploadsAvailable = capabilities.pdf_upload || capabilities.fixture_uploads;
   uploadForm.hidden = !uploadsAvailable;
@@ -975,9 +986,6 @@ try {
   byId("processing-metric").hidden = !capabilities.ingestion;
   for (const shortcut of document.querySelectorAll("[data-needs]")) {
     shortcut.hidden = !capabilities[shortcut.dataset.needs];
-  }
-  if (capabilities.gemini) {
-  byId("assistant-mode").textContent = "Search stored evidence. Gemini can analyze verified excerpts from papers you select after you accept Google's free-tier data terms.";
   }
   showTool();
   if (csrf) await dashboard();
