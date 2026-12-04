@@ -2,7 +2,7 @@
 
 The table tracks the new application. Legacy behavior is documented in the audit. A feature marked partial has a working subset with listed gaps. See `VALIDATION_LOG.md` for commands and observed results.
 
-Latest candidate addendum: the local build now shows distinct non-secret Gemini gate reasons, document-level lexical intent expansion, and direct assistant-vs-evidence mode selection. Candidate route suite: 30 passed, 1 production-image-incompatible synthetic guest seeder test deselected. This candidate is not yet confirmed on staging; anonymous live capabilities still show the older image contract. No authenticated live Gemini or hosted PDF journey is claimed.
+Latest release addendum: these fixes are deployed on staging image `sha256:8001a441…`; hosted JS/CSS hashes match the committed bundle, and anonymous capabilities report the safe `sign_in_required` Gemini status. Candidate route suite: 30 passed, 1 production-image-incompatible synthetic guest seeder test deselected. Authenticated account eligibility, live Gemini and hosted PDF journeys remain unverified.
 
 | Capability | Status | Acceptance criteria | Dependencies | Test evidence and known limitations |
 | --- | --- | --- | --- | --- |
