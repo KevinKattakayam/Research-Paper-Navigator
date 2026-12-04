@@ -29,7 +29,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from navigator.cloud_auth import OAUTH_PROVIDERS, OPAQUE_TOKEN, CloudAuthUnavailable, CloudSession, SupabaseAuth
 from navigator.cloud_account import account_page
 from navigator.cloud_discovery import CloudDiscovery
-from navigator.cloud_gemini import APPROVED_PDF_HASH, CloudGemini, allows_external_evidence
+from navigator.cloud_gemini import CloudGemini, allows_external_evidence
 from navigator.cloud_ingestion import (
     ConfinedExtractionFailed, process_ingestion_job, render_document_page, render_stored_citation,
 )
@@ -373,7 +373,6 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                 if uploads_enabled else None,
                 "citation_preview": preview_interpreter is not None, "gemini": research_provider is not None,
                 "pdf_reader": preview_interpreter is not None, "research_desk": research_desk,
-                "gemini_fixture": APPROVED_PDF_HASH if research_provider is not None else None,
                 "saved_reports": saved_reports_enabled, "oauth_providers": oauth_providers,
                 "guest_available": guest_available, "paper_library": pdf_repository is not None,
                 "account_entry": account_entry}
@@ -523,11 +522,11 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
         async def research_assistant(request: Request, workspace: UUID, data: ResearchQuestion):
             if not data.query.strip():
                 raise HTTPException(422, "Enter a research question.")
+            if data.allow_external and research_provider is not None and not data.document_ids:
+                raise HTTPException(422, "Select the papers whose non-confidential excerpts may be sent to Gemini.")
             if data.document_ids:
                 if not research_desk:
                     raise HTTPException(422, "Source selection is unavailable.")
-                if data.allow_external:
-                    raise HTTPException(422, "Use private evidence search for a selected source set.")
                 evidence = await workspace_call(request, workspaces.search_selected_evidence,
                                                 workspace, data.query.strip(), data.document_ids)
             else:
@@ -543,10 +542,12 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                     if actor is None:
                         raise HTTPException(401, "Sign in to continue.")
                     vector = await run_in_threadpool(lambda: research_provider.embed(
-                        actor, workspace, data.query, purpose="query", consent=True,
+                        actor, workspace, data.query, purpose="query", consent=data.allow_external,
                     ))
-                    rows = await run_in_threadpool(pdf_repository.search_fixture_vectors, actor, workspace, vector)
-                    dense = [row for row in rows if allows_external_evidence(row)]
+                    rows = await run_in_threadpool(
+                        pdf_repository.search_workspace_vectors, actor, workspace, vector, data.document_ids,
+                    )
+                    dense = [row for row in rows if allows_external_evidence(row, consent=data.allow_external)]
                     semantic_results = len(dense)
                     if data.retrieval == "dense":
                         return {"mode": "evidence", "answer": "", "evidence": dense,
@@ -560,7 +561,7 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                 except (DeliveryUnavailable, ProviderFailure, ValueError):
                     return {"mode": "evidence", "answer": "", "evidence": evidence,
                             "external_unavailable": True, "retrieval": "lexical"}
-            answer_sources = [row for row in evidence if allows_external_evidence(row)][:6]
+            answer_sources = [row for row in evidence if allows_external_evidence(row, consent=data.allow_external)][:6]
             result = {"mode": "evidence", "answer": "", "evidence": evidence,
                       "retrieval": retrieval, "semantic_results": semantic_results}
             if not answer_sources:
@@ -571,7 +572,7 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                 if actor is None:
                     raise HTTPException(401, "Sign in to continue.")
                 answer = await run_in_threadpool(lambda: research_provider.answer(
-                    actor, workspace, data.query, answer_sources, consent=True,
+                    actor, workspace, data.query, answer_sources, consent=data.allow_external,
                 ))
             except (DeliveryUnavailable, ProviderFailure, ValueError):
                 return result | {"external_unavailable": True}
@@ -583,26 +584,30 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
 
         if research_provider is not None:
             @app.post("/api/cloud/workspaces/{workspace}/embeddings")
-            async def index_fixture(request: Request, workspace: UUID, data: EmbeddingRequest):
+            async def index_evidence(request: Request, workspace: UUID, data: EmbeddingRequest):
                 if not data.allow_external or CITATION_ID.fullmatch(data.citation_id) is None:
-                    raise HTTPException(422, "Approve external processing of a valid fixture citation.")
+                    raise HTTPException(422, "Explicitly approve external processing of a valid citation.")
                 citation = await workspace_call(request, workspaces.citation, workspace, data.citation_id)
-                if citation is None or not allows_external_evidence(citation):
-                    raise HTTPException(404, "An approved public fixture citation was not found.")
+                if citation is None or not allows_external_evidence(citation, consent=data.allow_external):
+                    raise HTTPException(404, "A verified citation in this workspace was not found.")
                 try:
                     actor = await run_in_threadpool(pdf_repository.identity, token(request))
                     if actor is None:
                         raise HTTPException(401, "Sign in to continue.")
                     vector = await run_in_threadpool(lambda: research_provider.embed(
-                        actor, workspace, citation.quote, purpose="document", consent=True,
+                        actor, workspace, citation.quote, purpose="document", consent=data.allow_external,
                     ))
-                    stored = await run_in_threadpool(pdf_repository.store_fixture_vector, actor, workspace, citation.id, vector)
+                    stored = await run_in_threadpool(
+                        lambda: pdf_repository.store_workspace_vector(
+                            actor, workspace, citation.id, vector, consent=data.allow_external,
+                        )
+                    )
                 except ProviderBudgetExceeded:
                     raise HTTPException(429, "External embedding budget is exhausted or cooling down.") from None
                 except (DeliveryUnavailable, ProviderFailure, ValueError):
                     raise HTTPException(503, "External embedding is temporarily unavailable.") from None
                 if not stored:
-                    raise HTTPException(409, "The citation changed or the fixture index is full.")
+                    raise HTTPException(409, "The citation changed or this workspace's semantic index is full.")
                 return Response(status_code=204)
 
     if preview_interpreter is not None:
