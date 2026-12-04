@@ -1,5 +1,7 @@
 # Hosted Gemini and private-paper acceptance
 
+> **Acceptance paused.** On December 5, 2026, the existing Render Singapore Free service received Google's unsupported-location response even for a minimal text request. Keep this procedure for after a server-side minimal and cited synthetic request both pass. No owner retest or credential change is requested.
+
 This procedure uses the staging account already signed in by the workspace owner. It does not require sharing an account identifier, browser data, research text, or credentials. Record only the outcome fields at the end.
 
 ## Safety and budget
