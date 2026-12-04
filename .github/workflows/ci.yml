@@ -19,7 +19,7 @@ jobs:
       - run: python -m pip check
       - run: env -u RPN_TEST_TESSDATA -u RPN_OCR_LANGUAGE -u RPN_EMBEDDING_MODEL -u RPN_OPENAI_API_KEY -u RPN_RESEARCH_MODEL -u RPN_RESEARCH_OPENAI_API_KEY python -m pytest -q
       - run: |
-          for asset in navigator/web/assets/*.js; do
+          for asset in navigator/web/assets/*.js navigator/web/cloud_assets/*.js; do
             node --check "$asset" || exit 1
           done
       - run: python -m pip install playwright==1.57.0

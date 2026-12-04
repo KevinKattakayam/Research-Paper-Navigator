@@ -7,6 +7,9 @@ __pycache__/
 !.env.example
 .rpn-data/
 .rpn-auth/
+.rpn-backups/
+playwright-report/
+test-results/
 chromadb/
 figures/
 sample_papers/
@@ -16,6 +19,13 @@ sample_papers/
 *.sqlite-*
 *.db
 *.db-*
+*.dump
+*.sql.gz
+*.sqlite-journal
+*.pem
+*.key
+*.p12
+*.pfx
 *.gguf
 *.safetensors
 *.onnx

@@ -1,6 +1,7 @@
 """Read local Git objects and report only aggregate privacy signals."""
 
 import argparse
+import hashlib
 import json
 import re
 import sqlite3
@@ -21,6 +22,18 @@ TOKENS = {
 EMAIL = re.compile(rb"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
 MODEL_SUFFIX = {".gguf", ".safetensors", ".onnx", ".pth", ".pt", ".ckpt"}
 DB_SUFFIX = {".sqlite", ".sqlite3", ".db"}
+APPROVED_IMAGES = {
+    "docs/workspace.png": "c2bab0fd234444a18aaa84e5772600ed3c389a038c6641dfbb630589f2897422",
+    "docs/screenshots/fixture-academic-discovery.webp": "cfd4e92552f3f0f5e13cd3ca021ac02562fc01bdd2b6c598759460d63c1984bd",
+    "docs/screenshots/fixture-comparison.webp": "e922439151e3288d1adf035786039fa6412deb197d5bac8eff55eeba9cac739e",
+    "docs/screenshots/fixture-desktop-dashboard.webp": "7e6da9ea2caa270105df7d41482ec6c835719fe13b4df7be8149c58d28a08ee8",
+    "docs/screenshots/fixture-evidence-and-citation.webp": "93c84521f672e672676a6a63261ceae7e3fab2fc32f17afefb27cb5abe39c2d3",
+    "docs/screenshots/fixture-mobile-dashboard.webp": "4f06e6dff1ba946caace86f9128d086a4c5d71fa30ab9b6f93a42825bbb01067",
+    "docs/screenshots/fixture-paper-library.webp": "8f4cc0210edc03028d2ab4ac832a53dad88b0ae48f67e3e9667752069df22b39",
+    "docs/screenshots/production-landing.webp": "9e5d62d3e9e970569fa0e7b9513479b3527e9ac85d91c980db1772c762c78daa",
+    "docs/screenshots/staging-create-account.webp": "e6cb7edad8d8840c42c022ca321d8b4e0387a8794c1c42341c423f0f5ccb3971",
+    "navigator/web/cloud_assets/preview.webp": "b57dc4ad5e146b52542d4de78edd707979969010a0bfc63d2750f0b19e7787ce",
+}
 
 
 def git(*args, data=None):
@@ -114,12 +127,15 @@ def scan_package(root):
                 or (path.name.startswith(".env") and path.name != ".env.example")):
             findings["unapproved_file_types"] += 1
             continue
-        if relative == Path("docs/workspace.png"):
-            continue
         if path.stat().st_size > LIMIT:
             findings["large_unreviewed_files"] += 1
             continue
         content = path.read_bytes()
+        expected_image = APPROVED_IMAGES.get(relative.as_posix())
+        if expected_image is not None:
+            if hashlib.sha256(content).hexdigest() != expected_image:
+                findings["reviewed_image_hash_mismatch"] += 1
+            continue
         if b"\x00" in content:
             findings["unreviewed_binary_files"] += 1
             continue

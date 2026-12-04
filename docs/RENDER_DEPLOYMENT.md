@@ -1,4 +1,6 @@
-# Render Free portfolio deployment
+# Render Free deployment
+
+The existing production service serves the public landing and account availability pages. The separate staging service runs Google OAuth, private workspace APIs and the qualified research desk with the 10 MiB upload profile. Guest routes are disabled on both current services. The demo profiles below document historical build and rollback options. [Demo design](RENDER_WORKSPACE_PARITY.md) · [Cloud acceptance](CLOUD_PRODUCT_ACCEPTANCE.md) · [Current digests](VALIDATION_LOG.md)
 
 Deploy one image-backed Docker web service built from the history-free V2 source candidate. FastAPI serves the demo UI, SQLite-backed evidence search and report downloads from the same origin. The existing local Docker command, Compose configuration, database, authenticated workspace mode and research API remain available for persistent operation. A Vercel Hobby portfolio needs only a link to the verified Render HTTPS URL.
 

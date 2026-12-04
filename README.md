@@ -1,218 +1,148 @@
 # Research Paper Navigator
 
-Research Paper Navigator is a local research workspace for building a PDF corpus and tracing retrieved passages back to their source pages. The V2 foundation connects a browser workspace, a persistent corpus, and a deterministic retrieval baseline. It runs on CPU without model downloads or API credentials.
+Research Paper Navigator is an evidence-first workspace for researchers, students, and engineers reviewing scientific literature. Import PDF papers, search their native text, and inspect the exact quotation, page, and source region behind an answer or report.
 
-![Evidence workspace with synthetic PDF fixtures and a highlighted source citation](docs/workspace.png)
+The project separates extraction, retrieval, scientific checks, and researcher review. Local research tools can run without API credentials. External inference is optional and subject to source eligibility, explicit consent, and request budgets.
+
+[Production landing page](https://research-paper-navigator-jj1u.onrender.com/) · [Authenticated staging workspace](https://rpn-cloud-staging-34730be.onrender.com/workspace) · [Architecture](docs/ARCHITECTURE.md) · [Feature implementation map](docs/HOSTED_RESEARCH_IMPLEMENTATION_MAP.md)
+
+## Release status
+
+| Environment | Available and verified | Limits and work in progress |
+| --- | --- | --- |
+| Production | Public landing page, Sign In and Create Account entry pages, guest routes disabled | Google registration and the private research workspace have yet to be enabled on production. |
+| Staging | Google entry, persistent private workspace creation, qualified upload configuration, PDF reader and citation previews, scoped lexical evidence search, discovery, reporting comparison, and saved evidence reports. The public routes and anonymous-denial checks passed on the deployed desk. | A real Google sign-in and workspace creation were confirmed. Signed-in acceptance of ordinary PDF upload, recovery, and isolation with a second Google identity remains open. Gemini is disabled. |
+| Local V2 | SQLite corpus, confined native parsing, durable uploads, BM25, exact citation and table inspection, authenticated workspace mode, and the advanced scientific tools below | Deterministic and mocked-provider tests cover different feature paths. Representative scientific accuracy and live provider behavior are unmeasured. |
+
+Staging's qualified PDF profile accepts born-digital files up to 10 MiB and 24 pages. Capacity is capped at 16 live PDFs or 48 MiB per account and 64 PDFs or 128 MiB across the deployment, whichever comes first. Native extraction can reject unsupported layouts or oversized evidence. Free-tier deployment can cold-start and has shared egress and capacity limits. [Cloud acceptance and capacity](docs/CLOUD_PRODUCT_ACCEPTANCE.md)
+
+## What it does
+
+| Capability | Implementation and deployment |
+| --- | --- |
+| Private research workspace | Staging uses Google OAuth through Supabase Auth and workspace row-level security. Authenticated local mode uses provisioned accounts and isolated corpus databases. |
+| PDF ingestion and citations | Content fingerprints, durable jobs, source passages, page-local coordinates, reader and exact highlights. Local PyMuPDF adds native structure, table and figure candidates. Attached evidence remains tied to its source. |
+| Evidence retrieval and discovery | Local SQLite FTS5 BM25 and adaptive retrieval. Staging runs indexed PostgreSQL lexical search and source filters, with consent-gated Crossref and arXiv discovery. Discovery UI tests use a fixture transport. |
+| Reproducibility and numbers | Staging compares provisional reporting signals side by side and links them to quotations. Its numerical panel transcribes values from verified passages. Local tools persist rubric reviews and run traceable calculations. |
+| Scientific analysis | Local modules cover claim extraction and review, evidence graphs, contradictions, gaps and counterexamples, synthesis, conclusion stress testing, experiment plans, dependency analysis and systematic reviews. Provider-assisted paths have mocked tests. Most modules still need a hosted persistence and interface port. |
+| Durable research outputs | Local workflows, report revisions, source-deletion checks and Markdown, HTML, JSON, CSV, BibTeX and RIS exports. Staging saves evidence reports with source links and JSON export. |
+| External AI | Optional OpenAI adapters locally. The staging Gemini adapter supports bounded generation and approved-source embeddings with dense, hybrid and adaptive routing. Live Gemini, live embeddings and persistent chats are pending. |
+
+## Screenshots
+
+The landing and account images are hosted Chromium captures. The workspace screenshots are actual local Chromium runs with authored paper text and fixture data. Discovery results in the screenshots use a mocked transport.
+
+![Three-panel research workspace with source selection, a quotation, and its exact highlight](docs/screenshots/fixture-evidence-and-citation.webp)
+
+[Production landing](docs/screenshots/production-landing.webp) · [Staging Google account entry](docs/screenshots/staging-create-account.webp) · [Dashboard](docs/screenshots/fixture-desktop-dashboard.webp) · [Paper library](docs/screenshots/fixture-paper-library.webp) · [Academic discovery](docs/screenshots/fixture-academic-discovery.webp) · [Reporting comparison](docs/screenshots/fixture-comparison.webp) · [Mobile dashboard](docs/screenshots/fixture-mobile-dashboard.webp)
+
+## Architecture
+
+```mermaid
+flowchart LR
+    B["Browser · HTML, CSS, native JavaScript"]
+    A["Supabase Auth · Google OAuth on staging"]
+    P["Render production · public landing"]
+    F["Render staging · FastAPI"]
+    S["Supabase PostgreSQL · signed user and workspace RLS"]
+    Q["Private PDF bytes and durable jobs"]
+    W["Confined PDFium worker · exact text and geometry"]
+    I["Evidence index · PostgreSQL lexical rank"]
+    R["Scoped retrieval and citation resolution"]
+    C["Crossref and arXiv · opt-in discovery"]
+    G["Gemini and embeddings · disabled on staging"]
+    M["Reporting comparison · shared rubric"]
+    O["Saved evidence reports · JSON export"]
+    L["Local FastAPI · SQLite FTS5 and PyMuPDF"]
+    T["Local scientific engine, workflows and report revisions"]
+
+    B --> P
+    B --> F
+    F --> A
+    F --> S
+    S --- Q
+    Q --> W
+    W --> I
+    I --> R
+    R --> F
+    R --> M
+    R --> O
+    F --> C
+    R -. "optional, budgeted" .-> G
+    B --> L
+    L --> T
+```
+
+The hosted catalogue and research endpoints use signed user sessions. A dedicated backend path handles PDF bytes and worker operations. The current staging byte path uses a server-held Supabase role, and a production credential with independently verified narrower access is a release gate. The hosted original remains private, and citation page renders stay within the worker and origin.
+
+### Research methodology
+
+1. Validate and fingerprint a PDF. Queue a bounded ingestion job and retain its status in the workspace.
+2. Extract native text and layout. Preserve the original bytes, deterministic passage IDs, one-based pages, exact quotation text, and page-space boxes.
+3. Rank passages within the selected corpus. Local BM25 and hosted PostgreSQL lexical ranking are separate baselines. Apply source selection before hosted lexical ranking.
+4. Show quotations and their source highlights, then apply task-specific analysis. A reporting signal is provisional and missing signals reflect sampled text.
+5. Save source references with findings. Preserve revisions and dependency links where supported, and prevent deleted evidence from reappearing in later report exports.
 
 ## Run locally
 
-Python 3.12 and SQLite with FTS5 are required. The supported native PDF worker requires Linux with Landlock ABI 4 or later and libseccomp 2. The Docker image supplies libseccomp and uses the host kernel. The dependency lock was verified on Linux. The V2 runtime has no local AI inference stack. The legacy `requirements.txt` is historical. Install `requirements.lock` for V2.
+The V2 runtime uses Python 3.12, SQLite with FTS5, FastAPI and Uvicorn. Native PDF parsing uses PyMuPDF locally and pypdfium2/PDFium with Pillow in the cloud profile. Docker uses a non-root user. The supported Linux parser needs Landlock ABI 4 or later and libseccomp. The historical `src/` code and `requirements.txt` are outside the V2 runtime. [Runtime and operational requirements](docs/OPERATIONS.md)
+
+The public GitHub default branch is currently the legacy baseline. These instructions require an authorized checkout of the V2 development branch. The publication audit explains why the branch is currently local.
 
 ```bash
+git clone https://github.com/KevinKattakayam/Research-Paper-Navigator.git
+cd Research-Paper-Navigator
+# When V2 is available in your checkout
+git switch development/research-intelligence-v2
 python3.12 -m venv .venv
 .venv/bin/python -m pip install --only-binary=:all: -r requirements.lock
 .venv/bin/python -m uvicorn navigator.api:app --host 127.0.0.1 --port 8000 --no-access-log --limit-concurrency 24
 ```
 
-Open [the local workspace](http://127.0.0.1:8000). Import up to four PDFs per batch, choose all or selected papers, and search for keywords. Open a result to view the cited passage outlined on the PDF page. Files with identical bytes share one paper record. The workspace displays pages without extractable text and reports individual failures within a batch. Choose **Queue PDFs** to track work in the ingestion panel, cancel active jobs, and retain job state across restarts.
+Open [the local workspace](http://127.0.0.1:8000). Upload PDFs, find a passage, then open its source highlight. The database is initialized at `.rpn-data/corpus.sqlite3` unless `RPN_DATABASE_PATH` is set. Use `docker compose up --build --wait` as an alternative. Compose binds to loopback and stores data in its `navigator-data` volume. See the [security audit](docs/SECURITY_AUDIT.md) before exposing any authenticated deployment.
 
-Use **Literature** for discovery and systematic review, **Scientific analysis** to search and compare evidence, **Research design** for gaps and experiment planning, and **Research outputs** for workflows and cited reports. The paper selection and source inspector remain available between stages. **Settings** shows provider availability and configured usage limits. The screenshot above uses generated PDFs in the credential-free mode.
+### Optional cloud configuration
 
-The database defaults to `.rpn-data/corpus.sqlite3`. Set `RPN_DATABASE_PATH` before startup to use a different private path. Follow the verified [backup, restore and upgrade procedure](docs/OPERATIONS.md). To troubleshoot startup, check write permissions to the database directory and run `.venv/bin/python -m pip check`. Check `/readyz` for database readiness.
+Copy `.env.example` to `.env` for Compose if you need optional settings. For a shell-launched server, export only the settings you need. Keep private values out of Git. Local SQLite schema initialization and hosted PostgreSQL migrations are separate. Use the reviewed migration and deployment runbooks on an existing Supabase project. Keep the exact HTTPS origin and OAuth callbacks configured. For the qualified cloud profile, `RPN_CLOUD_WEB_ORIGIN`, `RPN_STAGING_SUPABASE_URL`, `RPN_STAGING_SUPABASE_PUBLISHABLE_KEY`, and the protected staging backend key are configured on Render. URLs should use placeholders such as `https://research.example` and `https://PROJECT_REF.supabase.co` in shared config. Leave provider keys unset by default. [Supabase staging](docs/SUPABASE_STAGING.md) · [Render deployment](docs/RENDER_DEPLOYMENT.md) · [Google signup](docs/PUBLIC_SIGNUP.md)
 
-### Optional OCR for scanned PDFs
-
-Install local Tesseract language data, for example `tesseract-ocr-eng` on Debian or Ubuntu, then set `RPN_OCR_LANGUAGE` and `TESSDATA_PREFIX` when starting the app. Use the directory reported by `tesseract --list-langs`. This example uses the Linux path verified in development.
+### Tests
 
 ```bash
-RPN_OCR_LANGUAGE=eng TESSDATA_PREFIX=/usr/share/tesseract-ocr/5/tessdata \
-  .venv/bin/python -m uvicorn navigator.api:app --host 127.0.0.1 --port 8000 --no-access-log --limit-concurrency 24
+.venv/bin/python -m pip install --only-binary=:all: -r requirements-dev.lock
+env -u RPN_TEST_TESSDATA -u RPN_OCR_LANGUAGE .venv/bin/python -m pytest -q
+bash tests/postgres/run_private_pdf_delivery_test.sh
 ```
 
-New uploads can use OCR on up to ten image pages per paper that have no extractable text. The workspace labels OCR transcriptions and highlights their source regions. Check the page image before using an OCR result as evidence. Already imported PDFs retain their existing index when the setting changes. Recognition remains unverified with the current worker confinement.
+The PostgreSQL script uses a disposable local Docker database and a cached `postgres:16` image. Browser tests use Playwright and Chromium. The test workflow documents the optional dependency and browser install. [CI workflow](.github/workflows/ci.yml) · [Validation commands and results](docs/VALIDATION_LOG.md)
 
-## Run with Docker Compose
+## Evaluation
 
-```bash
-docker compose up --build --wait
-```
-
-Compose publishes the same application on `127.0.0.1:8000` and persists the database in the `navigator-data` volume. The container runs as a non-root user.
-
-## Authenticated workspaces
-
-Trusted local mode remains the default for a single researcher on loopback. Use authenticated mode for shared deployment. The service requires a canonical HTTPS origin and an operator-provisioned account registry.
-
-```bash
-.venv/bin/python -m navigator.admin --root .rpn-auth init
-.venv/bin/python -m navigator.admin --root .rpn-auth add-user researcher
-.venv/bin/python -m navigator.admin --root .rpn-auth create-workspace researcher "Calibration study"
-```
-
-The last command prints the workspace ID. Provision additional accounts with `add-user`, then use `grant-member WORKSPACE_ID USERNAME` to share a workspace. Owners and members can upload, analyze, review, export and remove shared research data. An owner is required for external requests and external workflow approval. The operator can revoke membership, disable an account or suspend a workspace using `navigator.admin --help`. Restart the deployment after provisioning a new workspace. Membership and account changes apply to subsequent requests immediately.
-
-Set `RPN_MODE=authenticated`, `RPN_AUTH_ROOT=.rpn-auth`, and `RPN_AUTH_ORIGIN=https://research.example`. Replace the example origin with the dedicated HTTPS origin served by your TLS proxy. Keep the Uvicorn listener private, preserve the original Host and HTTPS scheme at the proxy, and configure `FORWARDED_ALLOW_IPS` with the explicit trusted proxy address when forwarding. Compose also accepts those environment settings. Keep the registry and all corpus files in a private volume owned by the runtime user.
-
-The owner can optionally configure providers using workspace-specific environment variables. Prefix the existing suffix with `RPN_WORKSPACE_<UPPERCASE_WORKSPACE_ID>_`, for example `RPN_WORKSPACE_<UPPERCASE_WORKSPACE_ID>_RESEARCH_MODEL`. Supply the corresponding key and limits through the protected backend environment. An unconfigured workspace uses credential-free operations. Native API paths in authenticated mode start with `/w/WORKSPACE_ID`. Mutations require the authenticated session, its CSRF token and the configured origin.
-
-To adopt an existing local corpus, stop its service and use `create-workspace OWNER TITLE --adopt-local-db PATH`. The operator assigns the owner explicitly. The command verifies and copies schema 17 or 18 local data into a separate workspace database and preserves the original file and stable citation IDs. Historical jobs and approvals without an authenticated actor stay visible as history. The authenticated worker requires a current actor for pending execution. [Security audit](docs/SECURITY_AUDIT.md)
-
-## API
-
-The schema is available at `/openapi.json`.
-
-| Method and path | Operation |
+| Scope | Verified observation |
 | --- | --- |
-| `GET /healthz`, `GET /readyz` | Liveness and database readiness |
-| `POST /api/papers` | Multipart upload using repeated `files` fields, returning each file’s result |
-| `POST /api/ingestion/jobs` | Queue multipart uploads and return persistent job IDs |
-| `GET /api/ingestion/jobs`, `GET /api/ingestion/jobs/{job_id}` | Monitor stages and attempt counts |
-| `DELETE /api/ingestion/jobs/{job_id}` | Cancel active ingestion |
-| `GET /api/papers` | List paper metadata with `limit` and `offset` |
-| `GET /api/papers/{paper_id}/structure` | Versioned outline, source passages and native layout regions |
-| `GET /api/papers/{paper_id}/tables/{index}/page.png` | Render a one-based table fragment with its grid outlined |
-| `DELETE /api/papers/{paper_id}` | Remove the original and its indexed passages from the active corpus |
-| `POST /api/evidence/search` | Ranked source passages with optional `paper_ids`, `section`, and `limit` |
-| `GET /api/evidence/{passage_id}` | Resolve a citation to exact extracted text, page and bounding box |
-| `GET /api/evidence/{passage_id}/page.png` | Render the source page with the passage outlined |
+| Regression | 204 tests passed with two deliberate OCR skips in 46.74 seconds on the audited checkout. Tests cover the parser, exact citations, workspace boundaries, migrations, adapters and scientific modules. |
+| Chromium | The three-viewport research desk replay exercised the signed-in flow using fixtures. Hosted Chromium verified staging Google entry and anonymous denial for the catalogue and reporting endpoints. The production landing and account pages passed checks at 1440, 768 and 390 pixels. |
+| Authored lexical baseline | All seven returned citations resolved. Five positive queries recovered their expected passage at rank 3 and the two negative cases returned no evidence. |
+| SciFact development split | BM25 title-and-abstract retrieval measured 93.6% Recall@10 across 188 claims with labeled evidence, against 5,183 corpus abstracts. The full set contained 300 claims. This measures retrieval, with no inference evaluation. |
+| Publisher replay | The final local callout replay retrieved all six reviewed anchors within the top ten across three checksummed PDFs. All 70 BM25 and 153 adaptive references resolved. Warm median/p95 timings were 3.46/4.03 ms for BM25 and 6.40/7.51 ms for adaptive, with 120 warm measurements per profile. |
+| Confined cloud worker locally | Seven samples, including six licensed publisher papers and an authored 10,371,924-byte PDF, processed in 1.281–2.636 s at 30,784–50,368 KiB peak worker RSS. The Docker limit was 512 MiB and 0.5 CPU. These figures exclude remote transfers. |
 
-```bash
-curl --fail-with-body -F 'files=@paper.pdf' http://127.0.0.1:8000/api/papers
-curl --fail-with-body http://127.0.0.1:8000/api/evidence/search \
-  -H 'Content-Type: application/json' -d '{"query":"evaluation benchmark","limit":5}'
-```
+[Evaluation methodology](docs/REAL_DATA_EVALUATION.md) · [Performance measurements](docs/PERFORMANCE_REPORT.md) · [Validation log](docs/VALIDATION_LOG.md)
 
-## Validation
+## Security and privacy
 
-```bash
-.venv/bin/python -m pip install -r requirements-dev.lock
-.venv/bin/python -m pytest -q
-.venv/bin/python -m evaluation.run
-```
+- Google OAuth on staging uses protected cookies, a browser-bound flow and verified callbacks. Mutations check origin and CSRF. Supabase row-level policies and server-side workspace checks restrict research data.
+- Uploaded bytes are delivered through an authenticated backend with no public storage URL. Linux worker confinement, timeouts, parser limits and storage quotas bound resource use. Previously fetched legacy Storage CDN URLs have a separate revocation limitation.
+- Document deletion revokes subsequent app access and removes active indexed passages. Local dependency tracking and report source references preserve deletion semantics. Backup retention is a separate operational control.
+- External provider calls require opt-in and budgets. The hosted Gemini path is disabled and its approved evidence policy excludes ordinary private papers. No local models, weights, GPU runtime or OCR ran during the current verification.
 
-The synthetic retrieval smoke benchmark resolved all 7 returned citation IDs to the expected paper, page and quotation. The five positive keyword cases returned all labeled passages at rank 3. The two negative cases returned no evidence. See the raw output and method for the fixture scope. [Baseline results](docs/BASELINE_RESULTS.json), [validation log](docs/VALIDATION_LOG.md)
+[Security audit](docs/SECURITY_AUDIT.md) · [Repository privacy audit](docs/REPOSITORY_PRIVACY_AUDIT.md)
 
-## Scope and privacy
+## Remaining release work
 
-The trusted local mode is designed for one researcher. Authenticated mode stores each workspace's PDFs, indexes, scientific artifacts, jobs and usage in its own corpus. Optional provider workflows send selected evidence or queries after configuration and explicit consent. Removing a paper clears its active corpus entry, citations and searchable content. The dependency registry retains scoped identifiers and change events for impact inspection. Jobs retain filenames and status history after the paper is deleted. Terminal jobs discard their payload. Backups and physical storage retention are governed separately. Keep the service bound to loopback and use a private database directory.
+Production Google cutover, an authenticated two-account staging replay, ordinary PDF upload through deletion and restart, and restricted production byte access are still open. Live provider reliability, persistent conversations, full hosted scientific analysis and full report revision parity also remain unverified. [Continuation](docs/CONTINUATION.md) · [Release gates](docs/RELEASE_ACCEPTANCE.md)
 
-The default search returns keyword-ranked quotations. Section and column ordering are heuristic. The current parser supports native text, captions, and optional image-only page OCR. OCR accuracy on varied commercial or archival scans is unmeasured. The document inspector exposes detected ruled table cells with source highlights. Captioned partially ruled tables can expose an unverified region with an exact source link. Numerical inputs still require structured cells. Clear three-column pages can be reordered in the inspector while retaining their original citations. Optional configured research APIs support evidence-grounded answers. Academic discovery and scientific comparison are available with the coverage described below. Authenticated workspace isolation is fixture verified. Production acceptance remains open.
+## Licensing and acknowledgments
 
-The existing Streamlit components, Chroma code and local model integration are preserved under `src/`, with `requirements.txt` retained for the legacy code. Their integrated launch was missing from the initial checkout. The supported runtime uses [FastAPI](https://fastapi.tiangolo.com/), [PyMuPDF](https://pymupdf.readthedocs.io/), [Uvicorn](https://www.uvicorn.org/) and [SQLite FTS5](https://www.sqlite.org/fts5.html). PyMuPDF is dual-licensed under AGPL or commercial terms, which must be reviewed for redistribution or a hosted release.
+The repository does not currently have a project license. The historical ChromaDB data and figures have unresolved redistribution rights. Existing Git history should be reviewed before publication. PyMuPDF/MuPDF are available under AGPL or commercial terms from Artifex. The hosted pypdfium2/PDFium stack includes BSD, Apache and third-party component notices. Preserve the relevant notices when redistributing dependencies or images. [PyMuPDF license](https://pymupdf.readthedocs.io/en/latest/about.html#license-and-copyright) · [pypdfium2 licensing](https://pypdfium2.readthedocs.io/en/stable/readme.html#licensing)
 
-- [Repository audit](docs/REPOSITORY_AUDIT.md)
-- [Architecture](docs/ARCHITECTURE.md)
-- [Feature matrix](docs/FEATURE_MATRIX.md)
-- [Implementation plan](docs/MASTER_IMPLEMENTATION_PLAN.md)
-- [Competitive analysis and research hypotheses](docs/NOVELTY_ANALYSIS.md)
-
-## Optional external embeddings
-
-Keyword search works without credentials. For semantic and hybrid retrieval, copy [.env.example](.env.example) to a private `.env` and configure a supported OpenAI embedding model, a cache revision label, the backend key, and all request and spending limits. Set the price and budgets as integer microdollars. Estimates are based on the configured rate and provider-reported usage where available. Consult your provider's actual rate before enabling requests. [OpenAI embedding contract](https://developers.openai.com/api/reference/resources/embeddings/methods/create), [OpenAI API pricing](https://openai.com/api/pricing/)
-
-For Compose, use `docker compose --env-file .env up --build --wait`. For the host runner, export the settings from your private environment before starting Uvicorn. Select papers, acknowledge external processing, and select **Send selected passages for indexing**. This sends existing source passages to the configured provider. After indexing, a semantic or hybrid search sends the approved query. The workspace shows when a hybrid request uses keyword fallback instead.
-
-- `GET /api/retrieval/status` returns configuration state and estimated daily usage.
-- `POST /api/retrieval/index` accepts selected `paper_ids` and `allow_external: true`.
-- `POST /api/retrieval/search` accepts the evidence search fields plus `mode` and `allow_external`.
-- `.venv/bin/python -m evaluation.hybrid_fixture` reproduces the A–D workflow fixture with prescribed vectors.
-
-### Evidence settings and retrieval evaluation
-
-Open **Evidence settings** to expand within the same section, adapt retrieval to the question, or balance results across papers. The browser shows how each result was selected. The original keyword search remains the default. Optionally configure the separate Responses API variables in `.env.example` for decomposition and reranking. Select papers and explicitly allow external processing before using either operation.
-
-Run `.venv/bin/python -m evaluation.research_retrieval` for the six-profile synthetic replay. Provide `--corpus /path/to/corpus.sqlite3 --manifest /path/to/reviewed.jsonl` to run the lexical profiles on a separately prepared corpus. Each manifest line contains `name`, `question`, `paper_ids`, and independently reviewed `relevant_ids`. The harness checks all gold passage IDs against the selected papers. It reports ranks and expanded context separately.
-
-### Evidence-grounded Q&A
-
-Use **Research question** to inspect evidence even without credentials. For API drafting, select the papers you want to use and explicitly allow sending the question and excerpts. The answer is assembled from claims with resolved source citations. Optional `RPN_RESEARCH_VERIFIER_MODEL` enables a second semantic support assessment using the same research API configuration. Set research prices conservatively for both models. Without a verifier the answer can display exact source quotations, and the workspace identifies them as quotations.
-
-`POST /api/research/answers` accepts `question`, optional `paper_ids`, and `allow_external`. It returns answer text when supported, individual claim support states and citations, warnings, provider provenance, and an abstention reason where applicable.
-
-### Scientific claim graph
-
-Select evidence passages from one paper in the **Scientific claim graph** panel and explicitly allow sending them to the configured research API. The workspace persists claim candidates, verified quote links and context values that occur in cited source text. Load the graph for selected papers to inspect source pages, save review decisions, and record relationships between visible claims. Automated contradiction decisions and live extraction accuracy are still pending.
-
-The graph API provides `POST /api/research/claims/extract`, scoped `POST /api/research/graph`, `POST /api/research/claims/{claim_id}/reviews`, and `POST /api/research/relationships`. Extraction requires explicit `allow_external: true`. Graph reads and human reviews work without provider credentials.
-
-### Scientific contradiction explorer
-
-Load graph claims from selected papers, then choose two claims or request bounded candidate suggestions. The explorer displays side-by-side excerpts and cited context, distinguishes missing disclosures from incompatible findings, and calculates any eligible point-value difference. Optional semantic checking uses the configured research API after the compatibility gate. Save a review or correction without changing the original claims or comparison.
-
-The API provides scoped `POST /api/research/comparisons/candidates`, `POST /api/research/comparisons`, `POST /api/research/comparisons/history`, and scoped `/inspect` and `/reviews` under each comparison ID. Run `.venv/bin/python -m evaluation.comparison_fixture` for the offline synthetic replay. A JSON Lines file of reviewed pairs is accepted with `--manifest`.
-
-### Academic literature discovery
-
-Set `RPN_DISCOVERY_ENABLED=1` to enable Crossref and arXiv metadata search. Optionally set `RPN_DISCOVERY_CONTACT` to a contact address for polite requests. The workspace requires explicit consent before sending search terms or a DOI, displays metadata and abstracts separately from full text, and supports saved search strategies. Crossref reference links are deposited metadata. Forward citation counts do not enumerate citing papers.
-
-Choose **Queue public preprint PDF** on a recently discovered arXiv record if you are authorized to retrieve and use it. The backend downloads only a validated arXiv ID from the fixed arXiv PDF endpoint, refuses redirects, and submits the file to the existing ingestion queue. It ignores publisher-supplied PDF URLs.
-
-The API includes `GET /api/discovery/status`, `POST /api/discovery/search`, `POST /api/discovery/doi`, `POST /api/discovery/related`, `POST /api/discovery/import`, and `GET /api/discovery/history`. Discovery is disabled in the default deployment.
-
-### Research gaps and counterexample review
-
-Select papers with extracted scientific claims and choose **Generate hypotheses from cited limitations**. The workspace uses cited limitations and future-work statements, shows the original source, and previews the two planned searches. Authorize a challenge to send those search terms to enabled academic metadata providers. Review the returned metadata and abstracts. To record a direct or partial counterexample, import its authorized arXiv preprint through discovery, select it alongside the original papers, and search for the proof passage. Open the hypothesis again with that selection and attach the passage to the screening. Export the scoped hypothesis, source references and review history as JSON.
-
-The scoped API starts at `POST /api/research/gaps/generate`. Use `/api/research/gaps/{gap_id}/inspect`, `/challenge`, `/counterexamples/{candidate_id}/reviews`, and `/reviews` for follow-up. Reproduce the authored revision scenarios with `.venv/bin/python -m evaluation.gap_revision`.
-
-### Reproducibility reporting
-
-Select up to five papers and choose **Assess reproducibility**. The 25-dimension rubric records reported details and open questions using local PDF passages and available claim context. **Configure reporting rubric** controls included dimensions, required evidence, applicability, weights, partial credit and the denominator. Automatic indicators are provisional. Review a dimension with an exact source quote to confirm full reporting. Compare selected papers, reopen saved assessments and export the result as JSON.
-
-The scoped API starts at `POST /api/research/reproducibility`. Use `GET /api/research/reproducibility/rubric` for the default definition, scoped `/history` for saved runs, and `/{run_id}/inspect` and `/{run_id}/reviews` for review. All rubric operations run locally without inference or OCR. Reporting scores do not measure independent reproduction.
-
-### Scientific calculations
-
-Select the source papers and find evidence passages or inspect a paper's table. Refresh calculation sources, choose exact reported operands, and select an operation. For two values from one paper, record why they can be compared. Use **Open cited values in calculator** from a compatible scientific claim comparison when the values come from different papers. Results show the formula, normalized inputs and highlighted source links.
-
-Submit calculations at `POST /api/research/numerical` and reload a saved result with `POST /api/research/numerical/{run_id}/inspect` using the original paper scope. The API also accepts an exact reported relative change for rounding-aware checks. Calculations use reported point values and provide no inference of statistical significance.
-
-### Multi-paper evidence matrix
-
-Select two to five papers and choose **Build evidence matrix**. Filter by reported dataset or metric and choose which dimensions to display. Expand entries for exact source citations, reviewed claim comparisons, cited calculations, rubric findings and gap hypotheses. JSON exports the displayed snapshot. CSV rebuilds the matrix for the same selection and filters and includes source IDs.
-
-The local API accepts `POST /api/research/synthesis` with selected paper IDs and optional dimensions, dataset and metric. Use `?format=csv` for a CSV response. Unavailable fields reflect the evidence sampled in the selected papers.
-
-### Conclusion stress testing
-
-Select one to eight papers, then enter a conclusion or use the stress-test action on a claim, gap or evidence-matrix finding. Review supporting candidates, possible conflicts, qualifications, alternative explanations and limitations. Where claim context exists, inspect differences in datasets, methods and evaluation. Record a cited reviewer decision, reopen or revise a saved run, and export JSON. Hybrid retrieval and query refinement in the supporting search are optional and require explicit permission to send search text.
-
-The API begins at `POST /api/research/stress`. Use its scoped `/history` endpoint and `/{run_id}/inspect` and `/{run_id}/reviews` for saved assessments and researcher decisions.
-
-### Experiment planning
-
-Open a reviewed research gap and choose **Plan an experiment for this gap**, or enter a research question in **Experiment planning**. The editor separates cited source facts and counterexample access levels from your proposed methods, controls, baselines and outcomes. The checklist exposes information that needs review before approving the written plan. Reopen saved versions, attach exact premise passages from evidence search, and export JSON or Markdown.
-
-Use scoped `POST /api/research/experiments` to create or revise a plan, `/history` to list saved plans, and `/{plan_id}/inspect` and `/{plan_id}/reviews` to reopen and review a version. Add `?format=markdown` on inspection to export the saved plan with source links.
-
-### Evidence dependencies
-
-Load artifacts from selected papers in **Evidence dependencies**. Trace upstream to see sources, or downstream to see affected findings. The matrix, stress-test and experiment views offer direct links. The explorer shows lifecycle state, relevant change events, exact source links and review actions. If a paper is removed while tracing it, the current view refreshes with identifier-only tombstones.
-
-Use `POST /api/research/impact/catalogue` to list scoped artifacts and `POST /api/research/impact` to trace an artifact by registry ID or native kind and ID. Use `/api/research/impact/review` to acknowledge a reported change or request recomputation review. Select the artifact's original papers when inspecting historical outcomes.
-
-### Systematic literature review
-
-Create a review protocol with research questions, selection criteria, search terms, the final inclusion stage and extraction fields. Collect selected library PDFs, adopt a saved discovery strategy, or approve a protocol search with configured Crossref or arXiv. Authorize public preprint downloads in the candidate card, then link the completed verified import from the ingestion queue.
-
-Confirm screening decisions with a reason and inspect their protocol versions in history. For included studies, choose exact quotes from the attached PDF or record the field as unavailable. The review shows persisted selection counts, exclusions and source-linked extraction. Select up to five included full-text studies for the existing scientific synthesis and trace its dependencies. Export the review as JSON or the extraction matrix as CSV.
-
-The local API starts at `/api/research/literature`. Saved review details include the active protocol, observed selection counts, current extracted evidence and discovery coverage. Use the candidate `/history` endpoint for prior screening events.
-
-### Research workflows
-
-Select one to five papers and use **Research workflows** to save a draft, preview its operations and start a run. Choose a local evidence, reporting, comparison or conclusion template, or link a current saved research artifact. Open the checkpointed matrix, saved assessment or highlighted evidence from the execution trace. Load workflow history for the selected papers to return to a run later.
-
-Topic exploration can optionally refine its search using the configured research API. Enter a spending limit and approve the transfer of the objective to that provider. Use a non-confidential objective. The trace displays provider-reported token counts and estimated cost, and preserves reservations for requests whose outcome is unknown. Local workflows work without API credentials.
-
-### Research reports
-
-In **Research reports**, select the papers, a report template and up to three saved artifacts. Pick exact passages or include the artifact's sampled citations. Arrange the sections, enter any researcher interpretation separately from the evidence and save a draft. Preview highlighted sources, record a human review or save a new revision. You can also use a completed research workflow as the input to a report-generating workflow.
-
-Reports export to Markdown, HTML, JSON and CSV. BibTeX and RIS export the bibliography using the PDF's available metadata and the paper fingerprint. Stale source artifacts block evidence exports until a fresh revision is saved. Removing a source paper clears its report families from the workspace. Previously downloaded files remain under the researcher's control.
-
-The [opt-in provider validation guide](docs/LIVE_PROVIDER_VALIDATION.md) describes isolated inference and metadata contract checks. Ordinary tests remain offline. See the [release acceptance matrix](docs/RELEASE_ACCEPTANCE.md) for current release gates.
-
-Follow the [reproducible demonstration](docs/DEMONSTRATION.md) to replay the research lifecycle with generated PDFs. The [performance report](docs/PERFORMANCE_REPORT.md) records the measured local fixture workload and its limits.
-
-Published-paper ingestion and citation checks and the independent SciFact lexical benchmark are documented with runnable commands and raw rankings. Representative scientific reasoning accuracy remains unmeasured. [Real-data evaluation](docs/REAL_DATA_EVALUATION.md)
+The project uses FastAPI, SQLite, PostgreSQL, Supabase, PDFium, PyMuPDF, Pillow, pytest and Playwright. Evaluation references SciFact and openly licensed publisher PDFs on the documented basis. The README screenshots use authored examples and the evaluation reports disclose their scope.
