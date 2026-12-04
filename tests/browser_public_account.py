@@ -39,12 +39,18 @@ def verify_account_entry(origin, screenshots, *, google=False):
             expect(page).to_have_url(f"{origin}/sign-in")
             expect(page.get_by_role("heading", name="Sign In")).to_be_visible()
             page.goto(f"{origin}/workspace?next=https://example.test")
-            # The protected workspace route may serve its sign-in gate in place
-            # instead of redirecting. It must not render research data or follow
-            # an untrusted external next URL before authentication.
-            expect(page.get_by_role("heading", name="Your research, in one workspace.")).to_be_visible()
-            expect(page.get_by_label("Email")).to_be_visible()
-            assert page.url.startswith(f"{origin}/workspace?")
+            # Deployments may redirect to Sign In or serve the gate in place.
+            # Neither path may follow an untrusted external next URL.
+            if page.url == f"{origin}/sign-in":
+                expect(page.get_by_role("heading", name="Sign In")).to_be_visible()
+                if google:
+                    expect(page.get_by_role("button", name="Continue with Google")).to_be_visible()
+                else:
+                    expect(page.get_by_role("status")).to_contain_text("Google sign-in is temporarily unavailable")
+            else:
+                expect(page.get_by_role("heading", name="Your research, in one workspace.")).to_be_visible()
+                expect(page.get_by_label("Email")).to_be_visible()
+            assert page.url.startswith(origin)
             assert not page.locator("a[href^='https://example.test']").count()
             assert page.request.get(f"{origin}/guest/").status == 404
             assert page.request.get(f"{origin}/guest/demo/sample").status == 404
