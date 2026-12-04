@@ -33,7 +33,8 @@ def create_app(origin, png=PNG_FIXTURE):
             return True
         thread = fields["parent_thread"] or str(uuid4())
         history.insert(0, {"thread_id": thread, "question": fields["question_text"],
-                           "answer": fields["answer_text"], "citation_ids": fields["sources"]})
+                           "answer": fields["answer_text"], "citation_ids": fields["sources"],
+                           "created_at": datetime.now(UTC).isoformat()})
         return thread
 
     pdfs.research_conversation = conversation

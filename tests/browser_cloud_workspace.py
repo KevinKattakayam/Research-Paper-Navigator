@@ -80,8 +80,8 @@ def run_browser_checks(origin, screenshots, *, browser_executable="/usr/bin/goog
             page.screenshot(path=screenshots / f"library-{width}.png", full_page=True)
             if pipeline or hosted:
                 navigate("Research assistant")
-                page.get_by_label("Words or phrases").fill(query)
-                page.get_by_role("button", name="Search evidence").click()
+                page.get_by_label("Your research question").fill(query)
+                page.locator("#evidence-submit").click()
                 expect(page.get_by_role("link", name=f"Open PDF at page {cited_page}")).to_be_visible()
                 with page.expect_response(lambda response: response.url.endswith("/preview")) as preview:
                     page.get_by_role("button", name="Show exact highlight").click()
