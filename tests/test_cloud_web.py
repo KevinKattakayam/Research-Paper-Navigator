@@ -480,6 +480,7 @@ def test_assistant_falls_back_to_stored_evidence_when_provider_budget_is_exhaust
         headers = {"Origin": ORIGIN, "X-RPN-CSRF": login.json()["csrf"]}
         first = client.post(route, json={"query": "Evidence", "allow_external": False}, headers=headers)
         assert first.json()["mode"] == "evidence" and not called
+        assert first.json()["evidence_state"] == "candidates_available"
         unscoped = client.post(route, json={"query": "Evidence", "allow_external": True}, headers=headers)
         assert unscoped.status_code == 422 and not called
         fallback = client.post(route, json={"query": "Evidence", "allow_external": True,
@@ -488,6 +489,21 @@ def test_assistant_falls_back_to_stored_evidence_when_provider_budget_is_exhaust
         assert fallback.json()["evidence"][0]["id"] == passage.id
         assert "secret provider response" not in fallback.text
         assert called == [True]
+
+
+def test_hosted_assistant_marks_an_empty_search_insufficient_without_claiming_support():
+    workspaces = Workspaces()
+    workspaces.search_evidence = lambda *args: []
+    app = create_cloud_app(Auth(), workspaces, Pdfs(), origin=ORIGIN, lexical_enabled=True)
+    with TestClient(app, base_url=ORIGIN) as client:
+        login = sign_in(client)
+        response = client.post(f"/api/cloud/workspaces/{WORKSPACE}/research-assistant",
+                               json={"query": "unrepresented topic", "allow_external": False},
+                               headers={"Origin": ORIGIN, "X-RPN-CSRF": login.json()["csrf"]})
+    assert response.status_code == 200
+    assert response.json()["evidence"] == []
+    assert response.json()["evidence_state"] == "insufficient"
+    assert response.json()["answer"] == ""
 
 
 def test_dense_only_result_retains_the_exact_pdf_link():
@@ -517,6 +533,7 @@ def test_dense_only_result_retains_the_exact_pdf_link():
         }, headers=headers)
     assert result.status_code == 200
     assert result.json()["evidence"][0] == passage.model_dump(mode="json")
+    assert result.json()["evidence_state"] == "candidates_available"
 
 
 def test_hybrid_answer_uses_ranked_eligible_passages_only():
@@ -555,6 +572,7 @@ def test_hybrid_answer_uses_ranked_eligible_passages_only():
                              headers=headers)
     assert result.status_code == 200
     assert result.json()["mode"] == "external" and result.json()["retrieval"] == "hybrid"
+    assert result.json()["evidence_state"] == "support_unverified"
     assert result.json()["evidence"] == [fixture.model_dump(mode="json")]
     assert {item.id for item in sent} == {private.id, fixture.id}
 
