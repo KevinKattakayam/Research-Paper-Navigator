@@ -19,7 +19,7 @@ from uuid import UUID
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, StrictBool, StringConstraints
 from starlette.concurrency import run_in_threadpool
@@ -27,7 +27,6 @@ from starlette.exceptions import HTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from navigator.cloud_auth import OAUTH_PROVIDERS, OPAQUE_TOKEN, CloudAuthUnavailable, CloudSession, SupabaseAuth
-from navigator.cloud_account import account_page
 from navigator.cloud_discovery import CloudDiscovery
 from navigator.cloud_gemini import CloudGemini, allows_external_evidence
 from navigator.cloud_ingestion import (
@@ -104,6 +103,28 @@ class EmbeddingRequest(BaseModel):
     allow_external: StrictBool
 
 
+def research_question_intent(query: str) -> str | None:
+    """Return a bounded lexical expansion for common document-level questions."""
+    text = " ".join(re.findall(r"[a-z]+", query.lower()))
+    groups = (
+        ("summary", ("summarize", "summarise", "summary", "motive", "motivation", "objective", "purpose", "aim", "goal", "about"),
+         "abstract OR introduction OR objective OR purpose OR motivation OR aim OR rationale OR goal"),
+        ("methods", ("method", "methods", "methodology", "approach", "procedure", "design", "experiment"),
+         "method OR methods OR methodology OR approach OR procedure OR design OR experiment OR protocol"),
+        ("findings", ("finding", "findings", "result", "results", "outcome", "outcomes", "conclusion", "conclusions"),
+         "result OR results OR finding OR findings OR outcome OR outcomes OR conclusion OR conclusions"),
+        ("limitations", ("limitation", "limitations", "weakness", "weaknesses", "caveat", "bias"),
+         "limitation OR limitations OR weakness OR caveat OR bias OR constraint"),
+        ("gaps", ("gap", "gaps", "future", "unanswered", "unaddressed", "remaining"),
+         "future OR limitation OR gap OR unanswered OR unaddressed OR further research"),
+    )
+    tokens = set(text.split())
+    for intent, words, query_text in groups:
+        if tokens.intersection(words) or (intent == "summary" and "paper" in tokens and tokens.intersection({"main", "explain", "describe"})):
+            return query_text
+    return None
+
+
 @dataclass(frozen=True)
 class BrowserSession:
     provider: CloudSession
@@ -115,7 +136,8 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                      ingestion_enabled=False, allowed_upload_hashes=frozenset(), preview_interpreter=None,
                      research_provider=None, saved_reports_enabled=False, inline_pdf_hashes=None,
                      oauth_providers=(), guest_snapshot=None, account_entry=False, qualified_uploads=False,
-                     research_desk=False, research_test_users=None, conversations_enabled=False):
+                     research_desk=False, research_test_users=None, conversations_enabled=False,
+                     research_provider_unavailable_reason=None):
     address = urlsplit(origin)
     if address.scheme != "https" or not address.hostname or origin != f"https://{address.netloc}" or address.username:
         raise ValueError("Set the exact HTTPS application origin.")
@@ -142,8 +164,6 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
 
         guest_app = sample_app(host=address.hostname, snapshot=guest_snapshot, page_path=STATIC / "cloud_guest.html")
     guest_available = guest_app is not None
-    landing = (STATIC / "cloud_landing.html").read_text(encoding="utf-8")
-
     @asynccontextmanager
     async def lifespan(app):
         if guest_app is None:
@@ -246,15 +266,22 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
         session = current(request)
         return session.provider.access_token if session else None
 
-    def can_use_research_provider(request):
+    def research_provider_status(request):
+        if research_provider is None:
+            return research_provider_unavailable_reason or "provider_not_configured"
         session = current(request)
-        if research_provider is None or session is None:
-            return False
-        return research_test_users is None or session.provider.user_id in research_test_users
+        if session is None:
+            return "sign_in_required"
+        if research_test_users is not None and session.provider.user_id not in research_test_users:
+            return "account_not_eligible"
+        return "available"
+
+    def can_use_research_provider(request):
+        return research_provider_status(request) == "available"
 
     @app.get("/")
     async def index():
-        return HTMLResponse(landing)
+        return FileResponse(STATIC / "cloud_app" / "index.html", headers={"Cache-Control": "no-store"})
 
     @app.get("/workspace")
     async def workspace_page(request: Request):
@@ -266,13 +293,13 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
     async def sign_in_page(request: Request):
         if current(request) is not None or "google" not in oauth_providers:
             return RedirectResponse("/workspace", status_code=303)
-        return HTMLResponse(account_page(signup=False, enabled="google" in oauth_providers))
+        return FileResponse(STATIC / "cloud_app" / "index.html", headers={"Cache-Control": "no-store"})
 
     @app.get("/create-account")
     async def create_account_page(request: Request):
         if current(request) is not None:
             return RedirectResponse("/workspace", status_code=303)
-        return HTMLResponse(account_page(signup=True, enabled="google" in oauth_providers))
+        return FileResponse(STATIC / "cloud_app" / "index.html", headers={"Cache-Control": "no-store"})
 
     @app.get("/readyz")
     async def ready():
@@ -383,6 +410,7 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                                "approved_files_only": not qualified_uploads}
                 if uploads_enabled else None,
                 "citation_preview": preview_interpreter is not None, "gemini": can_use_research_provider(request),
+                "gemini_status": research_provider_status(request),
                 "pdf_reader": preview_interpreter is not None, "research_desk": research_desk,
                 "saved_reports": saved_reports_enabled, "oauth_providers": oauth_providers,
                 "guest_available": guest_available, "paper_library": pdf_repository is not None,
@@ -501,6 +529,15 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                 "truncated": len(values) > 30,
             }
 
+        @app.get("/api/cloud/workspaces/{workspace}/citations/{citation_id}")
+        async def read_citation(request: Request, workspace: UUID, citation_id: str):
+            if CITATION_ID.fullmatch(citation_id) is None:
+                raise HTTPException(404, "Citation not found.")
+            source = await workspace_call(request, workspaces.citation, workspace, citation_id)
+            if source is None:
+                raise HTTPException(404, "Citation not found.")
+            return source
+
     if saved_reports_enabled:
         @app.post("/api/cloud/workspaces/{workspace}/evidence-reports", status_code=201)
         async def save_report(request: Request, workspace: UUID, data: EvidenceReportRequest):
@@ -543,9 +580,25 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
             previous = None
             if data.thread_id is not None:
                 history = await conversation_call(request, workspace, "history")
-                previous = next((turn["question"] for turn in history if turn["thread_id"] == str(data.thread_id)), None)
-                if previous is None:
+                previous_turns = [turn for turn in history if turn["thread_id"] == str(data.thread_id)]
+                if not previous_turns:
                     raise HTTPException(404, "Conversation not found.")
+                previous_turns.sort(key=lambda turn: (turn.get("created_at", ""), turn.get("id", "")))
+                previous = "\n".join(turn["question"] for turn in previous_turns[-4:])
+            if data.allow_external:
+                status = research_provider_status(request)
+                if status == "sign_in_required":
+                    raise HTTPException(401, "GEMINI_SIGN_IN_REQUIRED: Sign in again before asking Gemini.")
+                if status == "account_not_eligible":
+                    raise HTTPException(403, "GEMINI_ACCOUNT_NOT_ELIGIBLE: This signed-in account is not enabled for the controlled staging trial.")
+                if status == "free_tier_not_confirmed":
+                    raise HTTPException(503, "GEMINI_FREE_TIER_NOT_CONFIRMED: The operator has not enabled the verified unpaid-provider profile on this service.")
+                if status == "tester_allowlist_not_configured":
+                    raise HTTPException(503, "GEMINI_TESTER_ALLOWLIST_NOT_CONFIGURED: The staging trial has no eligible tester configured.")
+                if status == "provider_key_missing":
+                    raise HTTPException(503, "GEMINI_PROVIDER_KEY_MISSING: The Gemini server credential is not configured.")
+                if status == "provider_not_configured":
+                    raise HTTPException(503, "GEMINI_PROVIDER_NOT_CONFIGURED: Gemini is not configured on this service.")
             result = await answer_research_question(request, workspace, data, previous)
             if data.save_turn:
                 try:
@@ -565,7 +618,7 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
 
         async def answer_research_question(request, workspace, data, previous):
             external = data.allow_external and can_use_research_provider(request)
-            question = f"Previous question: {previous}\nFollow-up: {data.query}" if previous else data.query
+            question = f"Prior questions in this conversation:\n{previous}\nCurrent follow-up: {data.query}" if previous else data.query
             if len(question.encode()) > 1200:
                 question = data.query
             if external and not data.document_ids:
@@ -573,17 +626,30 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
             if data.document_ids:
                 if not research_desk:
                     raise HTTPException(422, "Source selection is unavailable.")
-                evidence = await workspace_call(request, workspaces.search_selected_evidence,
-                                                workspace, data.query.strip(), data.document_ids)
+                lexical_queries = [data.query.strip()]
+                intent_query = research_question_intent(data.query)
+                if intent_query:
+                    lexical_queries.insert(0, intent_query)
+                evidence, seen = [], set()
+                for lexical_query in lexical_queries:
+                    rows = await workspace_call(request, workspaces.search_selected_evidence,
+                                                workspace, lexical_query, data.document_ids)
+                    for row in rows:
+                        if row.id not in seen:
+                            seen.add(row.id)
+                            evidence.append(row)
+                    if len(evidence) >= 8:
+                        break
+                evidence = evidence[:8]
             else:
                 evidence = await workspace_call(request, workspaces.search_evidence, workspace, data.query)
             if not external:
                 return {"mode": "evidence", "answer": "", "evidence": evidence,
-                        "evidence_state": evidence_state(evidence)}
+                        "evidence_state": evidence_state(evidence), "ai_state": "not_requested"}
             retrieval = "adaptive_lexical" if data.retrieval == "adaptive" and len(evidence) >= 3 else "lexical"
             semantic_results = 0
             actor = None
-            if data.retrieval != "lexical" and (data.retrieval != "adaptive" or len(evidence) < 3):
+            if data.allow_external and data.retrieval != "lexical" and (data.retrieval != "adaptive" or len(evidence) < 3):
                 try:
                     actor = await run_in_threadpool(pdf_repository.identity, token(request))
                     if actor is None:
@@ -597,25 +663,36 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                     dense = [row for row in rows if allows_external_evidence(row, consent=data.allow_external)]
                     semantic_results = len(dense)
                     if data.retrieval == "dense":
-                        return {"mode": "evidence", "answer": "", "evidence": dense,
-                                "retrieval": "dense", "semantic_results": semantic_results,
-                                "evidence_state": evidence_state(dense)}
-                    if dense:
+                        evidence = dense
+                        retrieval = "dense"
+                    elif dense:
                         rows_by_id = {row.id: row for row in [*evidence, *dense]}
                         ranked = fuse([row.model_dump() for row in evidence],
                                       [row.model_dump() for row in dense], limit=8)
                         evidence = [rows_by_id[item["id"]] for item in ranked]
                         retrieval = "hybrid"
+                    elif data.retrieval == "dense":
+                        evidence = []
+                        retrieval = "dense"
                     elif data.retrieval == "adaptive":
                         retrieval = "adaptive_lexical"
+                    elif data.retrieval == "hybrid":
+                        retrieval = "hybrid_lexical_fallback"
+                except ProviderBudgetExceeded:
+                    return {"mode": "evidence", "answer": "", "evidence": evidence,
+                            "external_unavailable": True, "retrieval": "lexical",
+                            "ai_state": "budget_exhausted",
+                            "evidence_state": evidence_state(evidence)}
                 except (DeliveryUnavailable, ProviderFailure, ValueError):
                     return {"mode": "evidence", "answer": "", "evidence": evidence,
                             "external_unavailable": True, "retrieval": "lexical",
+                            "ai_state": "provider_error",
                             "evidence_state": evidence_state(evidence)}
             answer_sources = [row for row in evidence if allows_external_evidence(row, consent=data.allow_external)][:6]
             result = {"mode": "evidence", "answer": "", "evidence": evidence,
                       "retrieval": retrieval, "semantic_results": semantic_results,
-                      "evidence_state": evidence_state(evidence)}
+                      "evidence_state": evidence_state(evidence),
+                      "ai_state": "insufficient_evidence" if not answer_sources else "pending"}
             if not answer_sources:
                 return result
             try:
@@ -626,14 +703,18 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                 answer = await run_in_threadpool(lambda: research_provider.answer(
                     actor, workspace, question, answer_sources, consent=data.allow_external,
                 ))
+            except ProviderBudgetExceeded:
+                return result | {"external_unavailable": True, "ai_state": "budget_exhausted"}
             except (DeliveryUnavailable, ProviderFailure, ValueError):
-                return result | {"external_unavailable": True}
+                return result | {"external_unavailable": True, "ai_state": "provider_error"}
             cited = {identity for identity in answer["citations"]}
-            if not cited or not cited.issubset({row.id for row in answer_sources}):
-                return result
+            if not answer["answer"].strip() or not cited:
+                return result | {"ai_state": "insufficient_evidence"}
+            if not cited.issubset({row.id for row in answer_sources}):
+                return result | {"ai_state": "citation_validation_failed"}
             return result | {"mode": "external", "answer": answer["answer"],
                              "evidence": [row for row in answer_sources if row.id in cited],
-                             "evidence_state": "support_unverified"}
+                             "evidence_state": "support_unverified", "ai_state": "answer_ready"}
 
         if conversations_enabled:
             async def conversation_call(request, workspace, operation, **params):
@@ -775,6 +856,7 @@ def staging_app():
                                 max_pdf_bytes=QUALIFIED_PDF_BYTES if qualified_uploads else MAX_PDF_BYTES)
     research = None
     research_test_users = None
+    research_provider_unavailable_reason = None
     if os.environ.get("RPN_CLOUD_GEMINI_FREE_CONFIRMED") == "1":
         try:
             research_test_users = frozenset(
@@ -790,9 +872,14 @@ def staging_app():
         # in Render is not silently ignored. The independent free-tier and
         # tester allowlist gates above remain mandatory.
         gemini_key = os.environ.get("RPN_STAGING_GEMINI_KEY") or os.environ.get("GEMINI_API_KEY")
-        if not gemini_key:
-            raise ValueError("Configure a server-side Gemini API key for the verified staging testers.")
-        research = CloudGemini(gemini_key, pdfs.reserve_cloud_ai)
+        if not research_test_users:
+            research_provider_unavailable_reason = "tester_allowlist_not_configured"
+        elif not gemini_key:
+            research_provider_unavailable_reason = "provider_key_missing"
+        else:
+            research = CloudGemini(gemini_key, pdfs.reserve_cloud_ai)
+    else:
+        research_provider_unavailable_reason = "free_tier_not_confirmed"
     return create_cloud_app(SupabaseAuth(origin, publishable), SupabaseWorkspaces(origin, publishable),
                             pdfs, origin=os.environ["RPN_CLOUD_WEB_ORIGIN"],
                             discovery=discovery, lexical_enabled=os.environ.get("RPN_CLOUD_LEXICAL_ENABLED") == "1",
@@ -806,7 +893,8 @@ def staging_app():
                             if os.environ.get("RPN_CLOUD_GUEST_LINK_ENABLED") == "1" else None,
                             qualified_uploads=qualified_uploads, research_desk=os.environ.get("RPN_RESEARCH_DESK") == "1",
                             research_test_users=research_test_users,
-                            conversations_enabled=os.environ.get("RPN_CLOUD_CONVERSATIONS_ENABLED") == "1")
+                            conversations_enabled=os.environ.get("RPN_CLOUD_CONVERSATIONS_ENABLED") == "1",
+                            research_provider_unavailable_reason=research_provider_unavailable_reason)
 
 
 def workspace_release_app():
