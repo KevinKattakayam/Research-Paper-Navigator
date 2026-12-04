@@ -44,8 +44,8 @@ def checked_token(token):
     return token
 
 
-def token_from_file():
-    fd = os.open(TOKEN_PATH, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+def token_from_file(path=TOKEN_PATH):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     with os.fdopen(fd, "r", encoding="ascii") as source:
         info = os.fstat(source.fileno())
         if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o600:
@@ -53,15 +53,15 @@ def token_from_file():
         return checked_token(source.read(2000).strip())
 
 
-def save_token():
+def save_token(path=TOKEN_PATH):
     if not sys.stdin.isatty() or not sys.stderr.isatty():
         raise StagingError("Run setup in your terminal to enter the token securely.")
-    TOKEN_PATH.parent.mkdir(mode=0o700, exist_ok=True)
-    info = TOKEN_PATH.parent.lstat()
+    path.parent.mkdir(mode=0o700, exist_ok=True)
+    info = path.parent.lstat()
     if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o700:
         raise StagingError("The staging directory must be owner-owned and mode 0700.")
     token = checked_token(getpass.getpass("Supabase staging Management token: ").strip())
-    fd = os.open(TOKEN_PATH, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "w", encoding="ascii") as target:
         target.write(token + "\n")
     print("Saved the staging token to an owner-only local file.")
