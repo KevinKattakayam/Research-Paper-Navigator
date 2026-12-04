@@ -18,7 +18,7 @@ Staging's qualified PDF profile accepts born-digital files up to 10 MiB and 24 p
 
 The owner has reported signing into staging with the eligible Google account. The automated browser host cannot access that session, so live answer, embedding, upload, follow-up, citation/deletion, and second-account acceptance remain unverified here. The local React screenshots use synthetic fixture APIs and are not evidence of hosted functionality. See [the hosted acceptance procedure](docs/HOSTED_GEMINI_MANUAL_ACCEPTANCE.md) and [the cloud integration map](docs/HOSTED_RESEARCH_IMPLEMENTATION_MAP.md).
 
-**Current staging issue (2026-12-04):** The newly deployed React bundle now exposes a safe Gemini status reason. Anonymous status is `sign_in_required`; only the owner's authenticated status can establish whether that account matches the configured staging tester. The local candidate also broadens document-level question retrieval and removes duplicate reader/status rendering. A genuine signed-in Gemini answer remains unverified here; do not interpret anonymous `gemini=false` as a signed-in account result.
+**Current staging acceptance:** The owner confirmed Google sign-in, Gemini eligibility, a 13-page PDF upload, and citation highlighting. The reported novelty answer failed. The correction distinguishes Gemini request and output failures from citation rejection and model abstention. A successful hosted Gemini answer and embeddings still require acceptance.
 
 ## What it does
 

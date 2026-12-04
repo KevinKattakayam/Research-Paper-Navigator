@@ -19,6 +19,26 @@ type Report = { id: string; title: string; query: string; source_count: number; 
 type UploadTask = { id: string; name: string; size: number; progress: number; file?: File; status: 'queued' | 'uploading' | 'processing' | 'ready' | 'failed'; documentId?: string; error?: string };
 type PageKey = 'overview' | 'library' | 'assistant' | 'discovery' | 'reproducibility' | 'numbers' | 'reports' | 'history' | 'engine' | 'settings';
 
+const researchErrorCopy: Record<string, string> = {
+  budget_exhausted: 'The workspace request allowance or cooldown was reached. Try again later.',
+  provider_rate_or_quota: 'Google reported a rate or quota limit. Check Gemini API usage before retrying.',
+  provider_authentication: 'Google rejected the server credential. Contact the workspace operator.',
+  provider_permission: 'Google denied access. The operator should check API key restrictions and project eligibility.',
+  provider_model_unavailable: 'Google could not find the configured model. Contact the workspace operator.',
+  provider_invalid_request: 'Google rejected the request format. Report the diagnostic code to the operator.',
+  provider_timeout: 'Google did not respond in time. You can retry when the request allowance permits.',
+  provider_network_error: 'The service could not reach Gemini. Try again later.',
+  provider_service_error: 'Google reported a temporary service error. Try again later.',
+  provider_input_limit: 'The request exceeded the input limit. Try a shorter question or fewer papers.',
+  provider_output_limit: 'The response hit its length limit. Try a more focused question.',
+  provider_content_blocked: 'Google blocked this request or response.',
+  provider_malformed_response: 'Gemini returned a response the service could not validate.',
+  citation_validation_failed: 'Gemini returned citations that could not be verified. The answer was discarded.',
+  model_abstained: 'Gemini could not answer from the supplied excerpts. Try a narrower question or select additional papers.',
+  insufficient_evidence: 'No eligible passages were available for generation. Check that the selected papers are ready.',
+  provider_error: 'The request could not be completed. Report the diagnostic code to the operator.',
+};
+
 function geminiStatusCopy(status: Capabilities['gemini_status']) {
   if (status === 'account_not_eligible') return 'This account is not enabled for the controlled Gemini staging trial. Your question will not be sent to Google.';
   if (status === 'free_tier_not_confirmed') return 'The service has not confirmed the unpaid Gemini profile. Evidence search remains available; ask the operator to verify the staging free-tier gate.';
@@ -305,7 +325,18 @@ function App() {
       if (currentThread) setThread(currentThread);
       const item: Turn = { thread_id: currentThread || '', question, answer: result.answer || '', citation_ids: evidence.map((row) => row.id), created_at: new Date().toISOString() };
       setCitations(evidence);
-      setAnswerState(result.mode === 'external' ? `Gemini answer · source support has not been independently verified · retrieval: ${result.retrieval || 'unreported'}` : result.ai_state === 'budget_exhausted' ? 'Gemini stopped before the request because the configured free-tier budget or cooldown was reached.' : result.ai_state === 'provider_error' ? 'Gemini request failed. Retrieved evidence is shown separately; retry only after checking the provider status.' : result.ai_state === 'citation_validation_failed' ? 'Gemini output was discarded because its citation could not be verified.' : result.ai_state === 'insufficient_evidence' ? 'No sufficient source passages were found to send. Gemini was not called.' : mode === 'evidence' && !evidence.length ? 'No matching indexed passages. Gemini was not contacted.' : mode === 'evidence' ? 'Evidence search only · Gemini was not contacted. Review candidate passages before drawing a conclusion.' : 'Retrieved candidates · scientific support has not been independently verified.');
+      if (result.mode === 'external') {
+        setAnswerState(`Gemini answer · source support has not been independently verified · retrieval: ${result.retrieval || 'unreported'}`);
+      } else if (mode === 'assistant') {
+        const stage = result.ai_stage === 'query_embedding' ? 'Query embedding' : 'Gemini answer';
+        const diagnostic = Object.hasOwn(researchErrorCopy, result.ai_state) ? result.ai_state : 'provider_error';
+        setAnswerState(`${stage} · ${researchErrorCopy[diagnostic]} [${diagnostic}]`);
+        setQuery(question);
+      } else {
+        setAnswerState(evidence.length
+          ? 'Evidence search only · Gemini was not contacted. Review candidate passages before drawing a conclusion.'
+          : 'No matching indexed passages. Gemini was not contacted.');
+      }
       if (evidence[0]) { setActiveCitation(evidence[0]); setReaderPaper(papers.find((paper) => paper.id === evidence[0].paper_id) || null); setReaderPage(evidence[0].page); }
       if (currentThread && caps?.research_conversations) {
         const history = await api<Turn[]>(`/api/cloud/workspaces/${workspace}/research-history`);
