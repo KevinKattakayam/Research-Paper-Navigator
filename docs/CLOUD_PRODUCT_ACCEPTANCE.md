@@ -5,7 +5,7 @@ The production Render URL now serves the parser-free public account-entry profil
 
 ## Acceptance for the current staging build
 
-Deployment `dep-dc9g8jt9el5s73ejmnsg`, image `sha256:64a11d7a…`, supersedes the staging image above. Readiness and workspace return HTTP 200. Anonymous workspace access returns 401. Public JS and CSS match the candidate, and the Gemini capability reports `sign_in_required` anonymously.
+Deployment `dep-dc9gabnlot8c73c97cn0`, image `sha256:fae168dd…`, supersedes the staging image above. Readiness and workspace return HTTP 200. Anonymous workspace access returns 401. Public JS and CSS match the candidate, and the Gemini capability reports `sign_in_required` anonymously.
 
 | Workflow | Current evidence | Outstanding check |
 | --- | --- | --- |
