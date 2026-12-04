@@ -30,7 +30,9 @@ Staging's qualified PDF profile accepts born-digital files up to 10 MiB and 24 p
 
 ## Screenshots
 
-The landing and account images are hosted Chromium captures. The workspace screenshots are actual local Chromium runs with authored paper text and fixture data. Discovery results in the screenshots use a mocked transport.
+The landing and account images are current hosted Chromium captures (December 2026). They show public pages only; the account image does not imply a completed sign-in. The workspace screenshots are actual local Chromium runs with authored paper text and fixture data. Discovery results in the workspace screenshots use a mocked transport.
+
+[Production landing · desktop](docs/screenshots/production-landing-1440.webp) · [Production landing · mobile](docs/screenshots/production-landing-390.webp) · [Production create-account page](docs/screenshots/production-signup-1440.webp)
 
 ![Three-panel research workspace with source selection, a quotation, and its exact highlight](docs/screenshots/fixture-evidence-and-citation.webp)
 
