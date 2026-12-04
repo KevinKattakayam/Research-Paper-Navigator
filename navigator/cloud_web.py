@@ -107,6 +107,8 @@ def research_question_intent(query: str) -> str | None:
     """Return a bounded lexical expansion for common document-level questions."""
     text = " ".join(re.findall(r"[a-z]+", query.lower()))
     groups = (
+        ("novelty", ("novelty", "novel", "contribution", "contributions", "innovative"),
+         "novel OR novelty OR contribution OR contributions OR propose OR abstract OR introduction OR \"related work\" OR discussion"),
         ("summary", ("summarize", "summarise", "summary", "motive", "motivation", "objective", "purpose", "aim", "goal", "about"),
          "abstract OR introduction OR objective OR purpose OR motivation OR aim OR rationale OR goal"),
         ("methods", ("method", "methods", "methodology", "approach", "procedure", "design", "experiment"),
@@ -683,7 +685,12 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                             "external_unavailable": True, "retrieval": "lexical",
                             "ai_state": "budget_exhausted",
                             "evidence_state": evidence_state(evidence)}
-                except (DeliveryUnavailable, ProviderFailure, ValueError):
+                except ProviderFailure as error:
+                    LOGGER.warning("cloud_gemini stage=query_embedding code=%s", error.code)
+                    return {"mode": "evidence", "answer": "", "evidence": evidence,
+                            "external_unavailable": True, "retrieval": "lexical", "ai_stage": "query_embedding",
+                            "ai_state": error.code, "evidence_state": evidence_state(evidence)}
+                except (DeliveryUnavailable, ValueError):
                     return {"mode": "evidence", "answer": "", "evidence": evidence,
                             "external_unavailable": True, "retrieval": "lexical",
                             "ai_state": "provider_error",
@@ -705,11 +712,14 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                 ))
             except ProviderBudgetExceeded:
                 return result | {"external_unavailable": True, "ai_state": "budget_exhausted"}
-            except (DeliveryUnavailable, ProviderFailure, ValueError):
+            except ProviderFailure as error:
+                LOGGER.warning("cloud_gemini stage=answer_generation code=%s", error.code)
+                return result | {"external_unavailable": True, "ai_stage": "answer_generation", "ai_state": error.code}
+            except (DeliveryUnavailable, ValueError):
                 return result | {"external_unavailable": True, "ai_state": "provider_error"}
             cited = {identity for identity in answer["citations"]}
             if not answer["answer"].strip() or not cited:
-                return result | {"ai_state": "insufficient_evidence"}
+                return result | {"ai_state": "model_abstained"}
             if not cited.issubset({row.id for row in answer_sources}):
                 return result | {"ai_state": "citation_validation_failed"}
             return result | {"mode": "external", "answer": answer["answer"],
