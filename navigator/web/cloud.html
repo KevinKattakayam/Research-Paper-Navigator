@@ -14,10 +14,24 @@
     <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 20V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v15l-7-4-7 4Z"/><path d="M9 8h6m-6 4h4"/></svg></span><span>Research Paper <strong>Navigator</strong></span></a>
     <form id="workspace-search" role="search" hidden>
       <label for="workspace-query">Search workspace evidence</label>
-      <div class="command-search"><input id="workspace-query" name="query" type="search" placeholder="Search workspace evidence…" maxlength="300" required><button type="submit">Search</button></div>
+      <div class="command-search"><span aria-hidden="true">⌕</span><input id="workspace-query" name="query" type="search" placeholder="Search papers and evidence…" maxlength="300" required><button type="submit">Search</button></div>
     </form>
-    <div class="actions"><button id="sidebar-toggle" type="button" aria-label="Workspace navigation" aria-expanded="true" aria-controls="workspace-sidebar" hidden>☰ <span>Navigation</span></button><button id="sign-out" type="button" hidden>Sign out</button></div>
+    <div class="app-header-actions">
+      <button id="command-open" type="button" class="quiet-button" aria-label="Open research command menu" hidden><span aria-hidden="true">⌘</span><span class="command-hint">Quick find</span><kbd>Ctrl K</kbd></button>
+      <button id="theme-toggle" type="button" class="icon-button" aria-label="Switch to dark theme" title="Switch theme" hidden><span aria-hidden="true">◐</span></button>
+      <button id="sidebar-toggle" type="button" class="icon-button mobile-nav-toggle" aria-label="Workspace navigation" aria-expanded="true" aria-controls="workspace-sidebar" hidden><span aria-hidden="true">☰</span></button>
+      <details id="account-menu" class="account-menu" hidden>
+        <summary aria-label="Account menu"><span class="account-avatar" aria-hidden="true">R</span><span class="account-menu-label">Research account</span><span aria-hidden="true">⌄</span></summary>
+        <div class="account-menu-popover"><p>Private workspace session</p><a href="#settings">Workspace settings</a><button id="sign-out" type="button" hidden>Sign out</button></div>
+      </details>
+    </div>
   </header>
+  <dialog id="command-dialog" aria-labelledby="command-title">
+    <div class="command-dialog-head"><div><p class="eyebrow">Quick navigation</p><h2 id="command-title">Where would you like to go?</h2></div><button id="command-close" class="icon-button" type="button" aria-label="Close command menu">×</button></div>
+    <label for="command-filter">Find a research tool</label><input id="command-filter" type="search" autocomplete="off" placeholder="Search papers, tools, and reports…">
+    <nav id="command-results" aria-label="Research destinations"></nav>
+    <p class="command-dialog-foot">Use <kbd>Esc</kbd> to close</p>
+  </dialog>
   <main id="main" tabindex="-1">
     <section id="sign-in" class="login" aria-labelledby="login-title">
       <div class="intro"><p class="eyebrow">Private research workspace</p><h1 id="login-title">Your research, in one workspace.</h1>
@@ -52,38 +66,40 @@
         </details>
         <nav id="workspace-tools" aria-label="Research tools" hidden>
           <details class="nav-group" open><summary>Workspace</summary>
-            <a href="#overview" aria-current="page"><span aria-hidden="true">▦</span> Overview</a>
+            <a href="#overview" aria-current="page"><span aria-hidden="true">⌂</span> Overview</a>
             <a href="#library"><span aria-hidden="true">▤</span> Paper library</a>
-            <a href="#academic-discovery" hidden><span aria-hidden="true">◇</span> Academic discovery</a>
+            <a href="#academic-discovery" hidden><span aria-hidden="true">⌕</span> Academic discovery</a>
           </details>
-          <details class="nav-group" open><summary>Investigate</summary>
-            <a href="#evidence-search" hidden><span aria-hidden="true">⌕</span> Research assistant</a>
-            <a href="#reporting-comparison" hidden><span aria-hidden="true">⊞</span> Compare reporting</a>
+          <details class="nav-group" open><summary>Scientific analysis</summary>
+            <a href="#evidence-search" hidden><span aria-hidden="true">✳</span> Research assistant</a>
+            <a href="#reporting-comparison" hidden><span aria-hidden="true">⊞</span> Reproducibility</a>
             <a href="#numerical-verification" hidden><span aria-hidden="true">∑</span> Numerical verification</a>
           </details>
           <details class="nav-group" open><summary>Research outputs</summary>
-            <a href="#evidence-reports" hidden><span aria-hidden="true">▧</span> Evidence reports</a>
-            <a href="#settings" aria-label="Settings"><span aria-hidden="true">⚙</span> Settings</a>
+            <a href="#evidence-reports" hidden><span aria-hidden="true">▧</span> Reports</a>
+          </details>
+          <details class="nav-group nav-preferences" open><summary>Preferences</summary>
+            <a href="#settings" aria-label="Settings"><span aria-hidden="true">⚙</span> Workspace settings</a>
           </details>
         </nav>
       </aside>
-      <div class="workspace"><p class="workspace-label"><span>Workspace</span><span aria-hidden="true">/</span><span id="workspace-location">Overview</span></p>
+      <div class="workspace"><div class="workspace-topline"><p class="workspace-label"><span id="workspace-switch-title-inline">Workspace</span><span aria-hidden="true">/</span><span id="workspace-location">Overview</span></p><span id="provider-indicator" class="provider-indicator" hidden><i aria-hidden="true"></i><span>Gemini available</span></span></div>
         <h1 id="workspace-title" tabindex="-1">Research dashboard</h1>
         <div class="empty-state" id="empty-workspaces"><h2>Start a research workspace</h2><p>Create a workspace to get started.</p><button type="button" class="primary" id="start-workspace">Create your first workspace</button></div>
         <div id="workspace-detail" hidden>
           <section id="overview" aria-labelledby="overview-heading">
             <div class="section-bar">
-              <div><h2 id="overview-heading" tabindex="-1">Workspace overview</h2><p>Start with a question, a paper, or a search of the literature.</p></div>
+                <div><h2 id="overview-heading" tabindex="-1">Workspace overview</h2><p>Bring your sources together, ask a question, and follow each finding back to the page.</p></div>
               <a href="#library" class="button primary">Manage sources</a>
             </div>
             <div class="overview-desk">
               <div class="overview-main">
                 <div class="question-panel" data-needs="lexical" hidden>
-                  <h3>Ask your papers</h3>
+                  <h3>Find evidence in your papers</h3>
                   <form id="overview-question">
-                    <label for="question-start">Research question or search phrase</label>
+                    <label for="question-start">Question or research topic</label>
                     <input id="question-start" name="query" maxlength="300" placeholder="What methods did these studies use?" required>
-                    <button class="primary" type="submit">Find evidence</button>
+                    <button class="primary" type="submit">Find cited evidence</button>
                   </form>
                 </div>
                 <div class="desk-list">
@@ -95,6 +111,11 @@
                   <div class="panel-heading"><h3>Saved reports</h3><a href="#evidence-reports">Open reports</a></div>
                   <ol id="recent-reports"></ol>
                   <p id="recent-reports-empty" class="note">Your saved evidence reports will appear here.</p>
+                </div>
+                <div class="desk-list" data-needs="research_conversations" hidden>
+                  <div class="panel-heading"><h3>Recent research</h3><a href="#evidence-search">Open assistant</a></div>
+                  <ol id="recent-conversations"></ol>
+                  <p id="recent-conversations-empty" class="note">Saved research questions will appear here after your first conversation.</p>
                 </div>
               </div>
               <aside class="overview-context" aria-label="Workspace activity">
@@ -113,7 +134,7 @@
           </section>
           <section id="library" aria-labelledby="library-heading" hidden>
             <h2 id="library-heading" tabindex="-1">Paper library</h2>
-            <p class="note" id="library-policy">This library accepts approved PDFs only.</p>
+            <p class="note" id="library-policy">Checking document upload support…</p>
             <p id="empty-library" hidden>This workspace has no PDFs yet.</p>
             <div id="library-filters" class="library-filters" hidden>
               <label>Find a paper<input id="library-filter" type="search" placeholder="Search by title, author or DOI"></label>
@@ -171,13 +192,13 @@
             </aside>
             <div class="query-panel">
             <form id="evidence-form">
-              <label>Words or phrases<input name="query" required maxlength="300"></label>
+              <label>Your research question<input name="query" required maxlength="300" placeholder="Ask about methods, results, limitations, or study context…"></label>
               <label id="external-research" hidden><span><input name="external" type="checkbox"> Send the question, the previous question in this conversation if present, and cited excerpts from selected papers to Gemini. The free tier may use them to improve Google products and may involve human review. Use only public, non-confidential material.</span></label>
               <label id="research-mode" hidden>Research mode<select name="retrieval">
                 <option value="lexical">Keyword search and cited answer</option><option value="dense">Semantic search</option>
                 <option value="hybrid">Hybrid search and cited answer</option><option value="adaptive">Adaptive search and cited answer</option>
               </select></label>
-              <button class="primary" type="submit">Search evidence</button>
+              <button class="primary" id="evidence-submit" type="submit">Find cited evidence</button>
             </form>
             <ol id="conversation-transcript" aria-label="Saved conversation turns" hidden></ol>
             <p id="evidence-status" class="note" role="status"></p>

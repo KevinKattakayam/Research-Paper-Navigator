@@ -1,5 +1,11 @@
 # Architecture
 
+## Hosted Research Desk interface
+
+The authenticated hosted surface is served as same-origin semantic HTML, CSS, and native ES modules by FastAPI. The current research desk uses capability-driven navigation, a workspace selector, global evidence search, a keyboard-accessible command dialog, account/sign-out menu, persisted workspace theme, paper library, discovery, three-panel source search, citation inspector, reproducibility comparison, numerical inspection, and evidence reports. Controls remain tied to backend capability responses; the redesign does not replace the Supabase session, CSRF checks, workspace authorization, PDF endpoints, or migrations. This preserves the existing same-origin security model and avoids adding a separate frontend build origin.
+
+This cloud UI is not yet a port of every local scientific module. Claim graphs, contradiction investigations, research gaps, counterexamples, multi-paper synthesis, stress testing, experiment planning, evidence dependencies, systematic reviews, durable orchestration, and full report editing/exports remain in the local research engine but are not all connected to the hosted Supabase workspace. Local fixture screenshots are explicitly labelled and do not establish hosted Gemini behavior.
+
 ## Local foundation
 
 ```mermaid
