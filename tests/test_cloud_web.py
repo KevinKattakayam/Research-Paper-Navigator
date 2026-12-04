@@ -149,14 +149,69 @@ def test_oauth_start_is_bounded_and_disabled_by_default():
         assert client.post(path, **kwargs).status_code == 404
 
 
-def test_guest_link_uses_fixed_separate_origin_and_only_when_enabled():
-    app = create_cloud_app(Auth(), Workspaces(), Pdfs(), origin=ORIGIN, guest_enabled=True)
-    with TestClient(app, base_url=ORIGIN, follow_redirects=False) as client:
-        assert 'href="/guest"' in client.get("/").text
-        assert client.get("/guest?next=https://example.test").headers["location"] == (
-            "https://research-paper-navigator-jj1u.onrender.com"
-        )
+def test_workspace_only_release_uses_user_session_without_pdf_routes():
+    auth = Auth()
+    workspaces = Workspaces()
+    revoked = set()
+    workspaces.active_web_session = lambda token: token not in revoked
+    workspaces.ensure_personal_workspace = lambda token: workspaces.create(token, "Personal research")
+    auth.oauth_url = lambda *args: "https://abcdefghijklmnopqrst.supabase.co/auth/v1/authorize"
+    auth.exchange_oauth_code = lambda code, verifier: auth.sign_in(f"{code}@example.test", "fixture")
+    app = create_cloud_app(auth, workspaces, None, origin=ORIGIN, oauth_providers=("google",), account_entry=True)
+    with TestClient(app, base_url=ORIGIN, follow_redirects=False) as first:
+        with TestClient(app, base_url=ORIGIN, follow_redirects=False) as second:
+            assert first.get("/api/cloud/workspaces").status_code == 401
+            assert first.get("/workspace").headers["location"] == "/sign-in"
+            assert first.get("/workspace?next=https://example.test").headers["location"] == "/sign-in"
+            assert first.get("/guest/").status_code == 404
+            assert "Create Account" in first.get("/create-account").text
+            assert first.get("/auth/callback").headers["location"] == "/sign-in?auth=retry"
+            assert first.post("/api/cloud/sign-in", headers={"Origin": ORIGIN},
+                              json={"email": "a@example.test", "password": "fixture"}).status_code == 404
+            assert first.get("/api/cloud/capabilities").json()["paper_library"] is False
+            for client, code in ((first, "a"), (second, "b")):
+                assert client.post("/api/cloud/oauth/start", json={"provider": "google"},
+                                   headers={"Origin": ORIGIN}).status_code == 200
+                assert client.get(f"/auth/callback?code={code}").headers["location"] == "/workspace"
+                assert client.get("/workspace").status_code == 200
+                assert client.get("/sign-in").headers["location"] == "/workspace"
+            assert first.get("/api/cloud/workspaces").json()[0]["title"] == "Personal research"
+            assert first.get(f"/api/cloud/workspaces/{WORKSPACE}/pdfs").status_code == 404
+            csrf = first.get("/api/cloud/session").json()["csrf"]
+            assert first.patch(f"/api/cloud/workspaces/{WORKSPACE}",
+                               headers={"Origin": ORIGIN, "X-RPN-CSRF": csrf},
+                               json={"title": "Private title", "theme": "dark"}).status_code == 200
+            assert second.get("/api/cloud/workspaces").json()[0]["title"] == "Personal research"
+            revoked.add("owner-token")
+            assert first.get("/api/cloud/workspaces").status_code == 401
+            assert second.get("/api/cloud/workspaces").status_code == 200
+
+
+def test_guest_workspace_search_and_exports_are_read_only_and_separate(tmp_path):
+    from navigator.demo_seed import build_snapshot
+
+    snapshot = tmp_path / "snapshot"
+    build_snapshot(snapshot)
+    app = create_cloud_app(Auth(), Workspaces(), Pdfs(), origin=ORIGIN, guest_snapshot=snapshot)
+    with TestClient(app, base_url=ORIGIN) as client:
+        assert 'href="/guest/"' not in client.get("/").text
+        assert "Guest workspace" in client.get("/guest/?next=https://example.test").text
+        hits = client.get("/guest/demo/search", params={"q": "optical drift"}).json()
+        assert hits and hits[0]["quote"]
+        citation = f"/guest/demo/evidence/{hits[0]['id']}"
+        resolved = client.get(citation).json()
+        assert (resolved["quote"], resolved["filename"]) == (hits[0]["quote"], hits[0]["filename"])
+        assert client.get(f"{citation}/page.png").headers["content-type"] == "image/png"
+        assert client.get("/guest/demo/evidence/unknown").status_code == 404
+        for kind in ("md", "html", "json", "csv", "bib", "ris"):
+            report = client.get(f"/guest/demo/report/{kind}")
+            assert report.status_code == 200
+            assert report.headers["content-disposition"].startswith("attachment;")
+        assert client.post("/guest/demo/sample", headers={"Origin": ORIGIN}).status_code == 401
         assert client.get("/api/cloud/workspaces").status_code == 401
+    disabled = create_cloud_app(Auth(), Workspaces(), Pdfs(), origin=ORIGIN)
+    with TestClient(disabled, base_url=ORIGIN) as client:
+        assert client.get("/guest/").status_code == 404
 
 
 def test_saved_reports_routes_use_only_the_current_workspace_session():
@@ -184,7 +239,8 @@ def test_workspace_routes_require_cookie_origin_and_csrf_and_do_not_return_token
     with TestClient(app, base_url=ORIGIN) as client:
         landing = client.get("/")
         assert landing.status_code == 200
-        assert "Follow the evidence" in landing.text and 'href="/workspace"' in landing.text
+        assert "Follow the evidence" in landing.text and 'href="/sign-in"' in landing.text
+        assert client.get("/sign-in", follow_redirects=False).headers["location"] == "/workspace"
         assert 'id="sign-in-form"' not in landing.text
         workspace = client.get("/workspace")
         assert workspace.status_code == 200 and 'id="sign-in-form" method="post"' in workspace.text
@@ -346,6 +402,59 @@ def test_highlight_requires_exact_source_bytes_and_owner(monkeypatch):
         assert client.get(base).status_code == 404
 
 
+def test_qualified_upload_accepts_non_fixture_file_above_pilot_limit(monkeypatch):
+    from pathlib import Path
+
+    from navigator.private_pdf_delivery import MAX_PDF_BYTES, QUALIFIED_PDF_BYTES
+
+    monkeypatch.setattr("navigator.cloud_web.process_ingestion_job", lambda *args, **kwargs: False)
+    pdfs = Pdfs()
+    received = []
+    pdfs.enqueue_ingestion = lambda actor, workspace, data: received.append((actor.user, workspace, len(data))) or PAPER
+    app = create_cloud_app(Auth(), Workspaces(), pdfs, origin=ORIGIN, ingestion_enabled=True,
+                           preview_interpreter=Path("/reviewed/python"), qualified_uploads=True)
+    path = f"/api/cloud/workspaces/{WORKSPACE}/pdfs"
+    with TestClient(app, base_url=ORIGIN) as client:
+        headers = {"Origin": ORIGIN, "Content-Type": "application/pdf"}
+        assert client.post(path, content=b"%PDF-1.4", headers=headers).status_code == 401
+        assert client.get("/api/cloud/capabilities").json()["pdf_upload"] == {
+            "max_bytes": QUALIFIED_PDF_BYTES, "max_pages": 24, "approved_files_only": False,
+        }
+        login = sign_in(client)
+        headers["X-RPN-CSRF"] = login.json()["csrf"]
+        payload = b"%PDF-1.4".ljust(MAX_PDF_BYTES + 1, b"x")
+        assert client.post(path, content=payload, headers=headers).status_code == 202
+        assert received == [("owner-token", WORKSPACE, len(payload))]
+
+
+def test_reader_rechecks_ownership_for_each_page(monkeypatch):
+    from pathlib import Path
+
+    png = b"\x89PNG\r\n\x1a\nfixture"
+    rendered = []
+
+    def render(source, page, **kwargs):
+        rendered.append((source, page))
+        return png
+
+    monkeypatch.setattr("navigator.cloud_web.render_document_page", render)
+    pdfs = Pdfs()
+    app = create_cloud_app(Auth(), Workspaces(), pdfs, origin=ORIGIN, preview_interpreter=Path("/reviewed/python"))
+    path = f"/api/cloud/workspaces/{WORKSPACE}/pdfs/{PAPER}/pages"
+    with TestClient(app, base_url=ORIGIN) as client:
+        assert client.get(f"{path}/1/preview").status_code == 401
+        sign_in(client, "b@example.test")
+        assert client.get(f"{path}/1/preview").status_code == 404
+        sign_in(client)
+        response = client.get(f"{path}/1/preview")
+        assert response.content == png
+        assert response.headers["cache-control"] == "private, no-store"
+        assert client.get(f"{path}/99/preview").status_code == 404
+        pdfs.live = False
+        assert client.get(f"{path}/1/preview").status_code == 404
+    assert rendered == [(b"%PDF-1.4", 1)]
+
+
 def test_assistant_falls_back_to_stored_evidence_when_provider_budget_is_exhausted():
     from navigator.cloud_workspaces import SearchCitation
     from navigator.providers import ProviderBudgetExceeded
@@ -399,3 +508,38 @@ def test_dense_only_result_retains_the_exact_pdf_link():
         }, headers=headers)
     assert result.status_code == 200
     assert result.json()["evidence"][0] == passage.model_dump(mode="json")
+
+
+def test_hybrid_answer_uses_ranked_eligible_passages_only():
+    from navigator.cloud_workspaces import SearchCitation
+
+    fixture = SearchCitation(
+        id=f"{'a' * 64}.100.1", paper_id="a" * 64, page=1, bbox=(1, 2, 3, 4),
+        section=None, kind="text", quote="Published evidence.", provenance="authored_fixture", document_id=PAPER,
+    )
+    private = fixture.model_copy(update={
+        "id": f"{'b' * 64}.100.1", "paper_id": "b" * 64, "provenance": "server_verified",
+    })
+    workspaces = Workspaces()
+    workspaces.search_evidence = lambda *args: [private, fixture]
+    pdfs = Pdfs()
+    pdfs.search_fixture_vectors = lambda *args: [fixture]
+    sent = []
+
+    def answer(actor, workspace, question, evidence, *, consent):
+        assert consent is True
+        sent.extend(evidence)
+        return {"answer": "Based on the cited passage.", "citations": [fixture.id]}
+
+    app = create_cloud_app(Auth(), workspaces, pdfs, origin=ORIGIN, lexical_enabled=True,
+                           research_provider=SimpleNamespace(embed=lambda *args, **kwargs: [1.0], answer=answer))
+    with TestClient(app, base_url=ORIGIN) as client:
+        login = sign_in(client)
+        headers = {"Origin": ORIGIN, "X-RPN-CSRF": login.json()["csrf"]}
+        result = client.post(f"/api/cloud/workspaces/{WORKSPACE}/research-assistant",
+                             json={"query": "Evidence", "allow_external": True, "retrieval": "hybrid"},
+                             headers=headers)
+    assert result.status_code == 200
+    assert result.json()["mode"] == "external" and result.json()["retrieval"] == "hybrid"
+    assert result.json()["evidence"] == [fixture.model_dump(mode="json")]
+    assert sent == [fixture]

@@ -6,7 +6,7 @@ from uuid import UUID, uuid4
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from navigator.private_pdf_delivery import NO_CACHE, PdfPrincipal, PrivatePdfRepository, private_pdf_router
+from navigator.private_pdf_delivery import MAX_PDF_BYTES, NO_CACHE, PdfPrincipal, PrivatePdfRepository, private_pdf_router
 
 OWNER = UUID(int=1)
 OTHER = UUID(int=2)
@@ -99,3 +99,21 @@ def test_auth_and_byte_rpc_use_distinct_credentials():
     principal = repository.identity(jwt)
     assert principal == PdfPrincipal(OWNER, session)
     assert repository.read(principal, WORKSPACE, OTHER) == PDF
+
+
+def test_pdf_upload_distinguishes_size_and_allowlist_errors():
+    repository = FixtureRepository()
+    app = FastAPI()
+    app.include_router(private_pdf_router(repository, allowed_upload_hashes=frozenset({"approved"})))
+    headers = {"Authorization": "Bearer a", "Content-Type": "application/pdf"}
+    with TestClient(app) as client:
+        oversized = PDF.ljust(MAX_PDF_BYTES + 1, b"0")
+        for content in (oversized, iter((oversized[:MAX_PDF_BYTES], oversized[-1:]))):
+            response = client.post(BASE, content=content, headers=headers)
+            assert response.status_code == 413
+            assert response.json()["code"] == "pdf_too_large"
+            assert response.json()["max_bytes"] == MAX_PDF_BYTES
+        response = client.post(BASE, content=PDF, headers=headers)
+        assert response.status_code == 403
+        assert response.json()["code"] == "pdf_not_qualified"
+        assert not repository.documents

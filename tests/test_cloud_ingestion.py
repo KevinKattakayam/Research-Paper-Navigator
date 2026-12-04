@@ -17,7 +17,8 @@ def test_worker_binds_manifest_to_source_and_drops_environment(monkeypatch):
     def process(args, *, input, stdout, env, timeout, **options):
         assert args[1:] == ["-m", "evaluation.pdfium_probe", "manifest"]
         assert input == PDF and timeout == 10
-        assert set(env) == {"PATH", "PYTHONDONTWRITEBYTECODE"}
+        assert set(env) == {"PATH", "PYTHONDONTWRITEBYTECODE", "RPN_PDFIUM_INPUT_BYTES"}
+        assert env["RPN_PDFIUM_INPUT_BYTES"] == str(2 * 1024 * 1024)
         stdout.write(json.dumps({"sha256": digest, "pages": [], "passages": []}).encode())
 
     monkeypatch.setattr("navigator.cloud_ingestion.subprocess.run", process)

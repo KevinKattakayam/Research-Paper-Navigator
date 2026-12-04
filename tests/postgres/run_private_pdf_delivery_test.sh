@@ -39,7 +39,9 @@ pg=(docker exec "$container" psql -X -q -U postgres -d postgres -v ON_ERROR_STOP
     -f /rpn-tests/cloud_oauth_workspace.sql \
     -c 'create role supabase_auth_admin nologin' \
     -f /rpn-sql/proposals/202612030014_cloud_public_signup_gate.sql \
-    -f /rpn-tests/cloud_public_signup_gate.sql >/dev/null
+    -f /rpn-tests/cloud_public_signup_gate.sql \
+    -f /rpn-sql/proposals/202612030015_cloud_workspace_session.sql \
+    -f /rpn-tests/cloud_workspace_session.sql >/dev/null
 test "$("${pg[@]}" -Atf /rpn-sql/checks/private_pdf_cutover.sql)" = '1|4|t|1|t|t|0'
 test "$("${pg[@]}" -Atf /rpn-sql/checks/private_pdf_followups.sql)" = 't|2|1|1|1|t|t'
 test "$("${pg[@]}" -Atf /rpn-sql/checks/private_pdf_pipeline.sql)" = '4|1|1|t|1|1|t'
@@ -59,4 +61,9 @@ second=$!
 wait "$first"
 wait "$second"
 test "$(sort "$claims/first" "$claims/second" | paste -sd ' ')" = 'f t'
+"${pg[@]}" -f /rpn-sql/proposals/202612030016_cloud_pdf_capacity.sql \
+    -f /rpn-sql/proposals/202612030017_cloud_pdf_evidence_capacity.sql \
+    -f /rpn-sql/proposals/202612030018_cloud_ai_hybrid_budget.sql \
+    -f /rpn-tests/cloud_ai_hybrid_budget.sql \
+    -f /rpn-tests/cloud_pdf_capacity.sql >/dev/null
 printf 'Private PDF database acceptance passed.\n'

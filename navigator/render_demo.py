@@ -40,7 +40,7 @@ def load_snapshot(directory, path):
     return sample, previews
 
 
-def sample_app(path=None, *, host, snapshot=None):
+def sample_app(path=None, *, host, snapshot=None, page_path=None):
     @asynccontextmanager
     async def lifespan(app):
         with TemporaryDirectory(prefix="rpn-demo-") as directory:
@@ -74,7 +74,7 @@ def sample_app(path=None, *, host, snapshot=None):
 
     @app.get("/")
     def page():
-        return FileResponse(WEB / "demo.html")
+        return FileResponse(page_path if page_path else WEB / "demo.html")
 
     @app.get("/healthz")
     def health():
@@ -97,7 +97,15 @@ def sample_app(path=None, *, host, snapshot=None):
     def evidence(identity: str):
         if identity not in app.state.previews:
             raise HTTPException(404, "Sample citation not found.")
-        return app.state.corpus.get_passage(identity)
+        passage = app.state.corpus.get_passage(identity)
+        if passage is None:
+            raise HTTPException(404, "Sample citation not found.")
+        if page_path is None:
+            return passage
+        paper = app.state.corpus.get_paper(passage["paper_id"])
+        if paper is None:
+            raise HTTPException(404, "Sample paper not found.")
+        return {**passage, "filename": paper["filename"]}
 
     @app.get("/demo/evidence/{identity}/page.png")
     def preview(identity: str):
@@ -111,7 +119,8 @@ def sample_app(path=None, *, host, snapshot=None):
         return Response(data, media_type=media,
                         headers={"Content-Disposition": f'attachment; filename="synthetic-evidence-brief.{kind}"'})
 
-    app.mount("/assets", StaticFiles(directory=WEB / "assets"), name="assets")
+    if page_path is None:
+        app.mount("/assets", StaticFiles(directory=WEB / "assets"), name="assets")
     return app
 
 

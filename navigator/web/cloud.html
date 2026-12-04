@@ -32,7 +32,6 @@
         <label>Email<input name="email" type="email" autocomplete="username" required maxlength="254"></label>
         <label>Password<input name="password" type="password" autocomplete="current-password" required maxlength="1024"></label>
         <button class="primary" type="submit">Sign in</button>
-        <a id="guest-demo" href="/guest" hidden>Explore the temporary guest demo</a>
       </form>
     </section>
     <section id="dashboard" class="dashboard" aria-label="Research dashboard" hidden>
@@ -81,12 +80,32 @@
           </section>
           <section id="library" aria-labelledby="library-heading" hidden>
             <h2 id="library-heading" tabindex="-1">Paper library</h2>
-            <p class="note">The staging library accepts approved PDFs. Other uploads are blocked.</p>
+            <p class="note" id="library-policy">This library accepts approved PDFs only.</p>
             <p id="empty-library" hidden>This workspace has no PDFs yet.</p>
             <ul id="papers"></ul>
+            <section id="pdf-reader" class="source-inspector" aria-labelledby="reader-heading" hidden>
+              <h3 id="reader-heading" tabindex="-1">PDF reader</h3>
+              <form id="reader-page-form">
+                <label for="reader-page">Page number</label>
+                <input id="reader-page" name="page" type="number" min="1" max="24" value="1" required>
+                <button type="submit">Go to page</button>
+              </form>
+              <div class="actions" aria-label="Reader controls">
+                <button type="button" id="reader-previous">Previous page</button>
+                <button type="button" id="reader-next">Next page</button>
+                <button type="button" id="reader-close">Close reader</button>
+              </div>
+              <p id="reader-status" role="status"></p>
+              <img id="reader-image" alt="" hidden>
+            </section>
             <form id="fixture-upload" hidden>
-              <label>Approved staging PDF<input name="pdf" type="file" accept="application/pdf,.pdf" required></label>
-              <button type="submit">Queue approved PDF</button>
+              <label for="pdf-input" id="pdf-drop">Choose PDFs or drop them here</label>
+              <input id="pdf-input" name="pdf" type="file" accept="application/pdf,.pdf" multiple required>
+              <p class="note" id="pdf-limit"></p>
+              <button type="submit">Upload PDFs</button>
+              <progress id="pdf-transfer" aria-label="PDF upload progress" max="100" hidden></progress>
+              <p role="status" id="pdf-upload-status"></p>
+              <ul id="pdf-upload-errors"></ul>
             </form>
             <section id="ingestion-status" hidden aria-labelledby="ingestion-heading">
               <h3 id="ingestion-heading">Ingestion status</h3>
@@ -103,7 +122,7 @@
               <label id="external-research" hidden><span><input name="external" type="checkbox"> Ask Gemini using approved public fixtures. The question must contain no personal or confidential information.</span></label>
               <label id="research-mode" hidden>Research mode<select name="retrieval">
                 <option value="lexical">Keyword search and cited answer</option><option value="dense">Semantic search</option>
-                <option value="hybrid">Keyword and semantic search</option><option value="adaptive">Adaptive search</option>
+                <option value="hybrid">Hybrid search and cited answer</option><option value="adaptive">Adaptive search and cited answer</option>
               </select></label>
               <button class="primary" type="submit">Search evidence</button>
             </form>

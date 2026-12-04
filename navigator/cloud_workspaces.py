@@ -177,6 +177,12 @@ class SupabaseWorkspaces(SupabaseProject):
     def list(self, token):
         return self._rows("rpn_list_workspaces", token, {})
 
+    def active_web_session(self, token):
+        result = self._call("rpn_current_workspace_session_active", token, {}, limit=64).strip()
+        if result not in {b"true", b"false"}:
+            raise WorkspaceUnavailable("The current session could not be verified.")
+        return result == b"true"
+
     def ensure_personal_workspace(self, token):
         result = self._call("rpn_ensure_personal_workspace", token, {})
         if result.strip() != b"true":

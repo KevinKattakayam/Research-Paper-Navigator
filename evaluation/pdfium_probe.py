@@ -8,6 +8,7 @@ import errno
 import hashlib
 import io
 import json
+import os
 import re
 import resource
 import socket
@@ -52,20 +53,23 @@ def denied(operation):
 
 
 def source_line_box(pdfium, text, line, offset):
-    # get_text_range uses UCS-2, so reject replacement characters and unsupported offsets.
-    if any(ord(char) > 0xffff or char in "\ufffd\x00" for char in line):
+    # PDFium indexes UTF-16 code units, including one entry per surrogate.
+    if any(char in "\ufffd\x00" for char in line):
         raise ValueError("The fixture line contains an unmappable character.")
-    indices = [pdfium.raw.FPDFText_GetCharIndexFromTextIndex(text, offset + index) for index in range(len(line))]
-    for index, char in zip(indices, line, strict=True):
+    encoded = line.encode("utf-16-le")
+    units = [int.from_bytes(encoded[pos:pos + 2], "little") for pos in range(0, len(encoded), 2)]
+    spans = []
+    for pos, unit in enumerate(units):
+        index = pdfium.raw.FPDFText_GetCharIndexFromTextIndex(text, offset + pos)
         if index < 0:
             raise ValueError("The fixture line could not be matched to exact glyph coordinates.")
         glyph = pdfium.raw.FPDFText_GetUnicode(text, index)
         # PDFium's text stream uses U+FFFE for the soft hyphen glyph it exposes as 0x02.
         matched = (glyph == 2 and pdfium.raw.FPDFText_IsHyphen(text, index) == 1
-                   if char == "\ufffe" else glyph == ord(char))
+                   if unit == 0xfffe else glyph == unit)
         if not matched:
             raise ValueError("The fixture line could not be matched to exact glyph coordinates.")
-    spans = [text.get_charbox(index) for index in indices]
+        spans.append(text.get_charbox(index))
     return (min(box[0] for box in spans), min(box[1] for box in spans),
             max(box[2] for box in spans), max(box[3] for box in spans))
 
@@ -77,7 +81,7 @@ def dimensions(page):
     return width, height
 
 
-def native_manifest(pdfium, document, source):
+def native_manifest(pdfium, document, source, *, max_lines=MAX_LINES):
     pages, passages = [], []
     section = None
     for number in range(1, len(document) + 1):
@@ -88,13 +92,18 @@ def native_manifest(pdfium, document, source):
             pages.append({"page": number, "size": [width, height]})
             if not text.count_chars():
                 continue
-            for match in re.finditer(r"[^\r\n]+", text.get_text_range(errors="strict")):
+            page_text = text.get_text_range(errors="strict")
+            previous_end = offset = 0
+            for match in re.finditer(r"[^\r\n]+", page_text):
                 quote = match.group()
+                offset += len(page_text[previous_end:match.end()].encode("utf-16-le")) // 2
+                previous_end = match.end()
                 if not quote.strip():
                     continue
-                if len(passages) >= MAX_LINES:
+                if len(passages) >= max_lines:
                     raise ValueError("The document exceeds the passage limit.")
-                box = source_line_box(pdfium, text, quote, match.start())
+                start = offset - len(quote.encode("utf-16-le")) // 2
+                box = source_line_box(pdfium, text, quote, start)
                 bbox = display_box(page.get_bbox(), page.get_rotation(), box)
                 quote = quote.replace("\ufffe", "\u00ad")
                 heading = quote.strip().casefold() in SECTION_NAMES
@@ -105,24 +114,26 @@ def native_manifest(pdfium, document, source):
     return {"sha256": hashlib.sha256(source).hexdigest(), "pages": pages, "passages": passages}
 
 
-def citation_preview(document, page_number, box, draw):
+def page_preview(document, page_number, box, draw):
     if not 1 <= page_number <= len(document):
         raise ValueError("Citation page is outside the source PDF.")
     with closing(document[page_number - 1]) as page:
         width, height = dimensions(page)
-        x1, y1, x2, y2 = box
-        if not 0 <= x1 < x2 <= width or not 0 <= y1 < y2 <= height:
-            raise ValueError("Citation geometry is outside the displayed source page.")
+        if box is not None:
+            x1, y1, x2, y2 = box
+            if not 0 <= x1 < x2 <= width or not 0 <= y1 < y2 <= height:
+                raise ValueError("Citation geometry is outside the displayed source page.")
         with closing(page.render(scale=1)) as bitmap:
             preview = bitmap.to_pil()
-            draw.Draw(preview).rectangle(box, outline="red", width=2)
+            if box is not None:
+                draw.Draw(preview).rectangle(box, outline="red", width=2)
             preview.save(sys.stdout.buffer, format="PNG")
 
 
 def run():
     mode = sys.argv[1] if len(sys.argv) > 1 else ""
-    if mode not in ("manifest", "extract", "preview", "citation-preview"):
-        raise ValueError("Choose extract, preview, citation-preview or manifest.")
+    if mode not in ("manifest", "extract", "preview", "citation-preview", "page-preview"):
+        raise ValueError("Choose a supported PDF worker mode.")
     memory = 160 * 1024 * 1024
     resource.setrlimit(resource.RLIMIT_AS, (memory, memory))
     resource.setrlimit(resource.RLIMIT_CPU, (3, 3))
@@ -135,7 +146,7 @@ def run():
     codecs.lookup("utf-16-le")
     hashlib.sha256(b"").digest()
     re.compile(r"[^\r\n]+")
-    if mode in ("preview", "citation-preview"):
+    if mode in ("preview", "citation-preview", "page-preview"):
         from PIL import Image, ImageDraw
 
         # Load PNG dependencies before the filesystem is blocked.
@@ -146,23 +157,30 @@ def run():
     if not denied(lambda: open("/etc/hosts", "rb").close()) or not denied(lambda: socket.socket().close()):
         raise RuntimeError("PDFium confinement checks failed.")
 
-    source = sys.stdin.buffer.read(MAX_BYTES + 1)
-    if len(source) > MAX_BYTES or not source.startswith(b"%PDF-"):
+    input_limit = int(os.environ.get("RPN_PDFIUM_INPUT_BYTES", MAX_BYTES))
+    if input_limit not in (MAX_BYTES, 10 * 1024 * 1024):
+        raise ValueError("Unsupported PDF input bound.")
+    source = sys.stdin.buffer.read(input_limit + 1)
+    if len(source) > input_limit or not source.startswith(b"%PDF-"):
         raise ValueError("The fixture is not a bounded PDF.")
+    max_pages, max_lines = (24, 1600) if input_limit > MAX_BYTES else (MAX_PAGES, MAX_LINES)
     with pdfium.PdfDocument(source) as document:
-        if not 1 <= len(document) <= MAX_PAGES:
+        if not 1 <= len(document) <= max_pages:
             raise ValueError("The fixture exceeds the page limit.")
         if mode == "manifest":
-            manifest = json.dumps(native_manifest(pdfium, document, source), allow_nan=False)
+            manifest = json.dumps(native_manifest(pdfium, document, source, max_lines=max_lines), allow_nan=False)
             if len(manifest) > MAX_MANIFEST_BYTES:
                 raise ValueError("The evidence manifest exceeds its size limit.")
             print(manifest)
             return
         if mode == "citation-preview" and len(sys.argv) == 7:
-            citation_preview(document, int(sys.argv[2]), tuple(map(float, sys.argv[3:])), ImageDraw)
+            page_preview(document, int(sys.argv[2]), tuple(map(float, sys.argv[3:])), ImageDraw)
             return
-        if mode == "citation-preview":
-            raise ValueError("Choose extract, preview or manifest.")
+        if mode == "page-preview" and len(sys.argv) == 3:
+            page_preview(document, int(sys.argv[2]), None, ImageDraw)
+            return
+        if mode in ("citation-preview", "page-preview"):
+            raise ValueError("Missing or invalid page preview arguments.")
         with closing(document[0]) as page:
             width, height = dimensions(page)
             with closing(page.get_textpage()) as text:

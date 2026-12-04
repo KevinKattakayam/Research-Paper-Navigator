@@ -41,7 +41,7 @@ button:hover, .button:hover { border-color:var(--accent) }
 .primary:hover { filter:brightness(1.08) }
 .actions { display:flex; flex-wrap:wrap; gap:.6rem; align-items:center }
 .skip-link { position:fixed; z-index:10; inset:1rem auto auto 1rem; padding:.7rem; background:var(--surface) }
-.skip-link:not(:focus) { transform:translateY(-220%) }
+.skip-link:not(:focus) { clip-path:inset(50%); pointer-events:none }
 .landing-wrap { max-width:91rem; padding:0 clamp(1rem,5vw,5rem); margin:auto }
 .hero { display:grid; grid-template-columns:minmax(0,.92fr) minmax(0,1.08fr); gap:clamp(1.5rem,4vw,4rem); align-items:center; padding-block:clamp(2.25rem,6.6vw,6rem) }
 .hero h1 { font-size:clamp(2.65rem,5.3vw,5.35rem); margin:.85rem 0 1.05rem; line-height:1.02; letter-spacing:-.07em }
@@ -73,9 +73,16 @@ button:hover, .button:hover { border-color:var(--accent) }
 .benefits { display:grid; gap:.75rem; padding:1rem 0; margin:.75rem 0 }
 .benefits dt { font-weight:750 }
 .benefits dd { margin:0; color:var(--muted) }
-.login form,.workspace-sidebar,.workspace,.source-inspector { min-width:0; border:1px solid var(--line); border-radius:.9rem; background:var(--surface); padding:clamp(.9rem,2.4vw,1.65rem) }
-.login form { box-shadow:0 16px 50px var(--shadow); gap:1rem }
+.login form,.account-panel,.workspace-sidebar,.workspace,.source-inspector { min-width:0; border:1px solid var(--line); border-radius:.9rem; background:var(--surface); padding:clamp(.9rem,2.4vw,1.65rem) }
+.login form,.account-panel { box-shadow:0 16px 50px var(--shadow); gap:1rem }
 .login h2 { font-size:1.7rem }
+#pdf-drop { display:block; padding:1rem; border:1px dashed var(--line); border-radius:.65rem; cursor:pointer }
+#pdf-transfer { width:100%; accent-color:var(--accent) }
+#pdf-reader { margin-block:1rem }
+#reader-page-form { display:flex; align-items:center; flex-wrap:wrap; gap:.6rem }
+#reader-page { width:5.5rem }
+#reader-image { display:block; max-width:100%; height:auto; margin:1rem auto 0; border:1px solid var(--line) }
+#pdf-input::file-selector-button { font:inherit; color:var(--accent); background:var(--surface); border:1px solid var(--line); border-radius:.4rem; padding:.3rem .55rem; margin-inline-end:.65rem; cursor:pointer }
 .oauth-options { display:grid; gap:.65rem; border-bottom:1px solid var(--line); padding-bottom:1rem }
 .dashboard { display:grid; grid-template-columns:minmax(12.2rem,15rem) minmax(0,1fr); gap:1.05rem; align-items:start }
 .dashboard.sidebar-closed { grid-template-columns:minmax(0,1fr) }

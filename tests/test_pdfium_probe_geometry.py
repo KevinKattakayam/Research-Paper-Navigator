@@ -32,6 +32,20 @@ def test_second_source_line_uses_absolute_native_indices():
         source_line_box(pdfium, text, "Cafe", 9)
 
 
+def test_supplementary_math_glyph_requires_both_surrogates_to_match():
+    native = "x𝜋y".encode("utf-16-le")
+    units = [int.from_bytes(native[pos:pos + 2], "little") for pos in range(0, len(native), 2)]
+    pdfium = SimpleNamespace(raw=SimpleNamespace(
+        FPDFText_GetCharIndexFromTextIndex=lambda text, index: index,
+        FPDFText_GetUnicode=lambda text, index: units[index],
+    ))
+    text = SimpleNamespace(get_charbox=lambda index: (index, 0, index + 1, 1))
+    assert source_line_box(pdfium, text, "𝜋y", 1) == (1, 0, 4, 1)
+    units[2] += 1
+    with pytest.raises(ValueError, match="exact glyph"):
+        source_line_box(pdfium, text, "𝜋y", 1)
+
+
 def test_pdfium_soft_hyphen_marker_requires_a_verified_hyphen_glyph():
     raw = SimpleNamespace(
         FPDFText_GetCharIndexFromTextIndex=lambda text, index: index,

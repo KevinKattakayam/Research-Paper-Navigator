@@ -10,6 +10,7 @@ let evidenceRequest = 0;
 let numberRequest = 0;
 let capabilities = {};
 let evidenceReport = null;
+let reader = null;
 const toolLinks = [...byId("workspace-tools").querySelectorAll("a")];
 const compactLayout = matchMedia("(max-width: 43rem)");
 const sidebarToggle = byId("sidebar-toggle");
@@ -113,6 +114,7 @@ function showSession(signedIn) {
   byId("sign-out").hidden = !signedIn;
   sidebarToggle.hidden = !signedIn;
   if (!signedIn) {
+    closeReader();
     libraryRequest += 1;
     discoveryRequest += 1;
     evidenceRequest += 1;
@@ -129,6 +131,47 @@ function showSession(signedIn) {
     byId("workspace-detail").hidden = true;
   }
 }
+
+function closeReader() {
+  reader = null;
+  byId("reader-image").removeAttribute("src");
+  byId("reader-image").hidden = true;
+  byId("pdf-reader").hidden = true;
+}
+
+function showReaderPage(page) {
+  const limit = capabilities.pdf_upload?.max_pages || 12;
+  if (!reader || reader.workspace !== selected || !Number.isInteger(page) || page < 1 || page > limit) return;
+  reader.page = page;
+  const image = byId("reader-image");
+  const message = byId("reader-status");
+  byId("reader-page").max = limit;
+  byId("reader-page").value = page;
+  byId("reader-next").disabled = page === limit;
+  byId("reader-previous").disabled = page === 1;
+  message.textContent = `Loading page ${page}…`;
+  image.hidden = true;
+  image.alt = `PDF page ${page}`;
+  image.onload = () => {
+    image.hidden = false;
+    message.textContent = `Page ${page}`;
+  };
+  image.onerror = () => {
+    message.textContent = `Page ${page} could not be displayed. Try another page or open the original PDF.`;
+  };
+  image.src = `/api/cloud/workspaces/${reader.workspace}/pdfs/${reader.document}/pages/${page}/preview`;
+}
+
+byId("reader-page-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  showReaderPage(byId("reader-page").valueAsNumber);
+});
+byId("reader-previous").addEventListener("click", () => showReaderPage(reader?.page - 1));
+byId("reader-next").addEventListener("click", () => showReaderPage(reader?.page + 1));
+byId("reader-close").addEventListener("click", () => {
+  closeReader();
+  byId("library-heading").focus();
+});
 
 async function api(path, method = "GET", data) {
   const headers = {};
@@ -171,6 +214,13 @@ async function loadLibrary(id) {
   byId("papers").replaceChildren();
   byId("empty-library").hidden = true;
   byId("document-count").textContent = "—";
+  if (capabilities.paper_library === false) {
+    byId("library-policy").hidden = true;
+    byId("empty-library").textContent = "PDF library access is unavailable in this deployment.";
+    byId("empty-library").hidden = false;
+    byId("document-count").removeAttribute("aria-busy");
+    return;
+  }
   byId("document-count").setAttribute("aria-busy", "true");
   try {
     const {documents} = await api(`/workspaces/${id}/pdfs`);
@@ -191,10 +241,24 @@ async function loadLibrary(id) {
       remove.addEventListener("click", run(remove, async () => {
         if (!window.confirm("Permanently delete this PDF?")) return;
         await api(`/workspaces/${id}/pdfs/${documentId}`, "DELETE");
+        if (reader?.document === documentId) closeReader();
         await loadLibrary(id);
         status.textContent = "PDF deleted.";
       }));
       row.append(open, remove);
+      if (capabilities.pdf_reader) {
+        const read = document.createElement("button");
+        read.textContent = "Read here";
+        read.type = "button";
+        read.setAttribute("aria-label", `Read PDF ${index + 1} here`);
+        read.addEventListener("click", () => {
+          reader = {workspace: id, document: documentId, page: 1};
+          byId("pdf-reader").hidden = false;
+          byId("reader-heading").focus();
+          showReaderPage(1);
+        });
+        row.insertBefore(read, remove);
+      }
       byId("papers").append(row);
     });
   } catch (error) {
@@ -206,6 +270,7 @@ async function loadLibrary(id) {
 }
 
 async function selectWorkspace(workspace) {
+  if (workspace.id !== selected) closeReader();
   discoveryRequest += 1;
   evidenceRequest += 1;
   clearPreview();
@@ -375,15 +440,114 @@ signOut.addEventListener("click", run(signOut, async () => {
   } finally {
     csrf = null;
     showSession(false);
+    if (capabilities.account_entry) location.replace("/sign-in");
   }
 }));
 
-submit(byId("fixture-upload"), async ({pdf}) => {
+const uploadForm = byId("fixture-upload");
+const pdfInput = byId("pdf-input");
+const uploadButton = uploadForm.querySelector("button[type=submit]");
+const uploadProgress = byId("pdf-transfer");
+const uploadStatus = byId("pdf-upload-status");
+const uploadErrors = byId("pdf-upload-errors");
+let uploadRunning = false;
+
+function transferPdf(workspace, file) {
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    request.open("POST", `/api/cloud/workspaces/${workspace}/pdfs`);
+    request.setRequestHeader("Content-Type", "application/pdf");
+    request.setRequestHeader("X-RPN-CSRF", csrf);
+    request.timeout = 45000;
+    request.upload.addEventListener("progress", (event) => {
+      if (event.lengthComputable) uploadProgress.value = 100 * event.loaded / event.total;
+    });
+    request.addEventListener("load", () => {
+      if (request.status === 202 || request.status === 201) {
+        resolve();
+        return;
+      }
+      if (request.status === 401) {
+        csrf = null;
+        showSession(false);
+      }
+      let message;
+      try { message = JSON.parse(request.responseText).error; } catch { /* Edge errors may use HTML. */ }
+      reject(new Error(message || (request.status === 413
+        ? `This PDF exceeds the upload limit of ${pdfUploadLimit()}.`
+        : `Upload failed (HTTP ${request.status}).`)));
+    });
+    request.addEventListener("error", () => reject(new Error("Network error. Select the PDF to retry.")));
+    request.addEventListener("timeout", () => reject(new Error("Upload timed out. Select the PDF to retry.")));
+    request.send(file);
+  });
+}
+
+function pdfUploadLimit() {
+  return `${(capabilities.pdf_upload?.max_bytes || 2 * 1024 * 1024) / (1024 * 1024)} MiB`;
+}
+
+async function uploadPdfs(files) {
+  if (uploadRunning || !selected || !csrf || !files.length) return;
   const workspace = selected;
-  await api(`/workspaces/${workspace}/pdfs`, "POST", pdf);
-  byId("fixture-upload").reset();
-  await loadJobs(workspace);
-  status.textContent = "PDF queued.";
+  if (files.length > 10) {
+    uploadStatus.textContent = "Choose up to 10 PDFs at a time.";
+    return;
+  }
+  uploadRunning = true;
+  uploadButton.disabled = true;
+  pdfInput.disabled = true;
+  uploadErrors.replaceChildren();
+  let queued = 0;
+  try {
+    for (const [index, file] of files.entries()) {
+      if (!csrf || selected !== workspace) break;
+      uploadStatus.textContent = `Uploading ${index + 1} of ${files.length}: ${file.name}`;
+      uploadProgress.value = 0;
+      uploadProgress.hidden = false;
+      try {
+        if (!file.name.toLowerCase().endsWith(".pdf") && file.type !== "application/pdf") {
+          throw new Error("Select a PDF document.");
+        }
+        if (file.size > (capabilities.pdf_upload?.max_bytes || 2 * 1024 * 1024)) {
+          throw new Error(`PDFs must be ${pdfUploadLimit()} or smaller.`);
+        }
+        await transferPdf(workspace, file);
+        queued += 1;
+      } catch (error) {
+        const item = document.createElement("li");
+        item.textContent = `${file.name}: ${error.message}`;
+        uploadErrors.append(item);
+      }
+    }
+    const accepted = queued === 1 ? "1 upload accepted." : `${queued} uploads accepted.`;
+    uploadStatus.textContent = queued ? `${accepted} Check ingestion status below.` : "No uploads accepted.";
+    if (queued && csrf && selected === workspace) {
+      try {
+        await loadJobs(workspace);
+        await loadLibrary(workspace);
+      } catch (error) {
+        uploadStatus.textContent += ` Status refresh failed: ${error.message}`;
+      }
+    }
+  } finally {
+    uploadProgress.hidden = true;
+    uploadButton.disabled = false;
+    pdfInput.disabled = false;
+    pdfInput.value = "";
+    uploadRunning = false;
+  }
+}
+
+uploadForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  uploadPdfs([...pdfInput.files]);
+});
+const dropZone = byId("pdf-drop");
+dropZone.addEventListener("dragover", (event) => event.preventDefault());
+dropZone.addEventListener("drop", (event) => {
+  event.preventDefault();
+  uploadPdfs([...event.dataTransfer.files]);
 });
 const refreshIngestion = byId("refresh-ingestion");
 refreshIngestion.addEventListener("click", run(refreshIngestion, async () => {
@@ -529,7 +693,6 @@ try {
   for (const provider of ["google", "github"]) {
     byId(`oauth-${provider}`).hidden = !socialProviders.includes(provider);
   }
-  byId("guest-demo").hidden = !capabilities.guest_available;
   if (new URLSearchParams(location.search).get("auth") === "retry" && !csrf) {
     status.textContent = "Sign-in did not finish. Start again from this tab.";
     history.replaceState(null, "", "/workspace");
@@ -541,7 +704,13 @@ try {
   byId("external-research").hidden = !capabilities.gemini;
   byId("research-mode").hidden = !capabilities.gemini;
   byId("ingestion-status").hidden = !capabilities.ingestion;
-  byId("fixture-upload").hidden = !capabilities.fixture_uploads;
+  const uploadsAvailable = capabilities.pdf_upload || capabilities.fixture_uploads;
+  uploadForm.hidden = !uploadsAvailable;
+  const maxPages = capabilities.pdf_upload?.max_pages;
+  byId("pdf-limit").textContent = `Maximum ${pdfUploadLimit()} per PDF${maxPages ? ` and ${maxPages} pages` : ""}. Uploads are processed one at a time.`;
+  if (capabilities.pdf_upload?.approved_files_only === false) {
+    byId("library-policy").textContent = "Upload text-based research PDFs to search evidence and inspect citations.";
+  }
   byId("processing-metric").hidden = !capabilities.ingestion;
   for (const shortcut of document.querySelectorAll("[data-needs]")) {
     shortcut.hidden = !capabilities[shortcut.dataset.needs];

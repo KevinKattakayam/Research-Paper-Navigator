@@ -25,6 +25,7 @@ from navigator.cloud_workspaces import SEARCH_CITATIONS, SupabaseProject, _user_
 NO_CACHE = {"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"}
 PDF_HEADERS = NO_CACHE | {"Accept-Ranges": "bytes", "Cross-Origin-Resource-Policy": "same-origin"}
 MAX_RPC_BYTES = 3 * MAX_PDF_BYTES // 2
+QUALIFIED_PDF_BYTES = 10 * 1024 * 1024
 
 
 class DeliveryUnavailable(RuntimeError):
@@ -44,17 +45,21 @@ class PdfPrincipal:
 class PrivatePdfRepository(SupabaseProject):
     """Verify user identity via Auth. Only server-held credentials can invoke byte RPCs."""
 
-    def __init__(self, origin, publishable_key, secret_key, *, open_response=None):
+    def __init__(self, origin, publishable_key, secret_key, *, open_response=None, max_pdf_bytes=MAX_PDF_BYTES):
         super().__init__(origin, publishable_key, open_response=open_response)
         if not re.fullmatch(r"sb_secret_[A-Za-z0-9_-]{12,1024}", secret_key):
             raise ValueError("Configure the dedicated Supabase backend key.")
         self._secret_key = secret_key
+        if max_pdf_bytes not in {MAX_PDF_BYTES, QUALIFIED_PDF_BYTES}:
+            raise ValueError("Unsupported PDF capacity profile.")
+        self.max_pdf_bytes = max_pdf_bytes
 
     def _json(self, request, *, failure_statuses=()):
+        limit = 3 * self.max_pdf_bytes // 2 if request.full_url.endswith("/rpn_private_pdf_read") else MAX_RPC_BYTES
         try:
             with self._open(request, timeout=8) as response:
-                raw = response.read(MAX_RPC_BYTES + 1)
-            if len(raw) <= MAX_RPC_BYTES:
+                raw = response.read(limit + 1)
+            if len(raw) <= limit:
                 return json.loads(raw)
         except HTTPError as error:
             status, code = http_diagnostic(error)
@@ -150,7 +155,7 @@ class PrivatePdfRepository(SupabaseProject):
             raw = base64.b64decode(result.replace("\n", ""), validate=True)
         except (AttributeError, ValueError):
             raise DeliveryUnavailable() from None
-        if not raw.startswith(b"%PDF-") or len(raw) > MAX_PDF_BYTES:
+        if not raw.startswith(b"%PDF-") or len(raw) > self.max_pdf_bytes:
             raise DeliveryUnavailable()
         return raw
 
@@ -165,7 +170,7 @@ class PrivatePdfRepository(SupabaseProject):
         if result is None:
             return None
         try:
-            if isinstance(result, list) and len(result) <= 8:
+            if isinstance(result, list) and len(result) <= 16:
                 return [UUID(value) for value in result]
         except (ValueError, AttributeError, TypeError):
             pass
@@ -216,7 +221,8 @@ def interval(raw, size):
 
 
 def private_pdf_router(repository, *, browser_session=None, uploads_enabled=True, catalogue_enabled=False,
-                       ingestion_enabled=False, allowed_upload_hashes=None, inline_pdf_hashes=None):
+                       ingestion_enabled=False, allowed_upload_hashes=None, inline_pdf_hashes=None,
+                       max_pdf_bytes=MAX_PDF_BYTES):
     """Mount only after the private PDF schema and isolated acceptance checks pass."""
     router = APIRouter(prefix="/api/cloud/workspaces/{workspace}/pdfs")
     slots = Semaphore(4)
@@ -241,6 +247,9 @@ def private_pdf_router(repository, *, browser_session=None, uploads_enabled=True
 
     def empty(status):
         return Response(status_code=status, headers=NO_CACHE)
+
+    def upload_error(status, code, detail, **context):
+        return JSONResponse({"error": detail, "code": code, **context}, status_code=status, headers=NO_CACHE)
 
     if catalogue_enabled:
         @router.get("")
@@ -277,9 +286,15 @@ def private_pdf_router(repository, *, browser_session=None, uploads_enabled=True
             if principal is None:
                 return empty(401)
             if not uploads_enabled:
-                return empty(403)
+                return upload_error(403, "uploads_disabled", "PDF uploads are unavailable in this workspace.")
             if request.headers.get("content-type") != "application/pdf":
-                return empty(415)
+                return upload_error(415, "unsupported_type", "Select a PDF document.")
+            size_limit = f"PDFs must be {max_pdf_bytes // (1024 * 1024)} MiB or smaller."
+            length = request.headers.get("content-length", "")
+            if length and (not length.isascii() or not length.isdecimal() or len(length) > 20):
+                return upload_error(400, "invalid_content_length", "The upload has an invalid length.")
+            if length and int(length) > max_pdf_bytes:
+                return upload_error(413, "pdf_too_large", size_limit, max_bytes=max_pdf_bytes)
             try:
                 await wait_for(uploads.acquire(), timeout=1)
             except TimeoutError:
@@ -288,13 +303,13 @@ def private_pdf_router(repository, *, browser_session=None, uploads_enabled=True
                 body = bytearray()
                 async with timeout(10):
                     async for chunk in request.stream():
-                        if len(body) + len(chunk) > MAX_PDF_BYTES:
-                            return empty(413)
+                        if len(body) + len(chunk) > max_pdf_bytes:
+                            return upload_error(413, "pdf_too_large", size_limit, max_bytes=max_pdf_bytes)
                         body.extend(chunk)
                 if not body.startswith(b"%PDF-"):
-                    return empty(422)
+                    return upload_error(422, "invalid_pdf", "The selected file does not have a valid PDF header.")
                 if allowed_upload_hashes is not None and hashlib.sha256(body).hexdigest() not in allowed_upload_hashes:
-                    return empty(403)
+                    return upload_error(403, "pdf_not_qualified", "This deployment currently accepts only approved PDFs.")
                 submit = repository.enqueue_ingestion if ingestion_enabled else repository.put
                 document = await call(submit, principal, workspace, bytes(body))
             finally:
@@ -302,11 +317,11 @@ def private_pdf_router(repository, *, browser_session=None, uploads_enabled=True
             return JSONResponse({"id": str(document)}, status_code=202 if ingestion_enabled else 201,
                                 headers=NO_CACHE) if document else empty(404)
         except TimeoutError:
-            return empty(408)
+            return upload_error(408, "upload_timeout", "The upload timed out. Try again on a stable connection.")
         except DeliveryQuotaReached:
-            return empty(429)
+            return upload_error(429, "storage_quota", "An account or service storage limit was reached. Remove an unused PDF or try again later.")
         except DeliveryUnavailable:
-            return empty(503)
+            return upload_error(503, "storage_unavailable", "PDF storage is temporarily unavailable. Try again shortly.")
 
     @router.get("/{document}")
     async def download(request: WebRequest, workspace: UUID, document: UUID):

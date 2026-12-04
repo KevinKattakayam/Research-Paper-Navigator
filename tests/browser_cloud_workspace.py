@@ -33,7 +33,8 @@ def run_browser_checks(origin, screenshots, *, browser_executable="/usr/bin/goog
             assert page.locator(".product-preview img").evaluate("(image) => image.complete && image.naturalWidth > 0")
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             page.screenshot(path=screenshots / f"landing-{width}.png", full_page=True)
-            page.get_by_role("link", name="Get started").click()
+            expect(page.get_by_role("link", name="Get Started for Free")).to_have_attribute("href", "/create-account")
+            page.goto(f"{origin}/workspace")
             def navigate(name):
                 toggle = page.locator("#sidebar-toggle")
                 if toggle.get_attribute("aria-expanded") == "false":
@@ -51,10 +52,10 @@ def run_browser_checks(origin, screenshots, *, browser_executable="/usr/bin/goog
             navigate("Paper library")
             expect(page.get_by_role("heading", name="Paper library")).to_be_focused()
             if pipeline or hosted:
-                page.get_by_label("Approved staging PDF").set_input_files({
+                page.get_by_label("Choose PDFs or drop them here").set_input_files({
                     "name": "approved.pdf", "mimeType": "application/pdf", "buffer": fixture,
                 })
-                page.get_by_role("button", name="Queue approved PDF").click()
+                page.get_by_role("button", name="Upload PDFs").click()
                 expect(page.get_by_text("PDF queued.")).to_be_visible()
                 job = page.get_by_text("· Ready ·", exact=False)
                 if hosted:

@@ -7,6 +7,7 @@ declare
     session uuid := '77777777-7777-4777-8777-777777777777';
     workspace uuid := 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
     document uuid;
+    manifest jsonb;
     source bytea := convert_to('%PDF-' || repeat('x', 10485755), 'UTF8');
     payload text;
 begin
@@ -18,6 +19,17 @@ begin
     end if;
     if decode(public.rpn_private_pdf_read(actor, session, workspace, document), 'base64') is distinct from source then
         raise exception 'Full-size payload changed';
+    end if;
+    manifest := jsonb_build_object(
+        'sha256', encode(sha256(source), 'hex'),
+        'pages', (select jsonb_agg(jsonb_build_object('page', n, 'size', jsonb_build_array(600, 800)) order by n)
+                  from generate_series(1, 13) n),
+        'passages', (select jsonb_agg(jsonb_build_object('ordinal', n, 'page', 13,
+                     'quote', 'Verified test line ' || n, 'bbox', jsonb_build_array(1, 1, 50, 30), 'kind', 'text') order by n)
+                     from generate_series(1, 513) n));
+    if public.rpn_publish_private_pdf_evidence(actor, session, workspace, document, manifest)
+        is distinct from encode(sha256(source), 'hex') then
+        raise exception 'Publication rejected qualified evidence';
     end if;
     for n in 1..3 loop
         perform public.rpn_enqueue_private_pdf(actor, session, workspace,
