@@ -28,7 +28,9 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from navigator.cloud_auth import OAUTH_PROVIDERS, OPAQUE_TOKEN, CloudAuthUnavailable, CloudSession, SupabaseAuth
 from navigator.cloud_discovery import CloudDiscovery
-from navigator.cloud_gemini import CloudGemini, allows_external_evidence
+from navigator.cloud_gemini import CloudGemini
+from navigator.cloud_groq import CloudGroq
+from navigator.cloud_research import allows_external_evidence
 from navigator.cloud_ingestion import (
     ConfinedExtractionFailed, process_ingestion_job, render_document_page, render_stored_citation,
 )
@@ -84,6 +86,7 @@ class EvidenceQuery(BaseModel):
 
 class ResearchQuestion(EvidenceQuery):
     allow_external: StrictBool
+    external_provider: Literal["gemini", "groq"] | None = None
     retrieval: Literal["lexical", "dense", "hybrid", "adaptive"] = "lexical"
     document_ids: list[UUID] = Field(default_factory=list, max_length=16)
     save_turn: StrictBool = False
@@ -139,10 +142,15 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                      research_provider=None, saved_reports_enabled=False, inline_pdf_hashes=None,
                      oauth_providers=(), guest_snapshot=None, account_entry=False, qualified_uploads=False,
                      research_desk=False, research_test_users=None, conversations_enabled=False,
-                     research_provider_unavailable_reason=None):
+                     research_provider_unavailable_reason=None, research_provider_name="gemini"):
     address = urlsplit(origin)
     if address.scheme != "https" or not address.hostname or origin != f"https://{address.netloc}" or address.username:
         raise ValueError("Set the exact HTTPS application origin.")
+    if research_provider_name not in {"gemini", "groq"}:
+        raise ValueError("Choose gemini or groq for the staging research provider.")
+    provider_label = {"gemini": "Gemini", "groq": "Groq"}[research_provider_name]
+    provider_code = research_provider_name.upper()
+    embeddings_enabled = research_provider is not None and research_provider_name == "gemini"
     uploads_enabled = bool(allowed_upload_hashes) or qualified_uploads
     if uploads_enabled and (not ingestion_enabled or preview_interpreter is None or not preview_interpreter.is_absolute()):
         raise ValueError("PDF uploads require a configured absolute PDFium worker path.")
@@ -411,8 +419,11 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                 "pdf_upload": {"max_bytes": max_pdf_bytes, "max_pages": 24 if qualified_uploads else 12,
                                "approved_files_only": not qualified_uploads}
                 if uploads_enabled else None,
-                "citation_preview": preview_interpreter is not None, "gemini": can_use_research_provider(request),
-                "gemini_status": research_provider_status(request),
+                "citation_preview": preview_interpreter is not None,
+                "gemini": research_provider_name == "gemini" and can_use_research_provider(request),
+                "gemini_status": research_provider_status(request) if research_provider_name == "gemini" else "provider_not_configured",
+                "research_ai": {"provider": research_provider_name, "status": research_provider_status(request),
+                                "embeddings": embeddings_enabled and can_use_research_provider(request)},
                 "pdf_reader": preview_interpreter is not None, "research_desk": research_desk,
                 "saved_reports": saved_reports_enabled, "oauth_providers": oauth_providers,
                 "guest_available": guest_available, "paper_library": pdf_repository is not None,
@@ -590,17 +601,23 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
             if data.allow_external:
                 status = research_provider_status(request)
                 if status == "sign_in_required":
-                    raise HTTPException(401, "GEMINI_SIGN_IN_REQUIRED: Sign in again before asking Gemini.")
+                    raise HTTPException(401, f"{provider_code}_SIGN_IN_REQUIRED: Sign in again before requesting external research assistance.")
                 if status == "account_not_eligible":
-                    raise HTTPException(403, "GEMINI_ACCOUNT_NOT_ELIGIBLE: This signed-in account is not enabled for the controlled staging trial.")
+                    raise HTTPException(403, f"{provider_code}_ACCOUNT_NOT_ELIGIBLE: This signed-in account is not enabled for the controlled staging trial.")
                 if status == "free_tier_not_confirmed":
-                    raise HTTPException(503, "GEMINI_FREE_TIER_NOT_CONFIRMED: The operator has not enabled the verified unpaid-provider profile on this service.")
+                    raise HTTPException(503, f"{provider_code}_FREE_TIER_NOT_CONFIRMED: The operator has not enabled the verified unpaid-provider profile on this service.")
                 if status == "tester_allowlist_not_configured":
-                    raise HTTPException(503, "GEMINI_TESTER_ALLOWLIST_NOT_CONFIGURED: The staging trial has no eligible tester configured.")
+                    raise HTTPException(503, f"{provider_code}_TESTER_ALLOWLIST_NOT_CONFIGURED: The staging trial has no eligible tester configured.")
                 if status == "provider_key_missing":
-                    raise HTTPException(503, "GEMINI_PROVIDER_KEY_MISSING: The Gemini server credential is not configured.")
+                    raise HTTPException(503, f"{provider_code}_PROVIDER_KEY_MISSING: The {provider_label} server credential is not configured.")
                 if status == "provider_not_configured":
-                    raise HTTPException(503, "GEMINI_PROVIDER_NOT_CONFIGURED: Gemini is not configured on this service.")
+                    raise HTTPException(503, f"{provider_code}_PROVIDER_NOT_CONFIGURED: {provider_label} is not configured on this service.")
+                # A stale or legacy Gemini client cannot opt into a different recipient.
+                consent_provider = data.external_provider or "gemini"
+                if consent_provider != research_provider_name:
+                    raise HTTPException(409, "The research provider differs from your consent. Reload and review the provider notice.")
+                if data.retrieval in {"dense", "hybrid"} and not embeddings_enabled:
+                    raise HTTPException(422, "This provider configuration supports keyword retrieval only.")
             result = await answer_research_question(request, workspace, data, previous)
             if data.save_turn:
                 try:
@@ -624,7 +641,7 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
             if len(question.encode()) > 1200:
                 question = data.query
             if external and not data.document_ids:
-                raise HTTPException(422, "Select the papers whose non-confidential excerpts may be sent to Gemini.")
+                raise HTTPException(422, f"Select the papers whose non-confidential excerpts may be sent to {provider_label}.")
             if data.document_ids:
                 if not research_desk:
                     raise HTTPException(422, "Source selection is unavailable.")
@@ -651,7 +668,7 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
             retrieval = "adaptive_lexical" if data.retrieval == "adaptive" and len(evidence) >= 3 else "lexical"
             semantic_results = 0
             actor = None
-            if data.allow_external and data.retrieval != "lexical" and (data.retrieval != "adaptive" or len(evidence) < 3):
+            if embeddings_enabled and data.allow_external and data.retrieval != "lexical" and (data.retrieval != "adaptive" or len(evidence) < 3):
                 try:
                     actor = await run_in_threadpool(pdf_repository.identity, token(request))
                     if actor is None:
@@ -686,7 +703,7 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                             "ai_state": "budget_exhausted",
                             "evidence_state": evidence_state(evidence)}
                 except ProviderFailure as error:
-                    LOGGER.warning("cloud_gemini stage=query_embedding code=%s", error.code)
+                    LOGGER.warning("cloud_%s stage=query_embedding code=%s", research_provider_name, error.code)
                     return {"mode": "evidence", "answer": "", "evidence": evidence,
                             "external_unavailable": True, "retrieval": "lexical", "ai_stage": "query_embedding",
                             "ai_state": error.code, "evidence_state": evidence_state(evidence)}
@@ -713,7 +730,7 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
             except ProviderBudgetExceeded:
                 return result | {"external_unavailable": True, "ai_state": "budget_exhausted"}
             except ProviderFailure as error:
-                LOGGER.warning("cloud_gemini stage=answer_generation code=%s", error.code)
+                LOGGER.warning("cloud_%s stage=answer_generation code=%s", research_provider_name, error.code)
                 return result | {"external_unavailable": True, "ai_stage": "answer_generation", "ai_state": error.code}
             except (DeliveryUnavailable, ValueError):
                 return result | {"external_unavailable": True, "ai_state": "provider_error"}
@@ -722,7 +739,7 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                 return result | {"ai_state": "model_abstained"}
             if not cited.issubset({row.id for row in answer_sources}):
                 return result | {"ai_state": "citation_validation_failed"}
-            return result | {"mode": "external", "answer": answer["answer"],
+            return result | {"mode": "external", "provider": research_provider_name, "answer": answer["answer"],
                              "evidence": [row for row in answer_sources if row.id in cited],
                              "evidence_state": "support_unverified", "ai_state": "answer_ready"}
 
@@ -751,7 +768,7 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                     raise HTTPException(404, "Conversation not found.")
                 return Response(status_code=204)
 
-        if research_provider is not None:
+        if embeddings_enabled:
             @app.post("/api/cloud/workspaces/{workspace}/embeddings")
             async def index_evidence(request: Request, workspace: UUID, data: EmbeddingRequest):
                 if not can_use_research_provider(request):
@@ -867,27 +884,29 @@ def staging_app():
     research = None
     research_test_users = None
     research_provider_unavailable_reason = None
-    if os.environ.get("RPN_CLOUD_GEMINI_FREE_CONFIRMED") == "1":
+    research_provider_name = os.environ.get("RPN_CLOUD_RESEARCH_PROVIDER", "gemini")
+    if research_provider_name not in {"gemini", "groq"}:
+        raise ValueError("Choose gemini or groq for the staging research provider.")
+    provider_prefix = research_provider_name.upper()
+    if os.environ.get(f"RPN_CLOUD_{provider_prefix}_FREE_CONFIRMED") == "1":
         try:
             research_test_users = frozenset(
-                UUID(value.strip()) for value in os.environ.get("RPN_STAGING_GEMINI_TEST_USER_IDS", "").split(",")
+                UUID(value.strip()) for value in os.environ.get(f"RPN_STAGING_{provider_prefix}_TEST_USER_IDS", "").split(",")
             )
         except ValueError:
-            raise ValueError("Configure verified staging Gemini test identities.") from None
+            raise ValueError("Configure verified staging research test identities.") from None
         if len(research_test_users) > 4:
-            raise ValueError("The hosted Gemini trial supports at most four verified test identities.")
-        # Render's existing staging service uses the conventional secret name.
-        # Keep the namespaced name as the preferred option for future setups,
-        # while accepting GEMINI_API_KEY so a protected key already provisioned
-        # in Render is not silently ignored. The independent free-tier and
-        # tester allowlist gates above remain mandatory.
-        gemini_key = os.environ.get("RPN_STAGING_GEMINI_KEY") or os.environ.get("GEMINI_API_KEY")
+            raise ValueError("The hosted research trial supports at most four verified test identities.")
+        key = os.environ.get(f"RPN_STAGING_{provider_prefix}_KEY")
+        if research_provider_name == "gemini":
+            key = key or os.environ.get("GEMINI_API_KEY")
         if not research_test_users:
             research_provider_unavailable_reason = "tester_allowlist_not_configured"
-        elif not gemini_key:
+        elif not key:
             research_provider_unavailable_reason = "provider_key_missing"
         else:
-            research = CloudGemini(gemini_key, pdfs.reserve_cloud_ai)
+            adapter = CloudGemini if research_provider_name == "gemini" else CloudGroq
+            research = adapter(key, pdfs.reserve_cloud_ai)
     else:
         research_provider_unavailable_reason = "free_tier_not_confirmed"
     return create_cloud_app(SupabaseAuth(origin, publishable), SupabaseWorkspaces(origin, publishable),
@@ -904,7 +923,8 @@ def staging_app():
                             qualified_uploads=qualified_uploads, research_desk=os.environ.get("RPN_RESEARCH_DESK") == "1",
                             research_test_users=research_test_users,
                             conversations_enabled=os.environ.get("RPN_CLOUD_CONVERSATIONS_ENABLED") == "1",
-                            research_provider_unavailable_reason=research_provider_unavailable_reason)
+                            research_provider_unavailable_reason=research_provider_unavailable_reason,
+                            research_provider_name=research_provider_name)
 
 
 def workspace_release_app():
