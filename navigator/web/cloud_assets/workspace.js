@@ -25,6 +25,85 @@ function setSidebar(open) {
   byId("dashboard").classList.toggle("sidebar-closed", !open);
 }
 
+const commandDialog = byId("command-dialog");
+const commandFilter = byId("command-filter");
+const commandResults = byId("command-results");
+
+function renderCommandResults(query = "") {
+  const needle = query.trim().toLocaleLowerCase();
+  commandResults.replaceChildren();
+  for (const link of toolLinks.filter((item) => !item.hidden && item.textContent.toLocaleLowerCase().includes(needle))) {
+    const target = document.createElement("a");
+    target.href = link.hash;
+    target.textContent = link.textContent.trim();
+    const hint = document.createElement("small");
+    hint.textContent = link.closest("details")?.querySelector("summary")?.textContent || "Research";
+    target.append(hint);
+    target.addEventListener("click", () => commandDialog.close());
+    commandResults.append(target);
+  }
+  if (capabilities.lexical && "search evidence".includes(needle)) {
+    const search = document.createElement("a");
+    search.href = "#evidence-search";
+    search.textContent = "Search evidence";
+    const hint = document.createElement("small");
+    hint.textContent = "Ask your papers";
+    search.append(hint);
+    search.addEventListener("click", () => {
+      commandDialog.close();
+      queueMicrotask(() => byId("evidence-form").elements.query.focus());
+    });
+    commandResults.append(search);
+  }
+}
+
+function openCommandMenu() {
+  if (byId("dashboard").hidden) return;
+  commandFilter.value = "";
+  renderCommandResults();
+  commandDialog.showModal();
+  commandFilter.focus();
+}
+
+byId("command-open").addEventListener("click", openCommandMenu);
+byId("command-close").addEventListener("click", () => commandDialog.close());
+commandFilter.addEventListener("input", () => renderCommandResults(commandFilter.value));
+commandDialog.addEventListener("click", (event) => {
+  if (event.target === commandDialog) commandDialog.close();
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && commandDialog.open) {
+    commandDialog.close();
+    return;
+  }
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k" && !byId("dashboard").hidden) {
+    event.preventDefault();
+    if (commandDialog.open) commandDialog.close(); else openCommandMenu();
+  }
+});
+
+function applyTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  if (settings.elements.theme) settings.elements.theme.value = theme;
+  const next = theme === "dark" ? "light" : "dark";
+  byId("theme-toggle").setAttribute("aria-label", `Switch to ${next} theme`);
+  byId("theme-toggle").title = `Switch to ${next} theme`;
+}
+
+byId("theme-toggle").addEventListener("click", async () => {
+  const current = document.documentElement.dataset.theme || "system";
+  const next = current === "dark" ? "light" : "dark";
+  applyTheme(next);
+  if (!selected) return;
+  const workspace = selected;
+  try {
+    await api(`/workspaces/${workspace}`, "PATCH", {title: settings.elements.title.value, theme: next});
+    status.textContent = `Theme changed to ${next}.`;
+  } catch (error) {
+    status.textContent = `Theme changed for this session. ${error.message}`;
+  }
+});
+
 sidebarToggle.addEventListener("click", () => setSidebar(sidebarToggle.getAttribute("aria-expanded") !== "true"));
 byId("start-workspace").addEventListener("click", () => {
   setSidebar(true);
@@ -120,6 +199,9 @@ function showSession(signedIn) {
   byId("sign-in").hidden = signedIn;
   byId("dashboard").hidden = !signedIn;
   byId("sign-out").hidden = !signedIn;
+  byId("account-menu").hidden = !signedIn;
+  byId("command-open").hidden = !signedIn;
+  byId("theme-toggle").hidden = !signedIn;
   sidebarToggle.hidden = !signedIn;
   byId("workspace-search").hidden = !signedIn || !capabilities.lexical;
   if (signedIn && !wasSignedIn) {
@@ -152,9 +234,11 @@ function setResearchAvailability(enabled) {
   capabilities.gemini = enabled;
   byId("external-research").hidden = !enabled;
   byId("research-mode").hidden = !enabled;
+  byId("evidence-submit").textContent = enabled ? "Ask Gemini" : "Find cited evidence";
+  byId("provider-indicator").hidden = !enabled;
   byId("assistant-mode").textContent = enabled
-    ? "Search stored evidence or ask Gemini about public excerpts from selected papers."
-    : "Keyword search across this workspace’s indexed passages.";
+    ? "Ask questions across your selected papers. Gemini uses retrieved public excerpts only after you explicitly approve external processing."
+    : "Search indexed passages and inspect exact source citations. External AI assistance is not available for this account right now.";
 }
 
 function closeReader() {
@@ -530,13 +614,14 @@ async function selectWorkspace(workspace) {
   byId("pending-count").textContent = "—";
   byId("workspace-title").textContent = workspace.title;
   byId("workspace-switch-title").textContent = workspace.title;
+  byId("workspace-switch-title-inline").textContent = workspace.title;
   byId("workspace-search").hidden = !capabilities.lexical;
   byId("workspace-detail").hidden = false;
   byId("workspace-tools").hidden = false;
   byId("empty-workspaces").hidden = true;
   settings.elements.title.value = workspace.title;
   settings.elements.theme.value = workspace.theme;
-  document.documentElement.dataset.theme = workspace.theme;
+  applyTheme(workspace.theme);
   byId("workspaces").querySelectorAll("button").forEach((button) => {
     if (button.dataset.id === selected) button.setAttribute("aria-current", "true");
     else button.removeAttribute("aria-current");
@@ -698,6 +783,7 @@ signOut.addEventListener("click", run(signOut, async () => {
     await api("/sign-out", "POST");
   } finally {
     csrf = null;
+    byId("account-menu").open = false;
     showSession(false);
     if (capabilities.account_entry) location.replace("/sign-in");
   }
@@ -882,12 +968,52 @@ function displayConversation(rows, workspace) {
   transcript.hidden = !transcript.children.length;
 }
 
+function renderRecentConversations(rows, workspace) {
+  const list = byId("recent-conversations");
+  const empty = byId("recent-conversations-empty");
+  if (!list || !empty) return;
+  list.replaceChildren();
+  const threads = new Map();
+  for (const turn of rows) {
+    if (!threads.has(turn.thread_id)) threads.set(turn.thread_id, []);
+    threads.get(turn.thread_id).push(turn);
+  }
+  const recent = [...threads.entries()].sort((left, right) =>
+    (right[1][0]?.created_at || "").localeCompare(left[1][0]?.created_at || "")
+  ).slice(0, 4);
+  for (const [thread, turns] of recent) {
+    const item = document.createElement("li");
+    const open = document.createElement("button");
+    open.type = "button";
+    open.className = "recent-conversation-open";
+    open.textContent = turns[0].question;
+    open.addEventListener("click", () => {
+      if (selected !== workspace) return;
+      conversation = thread;
+      byId("evidence-form").elements.external.checked = false;
+      displayConversation(turns, workspace);
+      location.hash = "evidence-search";
+      showTool();
+      void loadConversationHistory(workspace);
+    });
+    const detail = document.createElement("small");
+    const timestamp = Date.parse(turns[0].created_at || "");
+    detail.textContent = Number.isFinite(timestamp)
+      ? new Intl.DateTimeFormat(undefined, {dateStyle: "medium"}).format(timestamp)
+      : `${turns.length} ${turns.length === 1 ? "turn" : "turns"}`;
+    item.append(open, detail);
+    list.append(item);
+  }
+  empty.hidden = recent.length > 0;
+}
+
 async function loadConversationHistory(workspace) {
   const sequence = ++conversationSequence;
   const message = byId("conversation-status");
   try {
     const rows = await api(`/workspaces/${workspace}/research-history`);
     if (sequence !== conversationSequence || selected !== workspace) return;
+    renderRecentConversations(rows, workspace);
     const groups = Map.groupBy(rows, (row) => row.thread_id);
     byId("conversation-list").replaceChildren();
     for (const [id, turns] of groups) {
@@ -1043,8 +1169,16 @@ submit(byId("evidence-form"), async ({query, external, retrieval}) => {
     const state = states[result.evidence_state] || (items.length
       ? "Retrieved passages are candidates; scientific support has not been assessed."
       : "Evidence is insufficient in the selected papers.");
+    const retrievalLabels = {
+      lexical: "BM25 keyword retrieval",
+      dense: "Dense semantic retrieval",
+      hybrid: "Hybrid lexical and semantic retrieval",
+      adaptive_lexical: "Adaptive retrieval using its lexical path",
+    };
+    const retrievalLabel = retrievalLabels[result.retrieval];
     message.textContent = result.external_unavailable
-      ? `External assistance is unavailable. Showing stored evidence. ${state}` : state;
+      ? `External assistance is unavailable. Showing stored evidence. ${state}`
+      : `${retrievalLabel ? `${retrievalLabel}. ` : ""}${result.mode === "external" ? "Gemini returned a cited interpretation. " : ""}${state}`;
     if (result.history_unavailable) message.textContent += " This turn could not be saved.";
     if (result.thread_id) {
       conversation = result.thread_id;
@@ -1078,6 +1212,7 @@ try {
   toolLinks.find((link) => link.hash === "#numerical-verification").hidden = !capabilities.lexical;
   toolLinks.find((link) => link.hash === "#evidence-reports").hidden = !capabilities.saved_reports;
   setResearchAvailability(capabilities.gemini === true);
+  renderCommandResults();
   byId("conversation-history").hidden = !capabilities.research_conversations;
   byId("conversation-history").open = !compactLayout.matches;
   byId("ingestion-status").hidden = !capabilities.ingestion;
@@ -1087,10 +1222,19 @@ try {
   byId("pdf-limit").textContent = `Maximum ${pdfUploadLimit()} per PDF${maxPages ? ` and ${maxPages} pages` : ""}. Uploads are processed one at a time.`;
   if (capabilities.pdf_upload?.approved_files_only === false) {
     byId("library-policy").textContent = "Upload text-based research PDFs to search evidence and inspect citations.";
+  } else if (capabilities.pdf_upload?.approved_files_only === true) {
+    byId("library-policy").textContent = "This deployment accepts only explicitly approved PDF files.";
+  } else if (capabilities.fixture_uploads) {
+    byId("library-policy").textContent = "This deployment accepts approved demonstration PDFs only.";
+  } else {
+    byId("library-policy").textContent = "PDF upload is unavailable in this deployment.";
   }
   byId("processing-metric").hidden = !capabilities.ingestion;
   for (const shortcut of document.querySelectorAll("[data-needs]")) {
     shortcut.hidden = !capabilities[shortcut.dataset.needs];
+  }
+  for (const group of document.querySelectorAll("#workspace-tools .nav-group")) {
+    group.hidden = ![...group.querySelectorAll("a")].some((link) => !link.hidden);
   }
   showTool();
   if (csrf) await dashboard();

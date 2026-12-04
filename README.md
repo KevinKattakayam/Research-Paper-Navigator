@@ -16,6 +16,8 @@ The project separates extraction, retrieval, scientific checks, and researcher r
 
 Staging's qualified PDF profile accepts born-digital files up to 10 MiB and 24 pages. Capacity is capped at 16 live PDFs or 48 MiB per account and 64 PDFs or 128 MiB across the deployment, whichever comes first. Native extraction can reject unsupported layouts or oversized evidence. Free-tier deployment can cold-start and has shared egress and capacity limits. [Cloud acceptance and capacity](docs/CLOUD_PRODUCT_ACCEPTANCE.md)
 
+The owner has reported signing into staging with the eligible Google account. The automated browser host cannot access that session, so live answer, embedding, upload, follow-up, citation/deletion, and second-account acceptance remain unverified here. The safe owner-operated steps are in [Hosted Gemini manual acceptance](docs/HOSTED_GEMINI_MANUAL_ACCEPTANCE.md).
+
 ## What it does
 
 | Capability | Implementation and deployment |
@@ -30,13 +32,19 @@ Staging's qualified PDF profile accepts born-digital files up to 10 MiB and 24 p
 
 ## Screenshots
 
-The landing and account images are current hosted Chromium captures (December 2026). They show public pages only; the account image does not imply a completed sign-in. The workspace screenshots are actual local Chromium runs with authored paper text and fixture data. Discovery results in the workspace screenshots use a mocked transport.
+The landing and account images are current hosted Chromium captures (December 2026). They show public pages only; the account image does not imply a completed sign-in. The reconstructed Research Desk screenshots are local Chromium runs at desktop/tablet/mobile sizes with authored synthetic papers. Academic discovery uses a mocked provider, and Gemini is not represented as live in these images. They are visual/interaction evidence for the local frontend, not a hosted authenticated or AI acceptance claim.
 
 [Production landing · desktop](docs/screenshots/production-landing-1440.webp) · [Production landing · mobile](docs/screenshots/production-landing-390.webp) · [Production create-account page](docs/screenshots/production-signup-1440.webp)
 
 ![Three-panel research workspace with source selection, a quotation, and its exact highlight](docs/screenshots/fixture-evidence-and-citation.webp)
 
-[Production landing](docs/screenshots/production-landing.webp) · [Production Google sign-up](docs/screenshots/production-google-signup.webp) · [Dashboard](docs/screenshots/fixture-desktop-dashboard.webp) · [Paper library](docs/screenshots/fixture-paper-library.webp) · [Academic discovery](docs/screenshots/fixture-academic-discovery.webp) · [Reporting comparison](docs/screenshots/fixture-comparison.webp) · [Mobile dashboard](docs/screenshots/fixture-mobile-dashboard.webp)
+![Reconstructed research dashboard](docs/screenshots/fixture-research-desk-overview.webp)
+
+![Reconstructed source library](docs/screenshots/fixture-research-desk-library.webp)
+
+![Research question, saved conversation and citation inspector](docs/screenshots/fixture-research-desk-assistant.webp)
+
+[Production landing](docs/screenshots/production-landing.webp) · [Production Google sign-up](docs/screenshots/production-google-signup.webp) · [Academic discovery](docs/screenshots/fixture-research-desk-discovery.webp) · [Scientific reporting comparison](docs/screenshots/fixture-research-desk-comparison.webp) · [Dark theme](docs/screenshots/fixture-research-desk-dark.webp) · [Mobile dashboard](docs/screenshots/fixture-research-desk-mobile.webp)
 
 ## Architecture
 
