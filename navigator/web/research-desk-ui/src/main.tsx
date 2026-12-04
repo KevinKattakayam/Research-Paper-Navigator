@@ -121,6 +121,7 @@ function App() {
   const [query, setQuery] = useState('');
   const [retrieval, setRetrieval] = useState<'lexical' | 'dense' | 'hybrid' | 'adaptive'>('adaptive');
   const [externalConsent, setExternalConsent] = useState(false);
+  const [assistantMode, setAssistantMode] = useState<'assistant' | 'evidence'>('assistant');
   const [pendingQuestion, setPendingQuestion] = useState('');
   const [citations, setCitations] = useState<Citation[]>([]);
   const [answerState, setAnswerState] = useState('');
@@ -314,7 +315,7 @@ function App() {
     try {
       if (mode === 'assistant' && !selectedDocs.length) throw new Error('Select at least one paper before sending excerpts to Gemini.');
       const result = await api<any>(`/api/cloud/workspaces/${workspace}/research-assistant`, 'POST', {
-        query: question, allow_external: mode === 'assistant', retrieval,
+        query: question, allow_external: mode === 'assistant', retrieval: mode === 'assistant' ? retrieval : 'lexical',
         document_ids: selectedDocs, save_turn: Boolean(caps?.research_conversations), thread_id: thread,
       });
       // The durable record is now authoritative; clear the optimistic question before
@@ -453,7 +454,48 @@ function App() {
               {busy && <article className="turn pending-turn"><div className="turn-question"><span className="profile-avatar tiny">R</span><p>{pendingQuestion}</p></div><div className="turn-pending"><LoaderCircle className="spin" size={15}/>{answerState || 'Retrieving evidence…'}</div></article>}{answerState && !busy && <p className="evidence-state"><ShieldCheck size={14}/>{answerState}</p>}
           {citations.length > 0 && <section className="evidence-results"><div className="evidence-results-heading"><div><p className="eyebrow">RETRIEVED SOURCES</p><h3>{citations.length} exact passages</h3></div><span className="candidate-badge">Candidates · review support</span></div>{citations.map((citation, index) => <article className={`evidence-quote ${activeCitation?.id === citation.id ? 'current' : ''}`} key={citation.id}><button className="evidence-open" onClick={() => selectCitation(citation)}><span className="evidence-number">{index + 1}</span><span><q>{citation.quote}</q><small>{papers.find((paper) => paper.id === citation.paper_id)?.title || 'Research paper'} · page {citation.page}{citation.section ? ` · ${citation.section}` : ''}</small></span><ChevronRight size={15}/></button>{caps?.gemini && <button className="index-passage" onClick={() => void indexCitation(citation)} disabled={!externalConsent} title={externalConsent ? 'Send this verified passage to the external embedding provider' : 'First enable external processing consent'}>Add to semantic index</button>}</article>)}</section>}
               <div ref={conversationEnd}/></div>
-              <form className="composer" onSubmit={(event) => { const submitter = (event.nativeEvent as SubmitEvent).submitter as HTMLElement | null; void askResearch(event, submitter?.dataset.mode === 'evidence' ? 'evidence' : 'assistant'); }}><label className="sr-only" htmlFor="research-question">Ask a research question</label><textarea id="research-question" value={query} onChange={(e) => setQuery(e.target.value)} rows={2} maxLength={300} placeholder="Ask about the objective, methods, findings, or limitations…" disabled={busy}/><div className="composer-controls"><div className="composer-options"><label className="select-wrap"><Filter size={14}/><select value={retrieval} onChange={(e) => setRetrieval(e.target.value as typeof retrieval)} aria-label="Retrieval strategy"><option value="adaptive">Adaptive retrieval</option><option value="lexical">Keyword retrieval</option><option value="dense">Semantic retrieval</option><option value="hybrid">Hybrid retrieval</option></select></label>{caps?.gemini ? <label className="consent-toggle"><input type="checkbox" checked={externalConsent} onChange={(e) => setExternalConsent(e.target.checked)}/><span>Send selected excerpts and conversation questions to Gemini</span></label> : <span className="provider-explanation" role="status">{geminiStatusCopy(caps?.gemini_status)}</span>}</div><div className="composer-actions"><button className="button secondary" type="submit" data-mode="evidence" disabled={!query.trim() || busy}><Search size={14}/> Search evidence only</button><button className="send-button" type="submit" data-mode="assistant" disabled={!query.trim() || busy || !caps?.gemini || !externalConsent || !selectedDocs.length} aria-label="Ask Gemini" title={!caps?.gemini ? geminiStatusCopy(caps?.gemini_status) : !externalConsent ? 'Enable external-processing consent first.' : 'Ask Gemini with selected source excerpts'}><Send size={16}/></button></div></div>{caps?.gemini && externalConsent && <p className="privacy-warning">Selected verified passages, the question, and recent conversation questions will be sent to Google AI Studio. Use only content you are authorized to share.</p>}</form>
+              <form className="composer" onSubmit={(event) => void askResearch(event, caps?.gemini ? assistantMode : 'evidence')}>
+                <div className="composer-mode">
+                  <label htmlFor="assistant-mode">Mode</label>
+                  <select id="assistant-mode" value={caps?.gemini ? assistantMode : 'evidence'} disabled={busy} onChange={(event) => {
+                    setAssistantMode(event.target.value as typeof assistantMode);
+                    setExternalConsent(false);
+                  }}>
+                    <option value="assistant" disabled={!caps?.gemini}>AI research assistant</option>
+                    <option value="evidence">Evidence-only search</option>
+                  </select>
+                </div>
+                <label className="sr-only" htmlFor="research-question">Ask a research question</label>
+                <textarea id="research-question" value={query} onChange={(event) => setQuery(event.target.value)} rows={2}
+                  maxLength={300} placeholder="Ask about the objective, novelty, methods, or findings…" disabled={busy}/>
+                <div className="composer-controls">
+                  <div className="composer-options">
+                    {caps?.gemini && assistantMode === 'assistant' && <>
+                      <label className="select-wrap"><Filter size={14}/><select value={retrieval} disabled={busy}
+                        onChange={(event) => setRetrieval(event.target.value as typeof retrieval)} aria-label="Retrieval strategy">
+                        <option value="adaptive">Adaptive retrieval</option><option value="lexical">Keyword retrieval</option>
+                        <option value="dense">Semantic retrieval</option><option value="hybrid">Hybrid retrieval</option>
+                      </select></label>
+                      <label className="consent-toggle"><input type="checkbox" checked={externalConsent} disabled={busy}
+                        onChange={(event) => setExternalConsent(event.target.checked)}/>
+                        <span>Send selected excerpts and conversation questions to Gemini</span>
+                      </label>
+                    </>}
+                    {!caps?.gemini && <span className="provider-explanation" role="status">{geminiStatusCopy(caps?.gemini_status)}</span>}
+                  </div>
+                  {caps?.gemini && assistantMode === 'assistant'
+                    ? <button className="button primary" type="submit" disabled={!query.trim() || busy || !externalConsent || !selectedDocs.length}>
+                        <Send size={14}/> Ask Gemini
+                      </button>
+                    : <button className="button secondary" type="submit" disabled={!query.trim() || busy}>
+                        <Search size={14}/> Search evidence
+                      </button>}
+                </div>
+                {caps?.gemini && assistantMode === 'assistant' && <p className="privacy-warning">
+                  Gemini receives selected verified passages, the question, and recent conversation questions.
+                  Use only public, non-confidential content you are authorized to share.
+                </p>}
+              </form>
             </section>
             <aside className="evidence-inspector"><div className="inspector-head"><div><p className="eyebrow">SOURCE INSPECTOR</p><h2>{activeCitation ? `Page ${activeCitation.page}` : 'PDF reader'}</h2></div>{activeCitation && <button className="icon-button" aria-label="Close source inspector" onClick={() => setActiveCitation(null)}><PanelRightClose size={17}/></button>}</div>{activeCitation && <div className="inspector-quote"><span>EXACT SOURCE PASSAGE</span><blockquote>{activeCitation.quote}</blockquote><small>{papers.find((paper) => paper.id === activeCitation.paper_id)?.title || 'Research paper'}</small><button className="button secondary full" onClick={() => void inspectNumbers(activeCitation)}><FlaskConical size={15}/> Inspect written numbers</button></div>}
               {readerPaper ? <ReaderPanel paper={readerPaper} page={readerPage} setPage={setReaderPage} citation={activeCitation} workspace={workspace} caps={caps} close={() => setReaderPaper(null)} compact/> : activeCitation ? <ReaderPanel paper={papers.find((paper) => paper.id === activeCitation.paper_id) || null} page={readerPage} setPage={setReaderPage} citation={activeCitation} workspace={workspace} caps={caps} close={() => setActiveCitation(null)} compact/> : <div className="inspector-empty"><div className="reader-placeholder"><BookOpen size={26}/><span>PDF</span></div><h3>Evidence, in context</h3><p>Choose a citation to open its page preview and exact highlighted region here.</p><button className="text-link" onClick={() => go('library')}>Open paper library <ArrowRight size={14}/></button></div>}
