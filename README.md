@@ -12,7 +12,7 @@ The project separates extraction, retrieval, scientific checks, and researcher r
 | --- | --- | --- |
 | Production | Public landing page, Sign In and Create Account entry pages; public guest routes disabled. | Production private research accounts, the hosted scientific workspace, and ordinary uploads are not accepted on production. Render is image-deployed; GitHub `main` updates do not deploy it. |
 | Staging | Google sign-in and automatic private workspace creation have been confirmed by the owner. Deployed research desk has scoped lexical search, discovery, reporting comparison, saved evidence reports, and a qualified 10 MiB/24-page PDF path. Anonymous API denial and public interface checks passed. | Owner acceptance of an ordinary upload, sign-out/recovery, and second-account isolation remains open. Gemini is disabled. A signed-in hosted PDF lifecycle has not been verified. |
-| Local V2 | SQLite scientific engine, confined native parsing, durable uploads, BM25, exact citation and table inspection, and the scientific modules below. Source includes consent-scoped Gemini answer and embedding paths plus a candidate PostgreSQL vector migration. | 206 deterministic/mocked regression tests pass with two intentional OCR skips. Candidate migration 020 is not installed on hosted Supabase. Representative scientific reasoning accuracy and live provider behavior are unmeasured. |
+| Local V2 | SQLite scientific engine, confined native parsing, durable uploads, BM25, exact citation and table inspection, and the scientific modules below. Source includes consent-scoped Gemini answers, embeddings, and opt-in conversation storage. | 208 deterministic and mocked regression tests passed with two intentional OCR skips. Supabase vector migration 020 is installed. Conversation proposal 021 has been verified on disposable PostgreSQL. Representative scientific reasoning accuracy and live provider behavior are unmeasured. |
 
 Staging's qualified PDF profile accepts born-digital files up to 10 MiB and 24 pages. Capacity is capped at 16 live PDFs or 48 MiB per account and 64 PDFs or 128 MiB across the deployment, whichever comes first. Native extraction can reject unsupported layouts or oversized evidence. Free-tier deployment can cold-start and has shared egress and capacity limits. [Cloud acceptance and capacity](docs/CLOUD_PRODUCT_ACCEPTANCE.md)
 
@@ -22,11 +22,11 @@ Staging's qualified PDF profile accepts born-digital files up to 10 MiB and 24 p
 | --- | --- |
 | Private research workspace | Staging uses Google OAuth through Supabase Auth and workspace row-level security. Authenticated local mode uses provisioned accounts and isolated corpus databases. |
 | PDF ingestion and citations | Content fingerprints, durable jobs, source passages, page-local coordinates, reader and exact highlights. Local PyMuPDF adds native structure, table and figure candidates. Attached evidence remains tied to its source. |
-| Evidence retrieval and discovery | Local SQLite FTS5 BM25 and adaptive retrieval. Staging has indexed PostgreSQL lexical search and source filters, with consent-gated Crossref and arXiv discovery. Candidate Gemini dense/hybrid retrieval is budgeted and selected-source scoped, but migration 020 is not installed and live embeddings are disabled. Discovery UI tests use a fixture transport. |
+| Evidence retrieval and discovery | Local SQLite FTS5 BM25 and adaptive retrieval. Staging has indexed PostgreSQL lexical search and source filters, with consent-gated Crossref and arXiv discovery. Candidate Gemini dense/hybrid retrieval is budgeted and selected-source scoped, with migration 020 installed. Hosted Gemini and embeddings remain disabled. Discovery UI tests use a fixture transport. |
 | Reproducibility and numbers | Staging compares provisional reporting signals side by side and links them to quotations. Its numerical panel transcribes values from verified passages. Local tools persist rubric reviews and run traceable calculations. |
 | Scientific analysis | Local modules cover claim extraction and review, evidence graphs, contradictions, gaps and counterexamples, synthesis, conclusion stress testing, experiment plans, dependency analysis and systematic reviews. Provider-assisted paths have mocked tests. Most modules still need a hosted persistence and interface port. |
 | Durable research outputs | Local workflows, report revisions, source-deletion checks and Markdown, HTML, JSON, CSV, BibTeX and RIS exports. Staging saves evidence reports with source links and JSON export. |
-| External AI | Optional OpenAI adapters locally. Development cloud code supports bounded Gemini generation and Gemini Embedding 2 calls, with explicit opt-in, selected server-verified evidence and workspace-scoped vector queries. No live request has run; the adapter and migration are not deployed. Durable cloud conversation history is pending. |
+| External AI | Optional OpenAI adapters locally. Development cloud code supports bounded Gemini generation and Gemini Embedding 2 calls, with explicit opt-in, selected server-verified evidence and workspace-scoped vector queries. The owner reported the three-request live fixture passed. Render validation remains pending. Conversation history and follow-ups work in the local candidate with proposal 021. |
 
 ## Screenshots
 
@@ -92,7 +92,6 @@ The public GitHub default branch is the history-free source-only `main`. The ori
 ```bash
 git clone --branch main https://github.com/KevinKattakayam/Research-Paper-Navigator.git
 cd Research-Paper-Navigator
-
 python3.12 -m venv .venv
 .venv/bin/python -m pip install --only-binary=:all: -r requirements.lock
 .venv/bin/python -m uvicorn navigator.api:app --host 127.0.0.1 --port 8000 --no-access-log --limit-concurrency 24
@@ -118,7 +117,7 @@ The PostgreSQL script uses a disposable local Docker database and a cached `post
 
 | Scope | Verified observation |
 | --- | --- |
-| Regression | The development checkout passed 206 tests with two intentional OCR skips and no test warnings in 45.46 seconds. The source-only tree independently passed the same suite with 206 passed and two skips in 43.78 seconds. Tests cover parser bounds, exact citations, workspace boundaries, migrations, adapters and local scientific modules. |
+| Regression | The latest development regression passed 208 tests with two intentional OCR skips and no warnings in 69.62 seconds. Tests cover parser bounds, exact citations, workspace boundaries, migrations, adapters and local scientific modules. |
 | Chromium | The three-viewport research desk replay exercised the signed-in flow using fixtures. Hosted Chromium verified staging Google entry and anonymous denial for the catalogue and reporting endpoints. The production landing and account pages passed checks at 1440, 768 and 390 pixels. |
 | Authored lexical baseline | All seven returned citations resolved. Five positive queries recovered their expected passage at rank 3 and the two negative cases returned no evidence. |
 | SciFact development split | BM25 title-and-abstract retrieval measured 93.6% Recall@10 across 188 claims with labeled evidence, against 5,183 corpus abstracts. The full set contained 300 claims. This measures retrieval, with no inference evaluation. |
@@ -138,7 +137,7 @@ The PostgreSQL script uses a disposable local Docker database and a cached `post
 
 ## Remaining release work
 
-Production Google cutover, a two-account staging replay, ordinary PDF upload through deletion and restart, and restricted production byte access remain open. Proposal 020 and the Gemini adapter are local candidates, not deployed or live-validated. Persistent hosted conversations, remaining scientific-module ports, full report revision parity, and representative AI accuracy are unverified. The source-only default branch does not erase unreviewed assets from the preserved archive branch. [Continuation](docs/CONTINUATION.md) · [Release gates](docs/RELEASE_ACCEPTANCE.md)
+Production Google cutover, a two-account staging replay, ordinary PDF upload through deletion and restart, and restricted production byte access remain open. Proposal 020 is installed on Supabase. The hosted Gemini path and conversation proposal 021 await rollout and authenticated acceptance. Persistent hosted conversations, remaining scientific-module ports, full report revision parity, and representative AI accuracy are unverified. The source-only default branch does not erase unreviewed assets from the preserved archive branch. [Continuation](docs/CONTINUATION.md) · [Release gates](docs/RELEASE_ACCEPTANCE.md)
 
 ## Licensing and acknowledgments
 

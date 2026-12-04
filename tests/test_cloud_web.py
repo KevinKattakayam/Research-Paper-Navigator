@@ -685,3 +685,54 @@ def test_staging_provider_trial_is_limited_to_configured_identity():
         assert answer.status_code == 200 and answer.json()["mode"] == "evidence"
         sign_in(client)
         assert client.get("/api/cloud/capabilities").json()["gemini"]
+
+
+def test_workspace_conversation_followup_and_history_are_scoped():
+    from navigator.cloud_workspaces import SearchCitation
+
+    passage = SearchCitation(id="a" * 64 + ".100.1", paper_id="a" * 64, page=1,
+                             bbox=(1, 2, 3, 4), section=None, kind="text",
+                             quote="Observed signal was 21.", provenance="server_verified", document_id=PAPER)
+    workspaces, pdfs = Workspaces(), Pdfs()
+    workspaces.create("owner-token", "Research")
+    workspaces.search_selected_evidence = lambda *args: [passage]
+    thread = str(UUID(int=33))
+    history, questions = [], []
+
+    def conversation(operation, actor, workspace, **fields):
+        assert actor.user == "owner-token" and workspace == WORKSPACE
+        if operation == "history":
+            return history[:]
+        if operation == "delete":
+            assert fields["target"] == thread
+            history.clear()
+            return True
+        assert fields["parent_thread"] == (thread if history else None)
+        assert fields["sources"] == [passage.id]
+        history.insert(0, {"thread_id": thread, "question": fields["question_text"], "answer": fields["answer_text"]})
+        return thread
+
+    def answer(actor, workspace, question, evidence, *, consent):
+        assert consent and evidence == [passage]
+        questions.append(question)
+        return {"answer": "Observed signal was 21.", "citations": [passage.id]}
+
+    pdfs.research_conversation = conversation
+    app = create_cloud_app(Auth(), workspaces, pdfs, origin=ORIGIN, lexical_enabled=True, research_desk=True,
+                           research_provider=SimpleNamespace(answer=answer), conversations_enabled=True)
+    base = f"/api/cloud/workspaces/{WORKSPACE}"
+    with TestClient(app, base_url=ORIGIN) as client:
+        login = sign_in(client)
+        headers = {"Origin": ORIGIN, "X-RPN-CSRF": login.json()["csrf"]}
+        payload = {"query": "What was measured?", "document_ids": [str(PAPER)], "allow_external": True, "save_turn": True}
+        assert client.post(f"{base}/research-assistant", json=payload, headers=headers).json()["thread_id"] == thread
+        next_turn = payload | {"query": "What was its value?", "thread_id": thread}
+        assert client.post(f"{base}/research-assistant", json=next_turn, headers=headers).json()["thread_id"] == thread
+        assert questions == ["What was measured?", "Previous question: What was measured?\nFollow-up: What was its value?"]
+        sign_in(client, "b@example.test")
+        assert client.get(f"{base}/research-history").status_code == 404
+        login = sign_in(client)
+        headers = {"Origin": ORIGIN, "X-RPN-CSRF": login.json()["csrf"]}
+        assert len(client.get(f"{base}/research-history").json()) == 2
+        assert client.delete(f"{base}/research-history/{thread}", headers=headers).status_code == 204
+        assert client.get(f"{base}/research-history").json() == []

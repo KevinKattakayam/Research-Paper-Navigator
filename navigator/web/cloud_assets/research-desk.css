@@ -90,3 +90,13 @@
   .research-desk #workspace-selector { margin-bottom:.7rem }
   .research-desk .workspace { padding:1rem }
 }
+
+#conversation-history { margin-top:1rem; border-top:1px solid var(--line); padding-top:.85rem }
+#conversation-history summary { cursor:pointer; font-weight:650; margin-bottom:.5rem }
+#conversation-list,#conversation-transcript { display:grid; gap:.55rem; padding:0; list-style:none }
+#conversation-list { max-block-size:20rem; overflow:auto }
+#conversation-list li { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:.35rem; align-items:start }
+#conversation-list button { text-align:left; overflow-wrap:anywhere; min-width:0 }
+#conversation-list button[aria-pressed="true"] { border-color:var(--accent) }
+#conversation-transcript li { border-inline-start:2px solid var(--line); padding:.4rem .7rem; overflow-wrap:anywhere }
+#conversation-transcript a { margin-inline-end:.65rem; font-size:.85rem }

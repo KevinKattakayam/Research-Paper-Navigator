@@ -71,6 +71,7 @@ test "$(sort "$claims/first" "$claims/second" | paste -sd ' ')" = 'f t'
 pending=$("${pg[@]}" -Atf /rpn-sql/checks/cloud_workspace_vectors.sql)
 [[ "$pending" == *'|t|0|f|0|t|t' ]]
 "${pg[@]}" -f /rpn-sql/proposals/202612030020_consent_scoped_workspace_vectors.sql \
+    -f /rpn-sql/proposals/202612030021_cloud_research_conversations.sql \
     -f /rpn-tests/cloud_workspace_vectors.sql >/dev/null
 installed=$("${pg[@]}" -Atf /rpn-sql/checks/cloud_workspace_vectors.sql)
 [[ "$installed" == *'|t|2|t|2|t|t' ]]
