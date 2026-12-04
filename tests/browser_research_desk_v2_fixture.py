@@ -108,7 +108,8 @@ def run(screenshots: Path):
             return response(route, history)
         if path.endswith("/research-assistant") and method == "POST":
             assert data.get("query")
-            answer = "Fixture answer: the first study reports calibration drift under the stated conditions."
+            answer = ("Fixture answer: the first study reports calibration drift under the stated conditions."
+                      if data.get("allow_external") else "")
             history.append({"id": "00000000-0000-0000-0000-000000000023", "thread_id": "00000000-0000-0000-0000-000000000021", "question": data["query"], "answer": answer, "citation_ids": [citation_id], "created_at": "2026-12-04T12:00:00Z"})
             return response(route, {"mode": "external" if data.get("allow_external") else "evidence", "answer": answer, "evidence_state": "support_unverified", "retrieval": data.get("retrieval"), "thread_id": "00000000-0000-0000-0000-000000000021", "evidence": [{"id": citation_id, "paper_id": papers[0]["id"], "document_id": DOCS[0], "page": 1, "bbox": [10, 10, 120, 40], "section": "Results", "kind": "text", "quote": "The calibration error increased by 4.2% under the high-humidity condition.", "provenance": "server_verified"}]})
         if path.endswith("/embeddings"):
@@ -213,6 +214,16 @@ def run(screenshots: Path):
                 page.locator(".consent-toggle input").check()
                 page.get_by_role("button", name="Add to semantic index").click()
                 expect(page.get_by_text("Verified passage added to the workspace semantic index.")).to_be_visible()
+                page.get_by_label("Mode", exact=True).select_option("evidence")
+                expect(page.locator(".consent-toggle")).to_have_count(0)
+                question.fill("Inspect evidence without Gemini")
+                with page.expect_request(lambda req: req.url.endswith("/research-assistant") and req.method == "POST") as sent:
+                    page.get_by_role("button", name="Search evidence", exact=True).click()
+                assert sent.value.post_data_json["allow_external"] is False
+                assert sent.value.post_data_json["retrieval"] == "lexical"
+                expect(page.get_by_text("Evidence search only · Gemini was not contacted.", exact=False)).to_be_visible()
+                page.get_by_label("Mode", exact=True).select_option("assistant")
+                expect(page.locator(".consent-toggle input")).not_to_be_checked()
             if width == 390:
                 page.get_by_role("button", name="Open navigation").click()
             page.get_by_role("button", name="Study comparison").click()
