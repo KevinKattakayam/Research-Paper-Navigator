@@ -518,6 +518,11 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
             return Response(status_code=204)
 
     if lexical_enabled:
+        def evidence_state(rows):
+            # Retrieval relevance is not a scientific support judgment. The hosted
+            # surface has no independent claim verifier or human-review record yet.
+            return "candidates_available" if rows else "insufficient"
+
         @app.post("/api/cloud/workspaces/{workspace}/research-assistant")
         async def research_assistant(request: Request, workspace: UUID, data: ResearchQuestion):
             if not data.query.strip():
@@ -532,8 +537,9 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
             else:
                 evidence = await workspace_call(request, workspaces.search_evidence, workspace, data.query)
             if not data.allow_external or research_provider is None:
-                return {"mode": "evidence", "answer": "", "evidence": evidence}
-            retrieval = "lexical"
+                return {"mode": "evidence", "answer": "", "evidence": evidence,
+                        "evidence_state": evidence_state(evidence)}
+            retrieval = "adaptive_lexical" if data.retrieval == "adaptive" and len(evidence) >= 3 else "lexical"
             semantic_results = 0
             actor = None
             if data.retrieval != "lexical" and (data.retrieval != "adaptive" or len(evidence) < 3):
@@ -551,19 +557,24 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                     semantic_results = len(dense)
                     if data.retrieval == "dense":
                         return {"mode": "evidence", "answer": "", "evidence": dense,
-                                "retrieval": "dense", "semantic_results": semantic_results}
+                                "retrieval": "dense", "semantic_results": semantic_results,
+                                "evidence_state": evidence_state(dense)}
                     if dense:
                         rows_by_id = {row.id: row for row in [*evidence, *dense]}
                         ranked = fuse([row.model_dump() for row in evidence],
                                       [row.model_dump() for row in dense], limit=8)
                         evidence = [rows_by_id[item["id"]] for item in ranked]
                         retrieval = "hybrid"
+                    elif data.retrieval == "adaptive":
+                        retrieval = "adaptive_lexical"
                 except (DeliveryUnavailable, ProviderFailure, ValueError):
                     return {"mode": "evidence", "answer": "", "evidence": evidence,
-                            "external_unavailable": True, "retrieval": "lexical"}
+                            "external_unavailable": True, "retrieval": "lexical",
+                            "evidence_state": evidence_state(evidence)}
             answer_sources = [row for row in evidence if allows_external_evidence(row, consent=data.allow_external)][:6]
             result = {"mode": "evidence", "answer": "", "evidence": evidence,
-                      "retrieval": retrieval, "semantic_results": semantic_results}
+                      "retrieval": retrieval, "semantic_results": semantic_results,
+                      "evidence_state": evidence_state(evidence)}
             if not answer_sources:
                 return result
             try:
@@ -580,7 +591,8 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
             if not cited or not cited.issubset({row.id for row in answer_sources}):
                 return result
             return result | {"mode": "external", "answer": answer["answer"],
-                             "evidence": [row for row in answer_sources if row.id in cited]}
+                             "evidence": [row for row in answer_sources if row.id in cited],
+                             "evidence_state": "support_unverified"}
 
         if research_provider is not None:
             @app.post("/api/cloud/workspaces/{workspace}/embeddings")
