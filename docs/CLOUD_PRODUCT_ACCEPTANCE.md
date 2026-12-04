@@ -1,6 +1,6 @@
 # Cloud product acceptance
 
-The existing Render URL serves the parser-free six-stage workspace from private image digest `sha256:8be297ad4656121bc694a982964bcb22d7587feb8acfac300f771e89bc5af480`. The working local application remains the reference for scientific behavior. The deployed image is the rollback baseline until a separately verified cloud image is ready. [Prior release and measurements](VALIDATION_LOG.md)
+The production Render URL now serves the parser-free public account-entry profile at `sha256:9dee8661c53f1fe46da6b361735b6724a495a7997b515a2fbf9699725a4e1500`; it supports Google OAuth entry and private workspace provisioning but not PDFs or research analysis. The staging URL serves the conversation-capable cloud workspace at `sha256:e7699629e1c9a5a37bac3882fb7c656344166854d6e47bbd529b1559cbf0cba1`. The working local application remains the reference for scientific behavior. The prior production digest remains available for rollback. [Prior release and measurements](VALIDATION_LOG.md)
 
 ## Parity and blockers
 
