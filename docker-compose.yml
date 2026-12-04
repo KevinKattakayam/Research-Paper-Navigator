@@ -1,0 +1,47 @@
+services:
+  navigator:
+    build: .
+    mem_limit: 768m
+    cpus: 2.0
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=128m,mode=1777
+    cap_drop:
+      - ALL
+    environment:
+      - RPN_MODE
+      - RPN_AUTH_ROOT
+      - RPN_AUTH_ORIGIN
+      - FORWARDED_ALLOW_IPS
+      - RPN_EMBEDDING_PROVIDER
+      - RPN_OPENAI_API_KEY
+      - RPN_EMBEDDING_MODEL
+      - RPN_EMBEDDING_REVISION
+      - RPN_EMBEDDING_PRICE_MICROUSD_PER_MILLION
+      - RPN_EMBEDDING_DAILY_MICROUSD
+      - RPN_EMBEDDING_WORKFLOW_MICROUSD
+      - RPN_EMBEDDING_DAILY_REQUESTS
+      - RPN_RESEARCH_MODEL
+      - RPN_RESEARCH_VERIFIER_MODEL
+      - RPN_RESEARCH_OPENAI_API_KEY
+      - RPN_RESEARCH_INPUT_MICROUSD_PER_MILLION
+      - RPN_RESEARCH_OUTPUT_MICROUSD_PER_MILLION
+      - RPN_RESEARCH_DAILY_MICROUSD
+      - RPN_RESEARCH_WORKFLOW_MICROUSD
+      - RPN_RESEARCH_DAILY_REQUESTS
+      - RPN_DISCOVERY_ENABLED
+      - RPN_DISCOVERY_CONTACT
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - navigator-data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/readyz', timeout=2).close()"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  navigator-data:

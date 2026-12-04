@@ -1,0 +1,36 @@
+:root {
+  font: 17px/1.55 system-ui, sans-serif;
+  color: #192936;
+  background: #f4f6f3;
+  --ink: #142d37;
+  --line: #ccd7d0;
+  --accent: #185847;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+.wrap { width: min(100% - 2rem, 63rem); margin-inline: auto; }
+header { background: var(--ink); color: #edf7f1; }
+.masthead { min-height: 3.8rem; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .5rem 1rem; }
+.masthead a { color: inherit; font-weight: 700; }
+a { color: var(--accent); text-underline-offset: .18em; }
+h1, h2, h3 { color: var(--ink); line-height: 1.15; }
+h1 { font: 600 clamp(2.5rem, 7vw, 4.7rem)/1.05 Georgia, serif; margin: 0 0 .65rem; }
+h2 { margin: 0 0 .75rem; font-size: 1.7rem; }
+section { padding: 1.45rem; margin: 0 0 1rem; background: #fff; border: 1px solid var(--line); border-radius: .75rem; }
+.intro { padding: 2.4rem 0 1.2rem; background: transparent; border: 0; }
+.notice { padding: .8rem 1rem; max-width: 52rem; border-left: .25rem solid #477762; background: #e7efe9; }
+nav, #exports, .papers, .search-row { display: flex; flex-wrap: wrap; gap: .65rem 1rem; }
+.papers { padding: 0; list-style: none; }
+.papers li { padding: .65rem 1rem; border: 1px solid var(--line); border-radius: .4rem; }
+button, input { font: inherit; }
+input { flex: 1 1 13rem; padding: .5rem .7rem; border: 1px solid #647e73; border-radius: .35rem; }
+button { padding: .5rem .85rem; border: 1px solid var(--accent); color: white; background: var(--accent); border-radius: .35rem; cursor: pointer; }
+#matches button, #runs button, #report-citations button { color: var(--accent); background: transparent; text-align: left; margin-block: .15rem; }
+:focus-visible { outline: 3px solid #993f1f; outline-offset: 3px; }
+figure { margin: 1rem 0 0; padding: 1rem; border: 1px solid var(--line); border-radius: .4rem; }
+figcaption { font-weight: 700; }
+blockquote { margin: .75rem 0; white-space: pre-wrap; }
+img { display: block; width: min(100%, 42rem); height: auto; border: 1px solid var(--line); }
+details { padding: .85rem 0; border-top: 1px solid var(--line); }
+summary { cursor: pointer; font-weight: 700; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #f4f6f3; padding: .8rem; max-height: 19rem; overflow: auto; font-size: .8rem; }

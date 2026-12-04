@@ -1,0 +1,143 @@
+{
+  "kind": "synthetic HTTP TestClient measurements",
+  "environment": {
+    "python": "3.12.3",
+    "sqlite": "3.45.1",
+    "os": "Linux",
+    "machine": "x86_64",
+    "logical_cpus": 8
+  },
+  "papers": 12,
+  "fixture_pdf_bytes": 9715,
+  "db_size_empty_bytes": 716800,
+  "db_size_indexed_bytes": 737280,
+  "db_size_after_delete_bytes": 737280,
+  "peak_process_rss_kib_linux": 101616,
+  "peak_child_rss_kib_linux": 98416,
+  "measurements_ms": {
+    "cold_testclient_startup": {
+      "samples": [
+        93.299
+      ],
+      "median": 93.299
+    },
+    "upload_and_index_batch": {
+      "samples": [
+        1450.382,
+        1628.069,
+        1358.77
+      ],
+      "median": 1450.382
+    },
+    "list_papers": {
+      "samples": [
+        14.482,
+        13.831,
+        13.406,
+        13.763,
+        12.838,
+        11.367,
+        11.846,
+        13.565,
+        18.565,
+        11.686,
+        13.598,
+        14.222
+      ],
+      "median": 13.582
+    },
+    "keyword_search": {
+      "samples": [
+        14.013,
+        15.724,
+        13.301,
+        14.162,
+        23.598,
+        11.866,
+        13.865,
+        13.793,
+        14.88,
+        12.838,
+        15.053,
+        13.644
+      ],
+      "median": 13.939
+    },
+    "citation_png": {
+      "samples": [
+        378.462,
+        378.345,
+        380.768
+      ],
+      "median": 378.462
+    },
+    "claim_graph_lookup": {
+      "samples": [
+        16.096,
+        16.498,
+        13.733
+      ],
+      "median": 16.096
+    },
+    "workflow_draft": {
+      "samples": [
+        23.424
+      ],
+      "median": 23.424
+    },
+    "workflow_comparison_until_observed": {
+      "samples": [
+        149.766
+      ],
+      "median": 149.766
+    },
+    "compose_report": {
+      "samples": [
+        24.075
+      ],
+      "median": 24.075
+    },
+    "report_export_markdown": {
+      "samples": [
+        15.546,
+        14.502,
+        14.14,
+        7.312
+      ],
+      "median": 14.321
+    },
+    "dependency_walk": {
+      "samples": [
+        16.905,
+        14.981,
+        10.242,
+        10.043
+      ],
+      "median": 12.611
+    },
+    "review_protocol_create": {
+      "samples": [
+        16.95
+      ],
+      "median": 16.95
+    },
+    "review_attach_and_count": {
+      "samples": [
+        13.963
+      ],
+      "median": 13.963
+    },
+    "delete_paper_and_apply_dependencies": {
+      "samples": [
+        13.438
+      ],
+      "median": 13.438
+    },
+    "warm_testclient_startup": {
+      "samples": [
+        18.738
+      ],
+      "median": 18.738
+    }
+  }
+}

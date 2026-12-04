@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+set -euo pipefail
+container="rpn-private-pdf-$BASHPID"
+repository=$(cd "$(dirname "$0")/../.." && pwd)
+docker run -d --pull=never --network none --name "$container" \
+    -e POSTGRES_HOST_AUTH_METHOD=trust \
+    --mount "type=bind,src=$repository/tests/postgres,dst=/rpn-tests,readonly" \
+    --mount "type=bind,src=$repository/supabase,dst=/rpn-sql,readonly" postgres:16 >/dev/null
+trap 'docker rm -fv "$container" >/dev/null' EXIT
+for _ in $(seq 1 20); do
+    if docker exec "$container" pg_isready -q -h 127.0.0.1 -U postgres; then break; fi
+    sleep 1
+done
+pg=(docker exec "$container" psql -X -q -U postgres -d postgres -v ON_ERROR_STOP=1)
+"${pg[@]}" -f /rpn-tests/supabase_auth_fixture.sql \
+    -c 'create table auth.sessions (id uuid primary key, user_id uuid not null references auth.users on delete cascade)' \
+    -c 'grant usage on schema auth to service_role' \
+    -f /rpn-tests/supabase_storage_fixture.sql \
+    -f /rpn-sql/migrations/202612030001_cloud_workspaces.sql \
+    -f /rpn-sql/migrations/202612030002_cloud_evidence.sql \
+    -f /rpn-sql/migrations/202612030003_staging_pdf_storage.sql \
+    -f /rpn-sql/proposals/202612030004_private_pdf_delivery.sql \
+    -f /rpn-sql/proposals/202612030005_private_pdf_account_quota.sql \
+    -f /rpn-tests/private_pdf_quota.sql \
+    -f /rpn-sql/proposals/202612030006_private_pdf_catalogue.sql \
+    -f /rpn-tests/private_pdf_delivery.sql \
+    -f /rpn-sql/proposals/202612030007_private_pdf_evidence.sql \
+    -f /rpn-sql/proposals/202612030008_private_pdf_ingestion.sql \
+    -f /rpn-sql/proposals/202612030009_cloud_lexical_evidence.sql \
+    -f /rpn-tests/private_pdf_evidence.sql \
+    -f /rpn-tests/private_pdf_ingestion.sql \
+    -f /rpn-sql/proposals/202612030010_cloud_ai_budget.sql \
+    -f /rpn-tests/cloud_ai_budget.sql \
+    -f /rpn-sql/proposals/202612030011_public_fixture_vectors.sql \
+    -f /rpn-tests/public_fixture_vectors.sql \
+    -f /rpn-sql/proposals/202612030012_cloud_saved_evidence_reports.sql \
+    -f /rpn-tests/cloud_saved_evidence_reports.sql \
+    -f /rpn-sql/proposals/202612030013_cloud_oauth_workspace.sql \
+    -f /rpn-tests/cloud_oauth_workspace.sql \
+    -c 'create role supabase_auth_admin nologin' \
+    -f /rpn-sql/proposals/202612030014_cloud_public_signup_gate.sql \
+    -f /rpn-tests/cloud_public_signup_gate.sql \
+    -f /rpn-sql/proposals/202612030015_cloud_workspace_session.sql \
+    -f /rpn-tests/cloud_workspace_session.sql >/dev/null
+test "$("${pg[@]}" -Atf /rpn-sql/checks/private_pdf_cutover.sql)" = '1|4|t|1|t|t|0'
+test "$("${pg[@]}" -Atf /rpn-sql/checks/private_pdf_followups.sql)" = 't|2|1|1|1|t|t'
+test "$("${pg[@]}" -Atf /rpn-sql/checks/private_pdf_pipeline.sql)" = '4|1|1|t|1|1|t'
+docker restart "$container" >/dev/null
+for _ in $(seq 1 20); do
+    if docker exec "$container" pg_isready -q -h 127.0.0.1 -U postgres; then break; fi
+    sleep 1
+done
+test "$("${pg[@]}" -Atc "select count(*) from rpn_cloud.private_pdf_jobs where state = 'queued'")" = 1
+claims=$(mktemp -d)
+trap 'docker rm -fv "$container" >/dev/null; rm -r "$claims"' EXIT
+claim="set role service_role; select public.rpn_claim_private_pdf_ingestion() is not null"
+"${pg[@]}" -Atc "$claim" > "$claims/first" &
+first=$!
+"${pg[@]}" -Atc "$claim" > "$claims/second" &
+second=$!
+wait "$first"
+wait "$second"
+test "$(sort "$claims/first" "$claims/second" | paste -sd ' ')" = 'f t'
+"${pg[@]}" -f /rpn-sql/proposals/202612030016_cloud_pdf_capacity.sql \
+    -f /rpn-sql/proposals/202612030017_cloud_pdf_evidence_capacity.sql \
+    -f /rpn-sql/proposals/202612030018_cloud_ai_hybrid_budget.sql \
+    -f /rpn-tests/cloud_ai_hybrid_budget.sql \
+    -f /rpn-tests/cloud_pdf_capacity.sql \
+    -f /rpn-sql/proposals/202612030019_cloud_research_sources.sql \
+    -f /rpn-tests/cloud_research_sources.sql >/dev/null
+printf 'Private PDF database acceptance passed.\n'

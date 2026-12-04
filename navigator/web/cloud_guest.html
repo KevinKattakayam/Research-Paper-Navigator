@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en" data-theme="system">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Guest research workspace · Research Paper Navigator</title>
+  <link rel="stylesheet" href="/cloud-assets/workspace.css">
+  <link rel="stylesheet" href="/cloud-assets/guest.css">
+  <script src="/cloud-assets/guest.js" defer></script>
+  <script src="/guest/data.js" defer></script>
+</head>
+<body class="application guest">
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header app-header">
+    <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 20V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v15l-7-4-7 4Z"/><path d="M9 8h6m-6 4h4"/></svg></span><span>Research Paper <strong>Navigator</strong></span></a>
+    <a class="button secondary" href="/workspace">Private workspace</a>
+  </header>
+  <main id="main" class="dashboard guest-layout">
+    <aside class="workspace-sidebar" aria-label="Guest workspace">
+      <nav class="guest-nav nav-group" aria-label="Research tools">
+        <p>Sample workspace</p>
+        <a href="#evidence" aria-current="page">Evidence search</a>
+        <a href="#library">Paper library</a>
+        <a href="#analyses">Scientific analyses</a>
+        <a href="#report">Report and exports</a>
+      </nav>
+      <label class="guest-theme">Appearance<select id="guest-theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+    </aside>
+    <div class="workspace">
+      <p class="eyebrow workspace-label">Guest workspace</p>
+      <h1>Explore the evidence</h1>
+      <p class="note">Search synthetic papers, inspect exact passages, and download a sample report. This workspace is read-only and does not save your activity.</p>
+      <p id="status" role="status"></p>
+      <section id="evidence" aria-labelledby="evidence-heading">
+        <h2 id="evidence-heading" tabindex="-1">Evidence search</h2>
+        <div class="evidence-layout">
+          <div>
+            <form id="search">
+              <label for="query">Words or phrases</label>
+              <input id="query" type="search" maxlength="160" required value="calibration optical drift">
+              <button class="primary">Search sample papers</button>
+            </form>
+            <h3>Matching passages</h3>
+            <ul id="matches"><li>Loading sample passages…</li></ul>
+          </div>
+          <aside class="source-inspector" aria-labelledby="guest-inspector">
+            <h3 id="guest-inspector">Source inspector</h3>
+            <p id="guest-empty" class="note">Select a passage to see it highlighted on the page.</p>
+            <figure id="citation" hidden>
+              <figcaption id="citation-label"></figcaption>
+              <blockquote id="quotation"></blockquote>
+              <img id="highlight" alt="Original sample page with the cited passage outlined">
+            </figure>
+          </aside>
+        </div>
+      </section>
+      <section id="library" aria-labelledby="library-heading" hidden>
+        <h2 id="library-heading" tabindex="-1">Sample paper library</h2>
+        <ul id="papers"></ul>
+      </section>
+      <section id="analyses" aria-labelledby="analyses-heading" hidden>
+        <h2 id="analyses-heading" tabindex="-1">Scientific analyses</h2>
+        <p class="note">Recorded outputs from deterministic tools run on synthetic inputs. Claims and interpretations are authored examples.</p>
+        <div id="runs"></div>
+      </section>
+      <section id="report" aria-labelledby="report-heading" hidden>
+        <h2 id="report-heading" tabindex="-1">Report and exports</h2>
+        <h3 id="report-title"></h3>
+        <p id="interpretation"></p>
+        <ul id="report-citations"></ul>
+        <div id="exports" class="actions" aria-label="Report download formats"></div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

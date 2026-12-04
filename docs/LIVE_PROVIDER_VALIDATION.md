@@ -1,0 +1,57 @@
+# Opt-in provider contract validation
+
+Ordinary tests use fixtures and mocked transports. Run this module only after explicit approval for the provider, test scope and spending limits. Keep credentials in the protected backend environment. Use a dedicated provider project with server-side quotas when available. The runner generates a disposable PDF fixture and ignores workspace databases.
+
+## Inference
+
+The inference runner uses OpenAI. Set `RPN_OPENAI_API_KEY` and `RPN_EMBEDDING_MODEL` for embeddings. Set `RPN_RESEARCH_OPENAI_API_KEY` and `RPN_RESEARCH_MODEL` for structured research operations. Configure `RPN_RESEARCH_VERIFIER_MODEL` if verification uses a different model. Set the per-million token rates and daily and workflow limits documented in [.env.example](../.env.example). Use a research rate ceiling that covers both research models if they differ. Confirm the selected model prices before approving a run. [OpenAI API pricing](https://openai.com/api/pricing/)
+
+The example caps the reservation at 20,000 microdollars (USD 0.02) across at most six requests. The authorized cost limit depends on the selected models and configured rate ceilings. Redirect standard output to a local JSON file to retain the bounded validation record.
+
+With approved settings for embeddings, answer generation and semantic verification, use:
+
+```bash
+timeout 120 .venv/bin/python -m evaluation.live_contracts inference --allow-live \
+  --requests 6 --tokens 30000 --output-tokens 6000 --microusd 20000
+```
+
+The numbers are example ceilings, separate from current provider pricing. The transport guard counts each attempt before sending it, including retries. It enforces combined token, output token and spending limits using a conservative serialized-request estimate and the operator-configured rates. The provider project governs actual billing. The runner uses the application's network timeouts, response-size limits, structured output decoder and citation revalidation. It records bounded task outcomes and reported usage and omits response text, keys and source content. Treat the result as transport and contract evidence. Scientific accuracy requires independent evaluation.
+
+The contract checks cover embeddings, cited Q&A, structured claim extraction, separate semantic assessment, query refinement and reranking. Verify that the chosen models support the respective API and strict schemas. Empty or rejected output, budget exhaustion, refusals and invalid application references can make an individual check fail. [OpenAI embeddings](https://developers.openai.com/api/reference/resources/embeddings/methods/create), [Responses contract](https://developers.openai.com/api/reference/resources/responses/methods/create), [Structured outputs](https://developers.openai.com/api/docs/guides/structured-outputs)
+
+## Public metadata
+
+For each provider, pass the DOI of a known record from that provider. The runner uses a fixed public search and verifies two result pages and a DOI lookup under one transport cap.
+
+```bash
+timeout 90 .venv/bin/python -m evaluation.live_contracts crossref --allow-live --requests 4 --doi "$CROSSREF_TEST_DOI"
+timeout 90 .venv/bin/python -m evaluation.live_contracts arxiv --allow-live --requests 4 --doi "$ARXIV_TEST_DOI"
+```
+
+For arXiv, pass `--authorized-arxiv-pdf VERSIONED_ID` only after verifying that download and use of the matching paper are permitted. The optional check queues a validated PDF into the disposable store and clears it after the run. Existing offline fixtures exercise subsequent ingestion. The transport preserves fixed origins, provider pacing, content limits and redirect handling. [Crossref REST API](https://www.crossref.org/documentation/retrieve-metadata/rest-api), [Crossref access and rate limits](https://www.crossref.org/documentation/retrieve-metadata/rest-api/access-and-authentication), [arXiv API manual](https://info.arxiv.org/help/api/user-manual.html), [arXiv API terms](https://info.arxiv.org/help/api/tou.html)
+
+## Current status
+
+Mock transport tests verify explicit activation, shared request and token limits, configured spending checks, citation resolution and output redaction. Live inference and academic-provider checks have not been authorized or executed.
+
+## One-call embeddings smoke
+
+This profile needs only the embedding variables in the backend environment. It uses one generated input and accepts one authorized attempt, with zero output tokens. Fill in your approved token and microdollar limits based on the configured model's verified rate before running. No cost estimate is available without a selected model and rate.
+
+```bash
+timeout 60 .venv/bin/python -m evaluation.live_contracts inference \
+  --profile embeddings-smoke --allow-live --requests 1 \
+  --tokens "$APPROVED_TOKEN_CAP" --microusd "$APPROVED_MICROUSD_CAP"
+```
+
+For wider capability coverage, use the six-call command above with `--profile full-contract`. It still uses generated evidence. Representative evaluation requires a separately licensed corpus, frozen judgments and explicitly authorized experiment budgets. The normal test suite mocks both transport paths and records no real spending.
+
+## Sign-off configuration
+
+| Capability | Backend profile |
+| --- | --- |
+| Embedding smoke and full-contract embeddings | `RPN_EMBEDDING_PROVIDER=openai`, `RPN_OPENAI_API_KEY`, `RPN_EMBEDDING_MODEL`, and optional `RPN_EMBEDDING_REVISION`. Set `RPN_EMBEDDING_PRICE_MICROUSD_PER_MILLION`, `RPN_EMBEDDING_DAILY_MICROUSD`, `RPN_EMBEDDING_WORKFLOW_MICROUSD`, and `RPN_EMBEDDING_DAILY_REQUESTS`. |
+| Answering, claim extraction, query refinement and passage reranking | `RPN_RESEARCH_OPENAI_API_KEY` and `RPN_RESEARCH_MODEL`. Reranking uses the same structured Responses capability. Set `RPN_RESEARCH_INPUT_MICROUSD_PER_MILLION`, `RPN_RESEARCH_OUTPUT_MICROUSD_PER_MILLION`, `RPN_RESEARCH_DAILY_MICROUSD`, `RPN_RESEARCH_WORKFLOW_MICROUSD`, and `RPN_RESEARCH_DAILY_REQUESTS`. |
+| Semantic verification in full-contract | Also configure `RPN_RESEARCH_VERIFIER_MODEL`. The research rates must cover the verifier. |
+
+The documented example commands request one embedding attempt and six full-contract attempts respectively. The hard runner ceilings are eight attempts, 40,000 combined reserved tokens and 50,000 reserved microdollars. Use `umask 077` and append `> "$PRIVATE_OUTPUT_DIR/openai-contract.json"` to the authorized command for a private validation record of checks, usage and accounting. No model-specific cost estimate is asserted. [OpenAI API reference](https://developers.openai.com/api/reference/resources/responses/methods/create)

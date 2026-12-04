@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Research Paper Navigator · Workspaces</title>
+  <link rel="stylesheet" href="/assets/workspace.css">
+  <script src="/assets/account.js" defer></script>
+</head>
+<body>
+  <header class="topbar"><a href="/">Research Paper Navigator</a><span>Authenticated workspace</span></header>
+  <main class="account-page">
+    <section class="panel" aria-labelledby="account-title">
+      <h1 id="account-title">Research workspaces</h1>
+      <p id="account-status" role="status">Checking session…</p>
+      <form id="sign-in" hidden>
+        <label for="username">Username</label>
+        <input id="username" name="username" required maxlength="64" autocomplete="username">
+        <label for="password">Password</label>
+        <input id="password" name="password" type="password" required maxlength="1024" autocomplete="current-password">
+        <button type="submit">Sign in</button>
+      </form>
+      <ul id="account-workspaces" class="library"></ul>
+      <button id="sign-out" type="button" hidden>Sign out</button>
+    </section>
+  </main>
+</body>
+</html>

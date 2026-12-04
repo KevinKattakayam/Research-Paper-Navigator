@@ -1,0 +1,57 @@
+{
+  "cases": [
+    {
+      "name": "exact_seed",
+      "dimension": "seed",
+      "expected": "partially_reported",
+      "actual": "partially_reported",
+      "citation_valid": true
+    },
+    {
+      "name": "unmentioned_seed",
+      "dimension": "seed",
+      "expected": "not_found",
+      "actual": "not_found",
+      "citation_valid": null
+    },
+    {
+      "name": "disclosed_access",
+      "dimension": "dataset_access",
+      "expected": "partially_reported",
+      "actual": "partially_reported",
+      "citation_valid": true
+    },
+    {
+      "name": "dataset_license_missing",
+      "dimension": "dataset_license",
+      "expected": "not_found",
+      "actual": "not_found",
+      "citation_valid": null
+    },
+    {
+      "name": "discussion_near_match",
+      "dimension": "hyperparameters",
+      "expected": "not_found",
+      "actual": "partially_reported",
+      "citation_valid": true
+    },
+    {
+      "name": "paraphrased_seed_missed",
+      "dimension": "seed",
+      "expected": "partially_reported",
+      "actual": "not_found",
+      "citation_valid": null
+    },
+    {
+      "name": "empty_source",
+      "dimension": "seed",
+      "expected": "unverifiable",
+      "actual": "unverifiable",
+      "citation_valid": null
+    }
+  ],
+  "exact_matches": 5,
+  "citations_resolved": 3,
+  "citations_total": 3,
+  "source": "authored synthetic cases"
+}
