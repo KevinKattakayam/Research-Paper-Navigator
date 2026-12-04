@@ -6,7 +6,7 @@ from uuid import UUID
 import pytest
 
 from evaluation.synthetic_pdf import synthetic_pdf
-from navigator.cloud_gemini import APPROVED_PDF_HASH, CloudGemini, EMBEDDING_DIMENSIONS, EMBEDDING_ENDPOINT, MODEL
+from navigator.cloud_gemini import CloudGemini, EMBEDDING_DIMENSIONS, EMBEDDING_ENDPOINT, MODEL
 from navigator.providers import ProviderBudgetExceeded, ProviderFailure
 
 ACTOR = SimpleNamespace(user_id=UUID(int=1))
@@ -21,7 +21,7 @@ def envelope(answer, identities):
             ]}}]}
 
 
-def test_external_answer_requires_consent_and_filters_private_sources():
+def test_external_answer_requires_consent_and_accepts_verified_sources():
     calls = []
     provider = CloudGemini("test-key", lambda *args: True,
                           send=lambda request: calls.append(request) or envelope("2.5 C.", [EVIDENCE.id]))
@@ -29,21 +29,25 @@ def test_external_answer_requires_consent_and_filters_private_sources():
                               paper_id="f" * 64)
     with pytest.raises(ValueError):
         provider.answer(ACTOR, WORKSPACE, "What changed?", [EVIDENCE], consent=False)
-    assert provider.answer(ACTOR, WORKSPACE, "What changed?", [private], consent=True) == {"answer": "", "citations": []}
-    assert not calls
-    result = provider.answer(ACTOR, WORKSPACE, "What changed?", [EVIDENCE, private], consent=True)
-    assert result == {"answer": "2.5 C.", "citations": [EVIDENCE.id]}
-    assert b"private research unpublished" not in calls[0].data
-    assert provider.answer(ACTOR, WORKSPACE, "What changed?", [EVIDENCE], consent=True) == result
+    private_provider = CloudGemini("test-key", lambda *args: True,
+                                   send=lambda request: calls.append(request) or envelope("Published result.", [private.id]))
+    result = private_provider.answer(ACTOR, WORKSPACE, "What changed?", [private], consent=True)
+    assert result == {"answer": "Published result.", "citations": [private.id]}
+    assert b"private research unpublished" in calls[0].data
+    private.provenance = "client_extracted"
+    assert private_provider.answer(ACTOR, WORKSPACE, "What changed?", [private], consent=True) == {
+        "answer": "", "citations": [],
+    }
     assert len(calls) == 1
 
 
-def test_confined_staging_fixture_is_eligible_by_verified_source_hash():
-    assert sha256(synthetic_pdf()).hexdigest() == APPROVED_PDF_HASH
+def test_verified_source_is_eligible_without_a_paper_hash_allowlist():
+    source_hash = sha256(synthetic_pdf()).hexdigest()
+    assert len(source_hash) == 64
     provider = CloudGemini("test-key", lambda *args: True,
                           send=lambda request: envelope("Staging fixture.", ["fixture.1"]))
     parsed = SimpleNamespace(id="fixture.1", quote="RPN staging fixture", provenance="server_verified",
-                             paper_id=APPROVED_PDF_HASH)
+                             paper_id=source_hash)
     assert provider.answer(ACTOR, WORKSPACE, "Which fixture is this?", [parsed], consent=True)["citations"] == [parsed.id]
     parsed.provenance = "client_extracted"
     assert provider.answer(ACTOR, WORKSPACE, "Which fixture is this?", [parsed], consent=True)["citations"] == []

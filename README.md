@@ -10,9 +10,9 @@ The project separates extraction, retrieval, scientific checks, and researcher r
 
 | Environment | Available and verified | Limits and work in progress |
 | --- | --- | --- |
-| Production | Public landing page, Sign In and Create Account entry pages, guest routes disabled | Google registration and the private research workspace have yet to be enabled on production. |
-| Staging | Google entry, persistent private workspace creation, qualified upload configuration, PDF reader and citation previews, scoped lexical evidence search, discovery, reporting comparison, and saved evidence reports. The public routes and anonymous-denial checks passed on the deployed desk. | A real Google sign-in and workspace creation were confirmed. Signed-in acceptance of ordinary PDF upload, recovery, and isolation with a second Google identity remains open. Gemini is disabled. |
-| Local V2 | SQLite corpus, confined native parsing, durable uploads, BM25, exact citation and table inspection, authenticated workspace mode, and the advanced scientific tools below | Deterministic and mocked-provider tests cover different feature paths. Representative scientific accuracy and live provider behavior are unmeasured. |
+| Production | Public landing page, Sign In and Create Account entry pages; public guest routes disabled. | Production private research accounts, the hosted scientific workspace, and ordinary uploads are not accepted on production. Render is image-deployed; GitHub `main` updates do not deploy it. |
+| Staging | Google sign-in and automatic private workspace creation have been confirmed by the owner. Deployed research desk has scoped lexical search, discovery, reporting comparison, saved evidence reports, and a qualified 10 MiB/24-page PDF path. Anonymous API denial and public interface checks passed. | Owner acceptance of an ordinary upload, sign-out/recovery, and second-account isolation remains open. Gemini is disabled. A signed-in hosted PDF lifecycle has not been verified. |
+| Local V2 | SQLite scientific engine, confined native parsing, durable uploads, BM25, exact citation and table inspection, and the scientific modules below. The development branch adds consent-scoped Gemini answer and embedding paths plus a candidate PostgreSQL vector migration. | 205 deterministic/mocked regression tests pass with two intentional OCR skips. Candidate migration 020 is not installed on hosted Supabase. Representative scientific reasoning accuracy and live provider behavior are unmeasured. |
 
 Staging's qualified PDF profile accepts born-digital files up to 10 MiB and 24 pages. Capacity is capped at 16 live PDFs or 48 MiB per account and 64 PDFs or 128 MiB across the deployment, whichever comes first. Native extraction can reject unsupported layouts or oversized evidence. Free-tier deployment can cold-start and has shared egress and capacity limits. [Cloud acceptance and capacity](docs/CLOUD_PRODUCT_ACCEPTANCE.md)
 
@@ -22,11 +22,11 @@ Staging's qualified PDF profile accepts born-digital files up to 10 MiB and 24 p
 | --- | --- |
 | Private research workspace | Staging uses Google OAuth through Supabase Auth and workspace row-level security. Authenticated local mode uses provisioned accounts and isolated corpus databases. |
 | PDF ingestion and citations | Content fingerprints, durable jobs, source passages, page-local coordinates, reader and exact highlights. Local PyMuPDF adds native structure, table and figure candidates. Attached evidence remains tied to its source. |
-| Evidence retrieval and discovery | Local SQLite FTS5 BM25 and adaptive retrieval. Staging runs indexed PostgreSQL lexical search and source filters, with consent-gated Crossref and arXiv discovery. Discovery UI tests use a fixture transport. |
+| Evidence retrieval and discovery | Local SQLite FTS5 BM25 and adaptive retrieval. Staging has indexed PostgreSQL lexical search and source filters, with consent-gated Crossref and arXiv discovery. Candidate Gemini dense/hybrid retrieval is budgeted and selected-source scoped, but migration 020 is not installed and live embeddings are disabled. Discovery UI tests use a fixture transport. |
 | Reproducibility and numbers | Staging compares provisional reporting signals side by side and links them to quotations. Its numerical panel transcribes values from verified passages. Local tools persist rubric reviews and run traceable calculations. |
 | Scientific analysis | Local modules cover claim extraction and review, evidence graphs, contradictions, gaps and counterexamples, synthesis, conclusion stress testing, experiment plans, dependency analysis and systematic reviews. Provider-assisted paths have mocked tests. Most modules still need a hosted persistence and interface port. |
 | Durable research outputs | Local workflows, report revisions, source-deletion checks and Markdown, HTML, JSON, CSV, BibTeX and RIS exports. Staging saves evidence reports with source links and JSON export. |
-| External AI | Optional OpenAI adapters locally. The staging Gemini adapter supports bounded generation and approved-source embeddings with dense, hybrid and adaptive routing. Live Gemini, live embeddings and persistent chats are pending. |
+| External AI | Optional OpenAI adapters locally. Development cloud code supports bounded Gemini generation and Gemini Embedding 2 calls, with explicit opt-in, selected server-verified evidence and workspace-scoped vector queries. No live request has run; the adapter and migration are not deployed. Durable cloud conversation history is pending. |
 
 ## Screenshots
 
@@ -87,13 +87,11 @@ The hosted catalogue and research endpoints use signed user sessions. A dedicate
 
 The V2 runtime uses Python 3.12, SQLite with FTS5, FastAPI and Uvicorn. Native PDF parsing uses PyMuPDF locally and pypdfium2/PDFium with Pillow in the cloud profile. Docker uses a non-root user. The supported Linux parser needs Landlock ABI 4 or later and libseccomp. The historical `src/` code and `requirements.txt` are outside the V2 runtime. [Runtime and operational requirements](docs/OPERATIONS.md)
 
-The public GitHub default branch is currently the legacy baseline. These instructions require an authorized checkout of the V2 development branch. The publication audit explains why the branch is currently local.
+The public GitHub default branch is the history-free source-only `main`. The original V2 development history remains local and is not an ancestor of public `main`. Old public history is preserved on `archive/pre-source-main-0adfe85`; that archive includes research excerpts and figures with unresolved redistribution rights. The source-only `main` excludes those assets. The repository has no project license.
 
 ```bash
-git clone https://github.com/KevinKattakayam/Research-Paper-Navigator.git
+git clone --branch main https://github.com/KevinKattakayam/Research-Paper-Navigator.git
 cd Research-Paper-Navigator
-# When V2 is available in your checkout
-git switch development/research-intelligence-v2
 python3.12 -m venv .venv
 .venv/bin/python -m pip install --only-binary=:all: -r requirements.lock
 .venv/bin/python -m uvicorn navigator.api:app --host 127.0.0.1 --port 8000 --no-access-log --limit-concurrency 24
@@ -119,7 +117,7 @@ The PostgreSQL script uses a disposable local Docker database and a cached `post
 
 | Scope | Verified observation |
 | --- | --- |
-| Regression | 204 tests passed with two deliberate OCR skips in 46.74 seconds on the audited checkout. Tests cover the parser, exact citations, workspace boundaries, migrations, adapters and scientific modules. |
+| Regression | The current development checkout passed 205 tests with two intentional OCR skips and no test warnings in 71.25 seconds. The source-only tree requires independent revalidation after checkout. Tests cover parser bounds, exact citations, workspace boundaries, migrations, adapters and local scientific modules. |
 | Chromium | The three-viewport research desk replay exercised the signed-in flow using fixtures. Hosted Chromium verified staging Google entry and anonymous denial for the catalogue and reporting endpoints. The production landing and account pages passed checks at 1440, 768 and 390 pixels. |
 | Authored lexical baseline | All seven returned citations resolved. Five positive queries recovered their expected passage at rank 3 and the two negative cases returned no evidence. |
 | SciFact development split | BM25 title-and-abstract retrieval measured 93.6% Recall@10 across 188 claims with labeled evidence, against 5,183 corpus abstracts. The full set contained 300 claims. This measures retrieval, with no inference evaluation. |
@@ -133,16 +131,16 @@ The PostgreSQL script uses a disposable local Docker database and a cached `post
 - Google OAuth on staging uses protected cookies, a browser-bound flow and verified callbacks. Mutations check origin and CSRF. Supabase row-level policies and server-side workspace checks restrict research data.
 - Uploaded bytes are delivered through an authenticated backend with no public storage URL. Linux worker confinement, timeouts, parser limits and storage quotas bound resource use. Previously fetched legacy Storage CDN URLs have a separate revocation limitation.
 - Document deletion revokes subsequent app access and removes active indexed passages. Local dependency tracking and report source references preserve deletion semantics. Backup retention is a separate operational control.
-- External provider calls require opt-in and budgets. The hosted Gemini path is disabled and its approved evidence policy excludes ordinary private papers. No local models, weights, GPU runtime or OCR ran during the current verification.
+- External provider calls require explicit opt-in and budgets. Hosted Gemini remains disabled. The unpaid Gemini tier may use submitted content to improve Google products and permit human review; only public, non-confidential source material is eligible, and current terms restrict unpaid API clients offered to EEA, UK or Swiss users. No live Gemini call, local model, model weights, GPU runtime or OCR ran during the current verification.
 
 [Security audit](docs/SECURITY_AUDIT.md) · [Repository privacy audit](docs/REPOSITORY_PRIVACY_AUDIT.md)
 
 ## Remaining release work
 
-Production Google cutover, an authenticated two-account staging replay, ordinary PDF upload through deletion and restart, and restricted production byte access are still open. Live provider reliability, persistent conversations, full hosted scientific analysis and full report revision parity also remain unverified. [Continuation](docs/CONTINUATION.md) · [Release gates](docs/RELEASE_ACCEPTANCE.md)
+Production Google cutover, a two-account staging replay, ordinary PDF upload through deletion and restart, and restricted production byte access remain open. Proposal 020 and the Gemini adapter are local candidates, not deployed or live-validated. Persistent hosted conversations, remaining scientific-module ports, full report revision parity, and representative AI accuracy are unverified. The source-only default branch does not erase unreviewed assets from the preserved archive branch. [Continuation](docs/CONTINUATION.md) · [Release gates](docs/RELEASE_ACCEPTANCE.md)
 
 ## Licensing and acknowledgments
 
-The repository does not currently have a project license. The historical ChromaDB data and figures have unresolved redistribution rights. Existing Git history should be reviewed before publication. PyMuPDF/MuPDF are available under AGPL or commercial terms from Artifex. The hosted pypdfium2/PDFium stack includes BSD, Apache and third-party component notices. Preserve the relevant notices when redistributing dependencies or images. [PyMuPDF license](https://pymupdf.readthedocs.io/en/latest/about.html#license-and-copyright) · [pypdfium2 licensing](https://pypdfium2.readthedocs.io/en/stable/readme.html#licensing)
+The project has no license; all rights remain reserved. Public `main` excludes legacy ChromaDB artifacts and unverified figures, while the preserved public archive branch still contains them. Do not treat that archive as cleared for redistribution. PyMuPDF/MuPDF are available under AGPL or commercial terms from Artifex. The hosted pypdfium2/PDFium stack includes BSD, Apache and third-party component notices. Preserve relevant notices when redistributing dependencies or images. [PyMuPDF license](https://pymupdf.readthedocs.io/en/latest/about.html#license-and-copyright) · [pypdfium2 licensing](https://pypdfium2.readthedocs.io/en/stable/readme.html#licensing)
 
 The project uses FastAPI, SQLite, PostgreSQL, Supabase, PDFium, PyMuPDF, Pillow, pytest and Playwright. Evaluation references SciFact and openly licensed publisher PDFs on the documented basis. The README screenshots use authored examples and the evaluation reports disclose their scope.

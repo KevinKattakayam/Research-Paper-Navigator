@@ -840,7 +840,11 @@ submit(byId("evidence-form"), async ({query, external, retrieval}) => {
   message.textContent = "Searching workspace evidence…";
   const document_ids = capabilities.research_desk
     ? [...byId("assistant-source-list").querySelectorAll(":checked")].map((input) => input.value) : [];
-  const consent = external === "on" && capabilities.gemini === true && !document_ids.length;
+  const consent = external === "on" && capabilities.gemini === true;
+  if (external === "on" && capabilities.gemini === true && !document_ids.length) {
+    message.textContent = "Select one or more papers before sending evidence to Gemini.";
+    return;
+  }
   try {
     const result = await api(`/workspaces/${workspace}/research-assistant`, "POST", {
       query, allow_external: consent, retrieval: consent ? retrieval : "lexical", document_ids,
@@ -905,11 +909,10 @@ submit(byId("evidence-form"), async ({query, external, retrieval}) => {
           actions.append(highlight);
         }
       }
-      if (consent && (item.provenance === "authored_fixture" ||
-          (item.provenance === "server_verified" && item.paper_id === capabilities.gemini_fixture))) {
+      if (consent && item.provenance === "server_verified") {
         const index = document.createElement("button");
         index.type = "button";
-        index.textContent = "Index approved excerpt";
+        index.textContent = "Index excerpt for semantic search";
         index.addEventListener("click", run(index, async () => {
           if (!byId("evidence-form").elements.external.checked || workspace !== selected) {
             throw new Error("Approve external processing before indexing this excerpt.");
@@ -966,7 +969,7 @@ try {
     shortcut.hidden = !capabilities[shortcut.dataset.needs];
   }
   if (capabilities.gemini) {
-    byId("assistant-mode").textContent = "Search your stored evidence or opt into Gemini for approved public samples.";
+  byId("assistant-mode").textContent = "Search stored evidence. Gemini can analyze verified excerpts from papers you select after you accept Google's free-tier data terms.";
   }
   showTool();
   if (csrf) await dashboard();

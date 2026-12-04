@@ -465,13 +465,14 @@ def test_assistant_falls_back_to_stored_evidence_when_provider_budget_is_exhaust
     )
     workspaces = Workspaces()
     workspaces.search_evidence = lambda *args: [passage]
+    workspaces.search_selected_evidence = lambda *args: [passage]
     called = []
 
     def unavailable(*args, **kwargs):
         called.append(True)
         raise ProviderBudgetExceeded("secret provider response")
 
-    app = create_cloud_app(Auth(), workspaces, Pdfs(), origin=ORIGIN, lexical_enabled=True,
+    app = create_cloud_app(Auth(), workspaces, Pdfs(), origin=ORIGIN, lexical_enabled=True, research_desk=True,
                            research_provider=SimpleNamespace(answer=unavailable))
     route = f"/api/cloud/workspaces/{WORKSPACE}/research-assistant"
     with TestClient(app, base_url=ORIGIN) as client:
@@ -479,7 +480,10 @@ def test_assistant_falls_back_to_stored_evidence_when_provider_budget_is_exhaust
         headers = {"Origin": ORIGIN, "X-RPN-CSRF": login.json()["csrf"]}
         first = client.post(route, json={"query": "Evidence", "allow_external": False}, headers=headers)
         assert first.json()["mode"] == "evidence" and not called
-        fallback = client.post(route, json={"query": "Evidence", "allow_external": True}, headers=headers)
+        unscoped = client.post(route, json={"query": "Evidence", "allow_external": True}, headers=headers)
+        assert unscoped.status_code == 422 and not called
+        fallback = client.post(route, json={"query": "Evidence", "allow_external": True,
+                                            "document_ids": [str(PAPER)]}, headers=headers)
         assert fallback.json()["external_unavailable"]
         assert fallback.json()["evidence"][0]["id"] == passage.id
         assert "secret provider response" not in fallback.text
@@ -495,9 +499,13 @@ def test_dense_only_result_retains_the_exact_pdf_link():
     )
     workspaces = Workspaces()
     workspaces.search_evidence = lambda *args: []
+    workspaces.search_selected_evidence = lambda *args: []
     pdfs = Pdfs()
-    pdfs.search_fixture_vectors = lambda *args: [passage]
-    app = create_cloud_app(Auth(), workspaces, pdfs, origin=ORIGIN, lexical_enabled=True,
+    def search_vectors(actor, workspace, vector, documents):
+        assert documents == [PAPER]
+        return [passage]
+    pdfs.search_workspace_vectors = search_vectors
+    app = create_cloud_app(Auth(), workspaces, pdfs, origin=ORIGIN, lexical_enabled=True, research_desk=True,
                            research_provider=SimpleNamespace(embed=lambda *args, **kwargs: [1.0]))
     route = f"/api/cloud/workspaces/{WORKSPACE}/research-assistant"
     with TestClient(app, base_url=ORIGIN) as client:
@@ -505,6 +513,7 @@ def test_dense_only_result_retains_the_exact_pdf_link():
         headers = {"Origin": ORIGIN, "X-RPN-CSRF": login.json()["csrf"]}
         result = client.post(route, json={
             "query": "Evidence", "allow_external": True, "retrieval": "dense",
+            "document_ids": [str(PAPER)],
         }, headers=headers)
     assert result.status_code == 200
     assert result.json()["evidence"][0] == passage.model_dump(mode="json")
@@ -522,8 +531,12 @@ def test_hybrid_answer_uses_ranked_eligible_passages_only():
     })
     workspaces = Workspaces()
     workspaces.search_evidence = lambda *args: [private, fixture]
+    workspaces.search_selected_evidence = lambda *args: [private, fixture]
     pdfs = Pdfs()
-    pdfs.search_fixture_vectors = lambda *args: [fixture]
+    def search_vectors(actor, workspace, vector, documents):
+        assert documents == [PAPER]
+        return [fixture]
+    pdfs.search_workspace_vectors = search_vectors
     sent = []
 
     def answer(actor, workspace, question, evidence, *, consent):
@@ -531,18 +544,58 @@ def test_hybrid_answer_uses_ranked_eligible_passages_only():
         sent.extend(evidence)
         return {"answer": "Based on the cited passage.", "citations": [fixture.id]}
 
-    app = create_cloud_app(Auth(), workspaces, pdfs, origin=ORIGIN, lexical_enabled=True,
+    app = create_cloud_app(Auth(), workspaces, pdfs, origin=ORIGIN, lexical_enabled=True, research_desk=True,
                            research_provider=SimpleNamespace(embed=lambda *args, **kwargs: [1.0], answer=answer))
     with TestClient(app, base_url=ORIGIN) as client:
         login = sign_in(client)
         headers = {"Origin": ORIGIN, "X-RPN-CSRF": login.json()["csrf"]}
         result = client.post(f"/api/cloud/workspaces/{WORKSPACE}/research-assistant",
-                             json={"query": "Evidence", "allow_external": True, "retrieval": "hybrid"},
+                             json={"query": "Evidence", "allow_external": True, "retrieval": "hybrid",
+                                   "document_ids": [str(PAPER)]},
                              headers=headers)
     assert result.status_code == 200
     assert result.json()["mode"] == "external" and result.json()["retrieval"] == "hybrid"
     assert result.json()["evidence"] == [fixture.model_dump(mode="json")]
-    assert sent == [fixture]
+    assert {item.id for item in sent} == {private.id, fixture.id}
+
+
+def test_external_embedding_accepts_only_consented_verified_workspace_citations():
+    citation_id = "c" * 64 + ".100.1"
+    citation = SimpleNamespace(id=citation_id, quote="A verified user paper passage.",
+                               provenance="server_verified", paper_id="c" * 64)
+    workspaces = Workspaces()
+    workspaces.citation = lambda token, workspace, identity: (
+        citation if token == "owner-token" and workspace == WORKSPACE and identity == citation_id else None
+    )
+    saved = []
+    pdfs = Pdfs()
+
+    def store(actor, workspace, source_id, vector, *, consent):
+        saved.append((actor.user, workspace, source_id, vector, consent))
+        return True
+
+    pdfs.store_workspace_vector = store
+    provider = SimpleNamespace(embed=lambda actor, workspace, text, *, purpose, consent:
+                               [1.0] + [0.0] * 767)
+    app = create_cloud_app(Auth(), workspaces, pdfs, origin=ORIGIN, lexical_enabled=True,
+                           research_provider=provider)
+    route = f"/api/cloud/workspaces/{WORKSPACE}/embeddings"
+    with TestClient(app, base_url=ORIGIN) as client:
+        login = sign_in(client)
+        headers = {"Origin": ORIGIN, "X-RPN-CSRF": login.json()["csrf"]}
+        payload = {"citation_id": citation_id, "allow_external": False}
+        assert client.post(route, json=payload, headers=headers).status_code == 422
+        assert not saved
+        indexed = client.post(route, json=payload | {"allow_external": True}, headers=headers)
+        assert indexed.status_code == 204
+        assert saved == [("owner-token", WORKSPACE, citation_id, [1.0] + [0.0] * 767, True)]
+        citation.provenance = "client_extracted"
+        refused = client.post(route, json=payload | {"allow_external": True}, headers=headers)
+        assert refused.status_code == 404
+        assert len(saved) == 1
+        other = sign_in(client, "b@example.test")
+        other_headers = {"Origin": ORIGIN, "X-RPN-CSRF": other.json()["csrf"]}
+        assert client.post(route, json=payload | {"allow_external": True}, headers=other_headers).status_code == 404
 
 
 def test_research_desk_compares_exact_hosted_evidence_and_rejects_foreign_paper():
@@ -581,7 +634,10 @@ def test_research_desk_compares_exact_hosted_evidence_and_rejects_foreign_paper(
         selected = {"query": "random seed", "allow_external": False, "document_ids": [str(PAPER)]}
         search = client.post(route + "/research-assistant", json=selected, headers=headers)
         assert search.json()["evidence"][0]["id"] == left["evidence"]["passage_id"]
-        assert client.post(route + "/research-assistant",
-                           json=selected | {"allow_external": True}, headers=headers).status_code == 422
+        opted_in = client.post(route + "/research-assistant",
+                               json=selected | {"allow_external": True}, headers=headers)
+        assert opted_in.status_code == 200
+        assert opted_in.json()["mode"] == "evidence"
+        assert opted_in.json()["evidence"][0]["id"] == left["evidence"]["passage_id"]
         other = {"Origin": ORIGIN, "X-RPN-CSRF": sign_in(client, "b@example.test").json()["csrf"]}
         assert client.post(route + "/reporting-comparison", json={"paper_ids": identities}, headers=other).status_code == 404
