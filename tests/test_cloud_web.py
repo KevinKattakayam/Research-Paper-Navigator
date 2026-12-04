@@ -687,6 +687,18 @@ def test_staging_provider_trial_is_limited_to_configured_identity():
         assert client.get("/api/cloud/capabilities").json()["gemini"]
 
 
+def test_all_user_provider_mode_still_requires_an_authenticated_session():
+    app = create_cloud_app(Auth(), Workspaces(), Pdfs(), origin=ORIGIN, lexical_enabled=True,
+                           research_provider=SimpleNamespace(), research_test_users=None)
+    with TestClient(app, base_url=ORIGIN) as client:
+        assert client.get("/api/cloud/capabilities").json()["gemini"] is False
+        login = sign_in(client)
+        assert client.get("/api/cloud/capabilities").json()["gemini"] is True
+        headers = {"Origin": ORIGIN, "X-RPN-CSRF": login.json()["csrf"]}
+        assert client.post("/api/cloud/sign-out", headers=headers).status_code == 204
+        assert client.get("/api/cloud/capabilities").json()["gemini"] is False
+
+
 def test_workspace_conversation_followup_and_history_are_scoped():
     from navigator.cloud_workspaces import SearchCitation
 

@@ -247,10 +247,9 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
 
     def can_use_research_provider(request):
         session = current(request)
-        return research_provider is not None and (
-            research_test_users is None
-            or (session is not None and session.provider.user_id in research_test_users)
-        )
+        if research_provider is None or session is None:
+            return False
+        return research_test_users is None or session.provider.user_id in research_test_users
 
     @app.get("/")
     async def index():
