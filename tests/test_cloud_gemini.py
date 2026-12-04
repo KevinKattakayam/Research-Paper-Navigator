@@ -105,8 +105,8 @@ def test_staging_accepts_existing_generic_render_key_but_keeps_tester_gates(monk
 
     supplied = {
         "RPN_STAGING_SUPABASE_URL": "https://abcdefghijklmnopqrst.supabase.co",
-        "RPN_STAGING_SUPABASE_PUBLISHABLE_KEY": "sb_publishable_fixture1234567890",
-        "RPN_STAGING_SUPABASE_SECRET_KEY": "sb_secret_fixture1234567890",
+        "RPN_STAGING_SUPABASE_PUBLISHABLE_KEY": "sb_publishable_" + "x" * 20,
+        "RPN_STAGING_SUPABASE_SECRET_KEY": "sb_secret_" + "y" * 20,
         "RPN_CLOUD_WEB_ORIGIN": "https://staging.example.test",
         "RPN_CLOUD_GEMINI_FREE_CONFIRMED": "1",
         "RPN_STAGING_GEMINI_TEST_USER_IDS": str(UUID(int=3)),
@@ -150,8 +150,8 @@ def test_staging_does_not_construct_gemini_without_explicit_free_tier_confirmati
         monkeypatch.delenv(name, raising=False)
     for name, value in {
         "RPN_STAGING_SUPABASE_URL": "https://abcdefghijklmnopqrst.supabase.co",
-        "RPN_STAGING_SUPABASE_PUBLISHABLE_KEY": "sb_publishable_fixture1234567890",
-        "RPN_STAGING_SUPABASE_SECRET_KEY": "sb_secret_fixture1234567890",
+        "RPN_STAGING_SUPABASE_PUBLISHABLE_KEY": "sb_publishable_" + "x" * 20,
+        "RPN_STAGING_SUPABASE_SECRET_KEY": "sb_secret_" + "y" * 20,
         "RPN_CLOUD_WEB_ORIGIN": "https://staging.example.test",
     }.items():
         monkeypatch.setenv(name, value)
