@@ -74,7 +74,7 @@ The scan reports only counts. It rejects inherited artifact directories, Git met
 
 The first source-package scan refused ten inherited bytecode files in `src/__pycache__/`. The corrected archive excludes that directory through `.gitattributes`. The tracked legacy source files and historical records remain intact.
 
-The corrected source archive at application commit `66de785` passed the bounded scan of 145 text files. It installed its pinned dependencies and started independently as UID 10001 in Compose. The fixture citation survived a schema 17-to-18 upgrade in a disposable volume. The archive is a private candidate. The historical repository and redistribution decision remain separate. [Validation](VALIDATION_LOG.md)
+The corrected source archive at application commit `66de785` passed the bounded scan of 145 text files. It installed its pinned dependencies and started independently as UID 10001 in Compose. The fixture citation survived a schema 17-to-18 upgrade in a disposable volume. This earlier archive was a private candidate; the current authorized branch is described below. The historical repository and redistribution decision remain separate. [Validation](VALIDATION_LOG.md)
 
 ## Source candidate content review
 
@@ -103,3 +103,10 @@ The disposable PostgreSQL suite covers migrations `001`–`003` and proposals th
 The owner authorized a separate source-only branch in the existing repository. The reviewed package is the exact approved source export from the verified development tree, with no `.git` directory or parent history. It excludes the legacy Chroma database and indexes, unverified legacy figures, private PDFs, publisher-anchor excerpts, source-derived raw evaluation artifacts, generated caches, credentials, and local databases. The package scan pins approved screenshot hashes. A parentless root commit on `release/research-intelligence-v2` keeps excluded development ancestry unreachable from this branch. This does not remove or clear the historical content on `main` or other existing refs, and it does not grant a project license.
 
 The history-free package was independently scanned and verified before publication. See the publication branch commit and the validation record for its exact source manifest, test results, and remote post-push hash.
+
+
+### Source-only branch review
+
+The owner authorized a history-free source branch in the existing repository. `release/research-intelligence-v2` starts with a parentless root commit generated from the reviewed 282-file source package at local commit `00b0351`, plus accurate publication status and validation notes. It excludes inherited ChromaDB data and figures, PDFs, raw paper-derived evaluation results, publisher-anchor scripts, generated caches, and credentials. The README directs users to this branch and does not grant a project license. The package scanner and binary inventory were rerun on a fresh extraction; approved screenshots match pinned hashes.
+
+The existing public `main` still points to `0adfe85cef67374001efdd471d921416562a9ca4`, which contains the inherited Chroma database, 129 source excerpts, four vector index files and eight figures with unresolved redistribution rights. Publishing a clean branch does not remediate those existing refs. No history rewrite or default-branch change is authorized.
