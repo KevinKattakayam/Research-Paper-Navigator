@@ -10,6 +10,53 @@ ENDPOINT = f"https://generativelanguage.googleapis.com/v1beta/models/{MODEL}:gen
 SCHEMA_KEYS = {"$defs", "$ref", "type", "description", "properties", "required", "additionalProperties",
                "items", "prefixItems", "enum", "minimum", "maximum", "minItems", "maxItems", "anyOf", "oneOf"}
 
+REQUEST_FIELDS = {
+    "responsejsonschema": "provider_schema_rejected",
+    "responseschema": "provider_schema_rejected",
+    "responsemimetype": "provider_schema_rejected",
+    "thinkingconfig": "provider_thinking_rejected",
+    "thinkinglevel": "provider_thinking_rejected",
+    "maxoutputtokens": "provider_token_limit_rejected",
+    "systeminstruction": "provider_content_shape_rejected",
+    "contents": "provider_content_shape_rejected",
+}
+
+
+def gemini_bad_request(body: bytes) -> str:
+    """Map typed Google errors to fixed codes without forwarding provider text."""
+    try:
+        error = json.loads(body)["error"]
+        message = error.get("message", "")
+        if isinstance(message, str) and message.strip().rstrip(".").casefold() == (
+            "user location is not supported for the api use"
+        ):
+            return "provider_location_unsupported"
+        for detail in error.get("details", []):
+            kind = detail.get("@type")
+            if kind == "type.googleapis.com/google.rpc.ErrorInfo":
+                reason = detail.get("reason")
+                if reason in ("API_KEY_INVALID", "API_KEY_EXPIRED", "API_KEY_BLOCKED"):
+                    return "provider_authentication"
+                if reason in ("API_KEY_SERVICE_BLOCKED", "API_KEY_IP_ADDRESS_BLOCKED",
+                              "API_KEY_HTTP_REFERRER_BLOCKED", "SERVICE_DISABLED"):
+                    return "provider_permission"
+                if reason == "LOCATION_POLICY_VIOLATED":
+                    return "provider_location_unsupported"
+            if kind == "type.googleapis.com/google.rpc.BadRequest":
+                for violation in detail.get("fieldViolations", []):
+                    parts = violation.get("field", "").split(".")
+                    for part in parts:
+                        normalized = part.split("[", 1)[0].replace("_", "").lower()
+                        if normalized in REQUEST_FIELDS:
+                            return REQUEST_FIELDS[normalized]
+    except (AttributeError, KeyError, TypeError, ValueError, RecursionError):
+        pass
+    return "provider_invalid_request"
+
+
+def gemini_json(request: Request) -> dict:
+    return bounded_json(request, classify_bad_request=gemini_bad_request)
+
 
 def supported_schema(schema):
     result = {}
@@ -25,7 +72,7 @@ def supported_schema(schema):
     return result
 
 
-def gemini_transport(key, payload, *, send=bounded_json):
+def gemini_transport(key, payload, *, send=gemini_json):
     if payload["model"] != MODEL or payload["tools"] or payload["store"]:
         raise ProviderFailure("The Gemini profile permits only the configured model and tool-free calls.")
     output_cap = payload["max_output_tokens"]

@@ -103,7 +103,7 @@ def openai_json(resource: str, key: str, payload: dict) -> dict:
     return bounded_json(request)
 
 
-def bounded_json(request: Request) -> dict:
+def bounded_json(request: Request, *, classify_bad_request=None) -> dict:
     opener = build_opener(ProxyHandler({}), NoRedirect())
     try:
         deadline = monotonic() + 10
@@ -118,13 +118,18 @@ def bounded_json(request: Request) -> dict:
                 content.extend(block)
     except HTTPError as exc:
         retry_after = exc.headers.get("Retry-After", "")
-        exc.close()
+        code = {400: "provider_invalid_request", 401: "provider_authentication",
+                403: "provider_permission", 404: "provider_model_unavailable"}.get(exc.code, "provider_error")
+        with exc:
+            if exc.code == 400 and classify_bad_request is not None:
+                try:
+                    code = classify_bad_request(exc.read(8192))
+                except (OSError, HTTPException):
+                    pass
         if exc.code == 429 or 500 <= exc.code < 600:
             delay = min(int(retry_after), 60) if retry_after.isascii() and retry_after.isdecimal() and len(retry_after) < 6 else 0
             code = {429: "provider_rate_or_quota", 504: "provider_timeout"}.get(exc.code, "provider_service_error")
             raise ProviderBusy("The provider is temporarily unavailable.", delay, code=code) from None
-        code = {400: "provider_invalid_request", 401: "provider_authentication",
-                403: "provider_permission", 404: "provider_model_unavailable"}.get(exc.code, "provider_error")
         raise ProviderFailure("The provider rejected the request.", code=code) from None
     except TimeoutError:
         raise ProviderBusy("The provider timed out.", code="provider_timeout") from None

@@ -8,8 +8,8 @@ from threading import Lock
 from time import monotonic
 from urllib.request import Request
 
-from navigator.gemini_provider import MODEL, gemini_transport
-from navigator.providers import ProviderBudgetExceeded, ProviderFailure, bounded_json, normalize
+from navigator.gemini_provider import MODEL, gemini_json, gemini_transport
+from navigator.providers import ProviderBudgetExceeded, ProviderFailure, normalize
 
 EMBEDDING_MODEL = "gemini-embedding-2"
 EMBEDDING_DIMENSIONS = 768
@@ -47,7 +47,7 @@ def allows_external_evidence(row, *, consent=False):
 
 
 class CloudGemini:
-    def __init__(self, key: str, reserve: Callable, *, send=bounded_json):
+    def __init__(self, key: str, reserve: Callable, *, send=gemini_json):
         if not key:
             raise ValueError("A server-side Gemini key is required.")
         self._key = key
