@@ -19,7 +19,9 @@ MAX_BATCH = 16
 
 
 class ProviderFailure(RuntimeError):
-    pass
+    def __init__(self, message: str, *, code: str = "provider_error"):
+        super().__init__(message)
+        self.code = code
 
 
 class ProviderBudgetExceeded(ProviderFailure):
@@ -27,8 +29,8 @@ class ProviderBudgetExceeded(ProviderFailure):
 
 
 class ProviderBusy(ProviderFailure):
-    def __init__(self, message: str, retry_after: float = 0.0):
-        super().__init__(message)
+    def __init__(self, message: str, retry_after: float = 0.0, *, code: str = "provider_error"):
+        super().__init__(message, code=code)
         self.retry_after = retry_after
 
 
@@ -109,7 +111,7 @@ def bounded_json(request: Request) -> dict:
         with opener.open(request, timeout=10) as response:
             while len(content) <= MAX_RESPONSE_BYTES:
                 if monotonic() >= deadline:
-                    raise ProviderBusy("The provider timed out.")
+                    raise ProviderBusy("The provider timed out.", code="provider_timeout")
                 block = response.read1(min(65536, MAX_RESPONSE_BYTES + 1 - len(content)))
                 if not block:
                     break
@@ -119,16 +121,24 @@ def bounded_json(request: Request) -> dict:
         exc.close()
         if exc.code == 429 or 500 <= exc.code < 600:
             delay = min(int(retry_after), 60) if retry_after.isascii() and retry_after.isdecimal() and len(retry_after) < 6 else 0
-            raise ProviderBusy("The provider is temporarily unavailable.", delay) from None
-        raise ProviderFailure("The provider rejected the request.") from None
-    except (OSError, URLError, HTTPException):
-        raise ProviderBusy("The provider timed out or could not be reached.") from None
+            code = {429: "provider_rate_or_quota", 504: "provider_timeout"}.get(exc.code, "provider_service_error")
+            raise ProviderBusy("The provider is temporarily unavailable.", delay, code=code) from None
+        code = {400: "provider_invalid_request", 401: "provider_authentication",
+                403: "provider_permission", 404: "provider_model_unavailable"}.get(exc.code, "provider_error")
+        raise ProviderFailure("The provider rejected the request.", code=code) from None
+    except TimeoutError:
+        raise ProviderBusy("The provider timed out.", code="provider_timeout") from None
+    except URLError as exc:
+        code = "provider_timeout" if isinstance(exc.reason, TimeoutError) else "provider_network_error"
+        raise ProviderBusy("The provider could not be reached.", code=code) from None
+    except (OSError, HTTPException):
+        raise ProviderBusy("The provider could not be reached.", code="provider_network_error") from None
     if len(content) > MAX_RESPONSE_BYTES:
-        raise ProviderFailure("The response exceeded the accepted size.")
+        raise ProviderFailure("The response exceeded the accepted size.", code="provider_malformed_response")
     try:
         return json.loads(content)
-    except ValueError:
-        raise ProviderFailure("The provider returned invalid JSON.") from None
+    except (ValueError, RecursionError):
+        raise ProviderFailure("The provider returned invalid JSON.", code="provider_malformed_response") from None
 
 
 def normalize(vector) -> tuple[float, ...]:

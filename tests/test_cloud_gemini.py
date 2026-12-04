@@ -55,8 +55,42 @@ def test_verified_source_is_eligible_without_a_paper_hash_allowlist():
 
 def test_external_answer_refuses_unknown_citations():
     provider = CloudGemini("test-key", lambda *args: True, send=lambda request: envelope("Invalid.", ["invented"]))
-    with pytest.raises(ProviderFailure, match="ungrounded"):
+    with pytest.raises(ProviderFailure, match="ungrounded") as error:
         provider.answer(ACTOR, WORKSPACE, "What changed?", [EVIDENCE], consent=True)
+    assert error.value.code == "citation_validation_failed"
+
+
+def test_unicode_excerpts_and_multipart_answer_keep_exact_citations():
+    sources = [
+        SimpleNamespace(id=f"fixture.{index}", quote="色度 Δ measured. " * 250, provenance="server_verified")
+        for index in range(6)
+    ]
+
+    def send(request):
+        body = json.loads(request.data)
+        selected = json.loads(body["contents"][0]["parts"][0]["text"])["evidence"]
+        assert b"\\u" not in request.data
+        assert set(selected) == {source.id for source in sources}
+        assert all(source.quote.startswith(selected[source.id]) for source in sources)
+        response = envelope("The authors measured color change.", [sources[0].id])
+        parts = response["candidates"][0]["content"]["parts"]
+        raw = parts[0]["text"]
+        parts[:] = [{"text": "internal notes", "thought": True},
+                    {"text": raw[:20]}, {"text": raw[20:], "thoughtSignature": "opaque"}]
+        return response
+
+    provider = CloudGemini("test-key", lambda *args: True, send=send)
+    assert provider.answer(ACTOR, WORKSPACE, "What is novel?", sources, consent=True)["citations"] == [sources[0].id]
+
+
+@pytest.mark.parametrize("reason, code", [
+    ("MAX_TOKENS", "provider_output_limit"), ("SAFETY", "provider_content_blocked"),
+])
+def test_provider_stop_reason_is_classified_without_exposing_response(reason, code):
+    provider = CloudGemini("test-key", lambda *args: True, send=lambda _: {"candidates": [{"finishReason": reason}]})
+    with pytest.raises(ProviderFailure) as error:
+        provider.answer(ACTOR, WORKSPACE, "What changed?", [EVIDENCE], consent=True)
+    assert error.value.code == code
 
 
 def test_embedding_reserves_before_call_and_normalizes_only_expected_model_width():

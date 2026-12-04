@@ -2,6 +2,24 @@
 
 The production Render URL now serves the parser-free public account-entry profile at `sha256:9dee8661c53f1fe46da6b361735b6724a495a7997b515a2fbf9699725a4e1500`; it supports Google OAuth entry and private workspace provisioning but not PDFs or research analysis. The staging URL serves the conversation-capable cloud workspace at `sha256:e7699629e1c9a5a37bac3882fb7c656344166854d6e47bbd529b1559cbf0cba1`. The working local application remains the reference for scientific behavior. The prior production digest remains available for rollback. [Prior release and measurements](VALIDATION_LOG.md)
 
+
+## Acceptance for the current staging build
+
+Deployment `dep-dc9g8jt9el5s73ejmnsg`, image `sha256:64a11d7a…`, supersedes the staging image above. Readiness and workspace return HTTP 200. Anonymous workspace access returns 401. Public JS and CSS match the candidate, and the Gemini capability reports `sign_in_required` anonymously.
+
+| Workflow | Current evidence | Outstanding check |
+| --- | --- | --- |
+| Sign Up, Sign In, workspace recovery | Owner signed in with Google and worked in a private workspace. | Fresh account, logout, recovery, and independent account isolation. |
+| PDF library, ingestion, reader, citations | Owner uploaded a 13-page paper and saw exact highlighting and retrieved passages. | Two supported papers, direct PDF viewing, secure deletion and citation revocation. |
+| Assistant and quota recovery | Owner saw Gemini ready, then a failed novelty request on the previous image. The corrected image exposes stage and reason codes. | One real cited answer to a novelty question, provider quota handling, and abstention review. |
+| Semantic indexing and dense or hybrid retrieval | Local contracts and scoped persistence are covered. Indexing operates at passage level. | Live indexing and paraphrase retrieval, hybrid and broad multi-paper questions. |
+| History and follow-up | Persistent endpoints and local fixture verified. | Signed-in follow-up and history after re-entry. |
+| Discovery, scientific views and reports | Local implementation and fixture verification vary by tool. See the [integration map](HOSTED_RESEARCH_IMPLEMENTATION_MAP.md). | Verify each exposed hosted tool, report export and deleted-source behavior. |
+| Landing, account screens, themes, responsive layout | Local fixture verified at desktop, tablet and mobile. | Review the real authenticated and public screens before production promotion. |
+
+Use the [signed-in acceptance procedure](HOSTED_GEMINI_MANUAL_ACCEPTANCE.md). Production promotion requires successful hosted functional and isolation checks. Google's [Gemini terms](https://ai.google.dev/gemini-api/terms) require adult eligibility and restrict unpaid application access in the EEA, Switzerland and the UK. Production Gemini remains disabled pending a compliant eligibility policy.
+
+
 ## Parity and blockers
 
 | Capability | Full local application | Existing Render deployment | Cloud work and release gate |

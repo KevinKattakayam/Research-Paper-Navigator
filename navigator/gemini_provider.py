@@ -40,23 +40,37 @@ def gemini_transport(key, payload, *, send=bounded_json):
             "thinkingConfig": {"thinkingLevel": "minimal"},
         },
     }
-    encoded = json.dumps(body).encode()
+    encoded = json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode()
     if len(encoded) > 16_000:
-        raise ProviderFailure("The Gemini request exceeded its input limit.")
+        raise ProviderFailure("The Gemini request exceeded its input limit.", code="provider_input_limit")
     response = send(Request(ENDPOINT, data=encoded, headers={"Content-Type": "application/json", "x-goog-api-key": key}))
     try:
+        if response.get("promptFeedback", {}).get("blockReason"):
+            raise ProviderFailure("Gemini blocked the request.", code="provider_content_blocked")
         candidate, = response["candidates"]
-        part, = candidate["content"]["parts"]
+        reason = candidate["finishReason"]
+        if reason == "MAX_TOKENS":
+            raise ProviderFailure("Gemini reached the response token cap.", code="provider_output_limit")
+        if reason in {"SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII"}:
+            raise ProviderFailure("Gemini blocked the response.", code="provider_content_blocked")
         model = response["modelVersion"]
-        if (candidate["finishReason"] != "STOP" or candidate["content"]["role"] != "model"
-                or model != MODEL or part.keys() - {"text", "thoughtSignature"} or not isinstance(part["text"], str)):
+        if reason != "STOP" or candidate["content"]["role"] != "model" or model != MODEL:
             raise ValueError("incomplete response")
+        segments = []
+        for part in candidate["content"]["parts"]:
+            if part.keys() - {"text", "thought", "thoughtSignature"} or not isinstance(part.get("text"), str):
+                raise ValueError("invalid text part")
+            if part.get("thought") is not True:
+                segments.append(part["text"])
+        if not "".join(segments).strip():
+            raise ValueError("missing response text")
         usage = response["usageMetadata"]
         prompt, generated, thoughts = (usage["promptTokenCount"], usage["candidatesTokenCount"], usage.get("thoughtsTokenCount", 0))
         if any(type(value) is not int or value < 0 for value in (prompt, generated, thoughts)):
             raise ValueError("invalid token accounting")
         return {"status": "completed", "model": model,
                 "usage": {"input_tokens": prompt, "output_tokens": generated + thoughts},
-                "output": [{"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": part["text"]}]}]}
+                "output": [{"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "".join(segments)}]}]}
     except (AttributeError, KeyError, TypeError, ValueError):
-        raise ProviderFailure("Gemini returned an incomplete or invalid structured response.") from None
+        raise ProviderFailure("Gemini returned an incomplete or invalid structured response.",
+                              code="provider_malformed_response") from None
