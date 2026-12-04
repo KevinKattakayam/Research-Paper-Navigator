@@ -27,13 +27,13 @@ CHECKSUMS
        pillow-13.0.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl "$context/wheels/"
 )
 cd "$root"
-cp navigator/{__init__,cloud_account,cloud_auth,cloud_discovery,cloud_errors,cloud_gemini,cloud_ingestion,cloud_pdf_storage,cloud_web,cloud_workspaces}.py "$context/navigator/"
+cp navigator/{__init__,cloud_account,cloud_auth,cloud_discovery,cloud_errors,cloud_gemini,cloud_groq,cloud_research,cloud_ingestion,cloud_pdf_storage,cloud_web,cloud_workspaces}.py "$context/navigator/"
 cp navigator/{discovery,discovery_http,evidence_text,gemini_provider,impact_schema,literature_schema,pdf_confinement,pdf_types}.py "$context/navigator/"
 cp navigator/{private_pdf_delivery,providers,render_cloud_staging,report_schema,retrieval,store,workflow_schema}.py "$context/navigator/"
 cp navigator/{admin,answers,auth,claims,comparisons,impact,numerical,orchestration,render_demo,reports,reproducibility,research_provider,workspace_app}.py "$context/navigator/"
-cp evaluation/{pdfium_probe,synthetic_pdf}.py "$context/evaluation/"
+cp evaluation/{cloud_groq_acceptance,pdfium_probe,synthetic_pdf}.py "$context/evaluation/"
 cp navigator/web/{cloud,cloud_account,cloud_landing,cloud_guest}.html "$context/navigator/web/"
-cp navigator/web/cloud_assets/{account.js,workspace.js,workspace.css,research-desk.css,guest.css,guest.js,preview.webp} "$context/navigator/web/cloud_assets/"
+cp navigator/web/cloud_assets/{account.js,workspace.js,workspace.css,research-desk.css,guest.css,guest.js,preview.webp,study-comparison.webp} "$context/navigator/web/cloud_assets/"
 cp -R "$context/frontend/dist" "$context/navigator/web/cloud_app"
 cp navigator/web/assets/demo.js "$context/navigator/web/assets/"
 cat > "$context/Dockerfile" <<'DOCKER'
@@ -55,10 +55,10 @@ EXPOSE 10000
 DOCKER
 case "$profile" in
     fixture)
-        printf '%s\n' 'CMD ["python", "-c", "import os; os.environ[\"RPN_CLOUD_GEMINI_FREE_CONFIRMED\"]=\"0\"; from navigator.render_cloud_staging import main; main()"]'
+        printf '%s\n' 'CMD ["python", "-c", "import os; os.environ.update(RPN_CLOUD_GEMINI_FREE_CONFIRMED=\"0\",RPN_CLOUD_GROQ_FREE_CONFIRMED=\"0\"); from navigator.render_cloud_staging import main; main()"]'
         ;;
     qualified)
-        printf '%s\n' 'CMD ["python", "-c", "import os; os.environ.update(RPN_CLOUD_OAUTH_PROVIDERS=\"google\",RPN_CLOUD_GUEST_LINK_ENABLED=\"0\",RPN_CLOUD_QUALIFIED_UPLOADS=\"1\",RPN_CLOUD_GEMINI_FREE_CONFIRMED=\"0\",RPN_RESEARCH_DESK=\"1\"); from navigator.render_cloud_staging import main; main()"]'
+        printf '%s\n' 'CMD ["python", "-c", "import os; os.environ.update(RPN_CLOUD_OAUTH_PROVIDERS=\"google\",RPN_CLOUD_GUEST_LINK_ENABLED=\"0\",RPN_CLOUD_QUALIFIED_UPLOADS=\"1\",RPN_CLOUD_GEMINI_FREE_CONFIRMED=\"0\",RPN_CLOUD_GROQ_FREE_CONFIRMED=\"0\",RPN_RESEARCH_DESK=\"1\"); from navigator.render_cloud_staging import main; main()"]'
         ;;
     qualified-gemini)
         printf '%s\n' 'CMD ["python", "-c", "import os; os.environ.update(RPN_CLOUD_OAUTH_PROVIDERS=\"google\",RPN_CLOUD_GUEST_LINK_ENABLED=\"0\",RPN_CLOUD_QUALIFIED_UPLOADS=\"1\",RPN_RESEARCH_DESK=\"1\"); from navigator.render_cloud_staging import main; main()"]'

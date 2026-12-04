@@ -847,3 +847,40 @@ def test_workspace_conversation_followup_and_history_are_scoped():
         assert len(client.get(f"{base}/research-history").json()) == 2
         assert client.delete(f"{base}/research-history/{thread}", headers=headers).status_code == 204
         assert client.get(f"{base}/research-history").json() == []
+
+
+def test_groq_requires_recipient_specific_consent_and_has_no_embedding_route():
+    from navigator.cloud_workspaces import SearchCitation
+
+    source = SearchCitation(id="b" * 64 + ".100.1", paper_id="b" * 64, page=1,
+                            bbox=(1, 2, 3, 4), section="Results", kind="text",
+                            quote="Observed 23 C.", provenance="server_verified", document_id=PAPER)
+    workspaces = Workspaces()
+    workspaces.search_selected_evidence = lambda *args: [source]
+    calls = []
+
+    def answer(*args, **kwargs):
+        calls.append(kwargs["consent"])
+        return {"answer": "Observed 23 C.", "citations": [source.id]}
+
+    app = create_cloud_app(Auth(), workspaces, Pdfs(), origin=ORIGIN, lexical_enabled=True, research_desk=True,
+                           research_provider=SimpleNamespace(answer=answer), research_provider_name="groq")
+    base = f"/api/cloud/workspaces/{WORKSPACE}"
+    with TestClient(app, base_url=ORIGIN) as client:
+        assert client.get("/api/cloud/capabilities").json()["research_ai"]["status"] == "sign_in_required"
+        headers = {"Origin": ORIGIN, "X-RPN-CSRF": sign_in(client).json()["csrf"]}
+        caps = client.get("/api/cloud/capabilities").json()
+        assert caps["gemini"] is False
+        assert caps["research_ai"] == {"provider": "groq", "status": "available", "embeddings": False}
+        payload = {"query": "Temperature?", "allow_external": True, "document_ids": [str(PAPER)]}
+        assert client.post(f"{base}/research-assistant", json=payload, headers=headers).status_code == 409
+        assert client.post(f"{base}/research-assistant", json=payload | {"external_provider": "gemini"}, headers=headers).status_code == 409
+        payload["external_provider"] = "groq"
+        assert client.post(f"{base}/research-assistant", json=payload | {"retrieval": "hybrid"}, headers=headers).status_code == 422
+        assert client.post(f"{base}/embeddings", json={"citation_id": source.id, "allow_external": True}, headers=headers).status_code == 404
+        assert calls == []
+        result = client.post(f"{base}/research-assistant", json=payload, headers=headers)
+        assert result.status_code == 200
+        assert result.json()["provider"] == "groq"
+        assert result.json()["evidence"][0]["id"] == source.id
+        assert calls == [True]
