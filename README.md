@@ -18,6 +18,8 @@ Staging's qualified PDF profile accepts born-digital files up to 10 MiB and 24 p
 
 The owner has reported signing into staging with the eligible Google account. The automated browser host cannot access that session, so live answer, embedding, upload, follow-up, citation/deletion, and second-account acceptance remain unverified here. The local React screenshots use synthetic fixture APIs and are not evidence of hosted functionality. See [the hosted acceptance procedure](docs/HOSTED_GEMINI_MANUAL_ACCEPTANCE.md) and [the cloud integration map](docs/HOSTED_RESEARCH_IMPLEMENTATION_MAP.md).
 
+**Current staging issue (2026-12-04):** A read-only check found that staging still serves the earlier React asset hashes and its capability response has no Gemini reason field. A locally built candidate now surfaces the exact non-secret gate reason, broadens document-level question retrieval, and removes duplicate reader/status rendering. It has not been deployed yet. The signed-in session's eligibility and a real Gemini answer remain unverified; do not interpret anonymous `gemini=false` as a signed-in account result.
+
 ## What it does
 
 | Capability | Implementation and deployment |

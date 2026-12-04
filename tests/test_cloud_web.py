@@ -164,7 +164,7 @@ def test_workspace_only_release_uses_user_session_without_pdf_routes():
             assert first.get("/workspace").headers["location"] == "/sign-in"
             assert first.get("/workspace?next=https://example.test").headers["location"] == "/sign-in"
             assert first.get("/guest/").status_code == 404
-            assert "Create Account" in first.get("/create-account").text
+            assert "cloud-app-assets/app-" in first.get("/create-account").text
             assert first.get("/auth/callback").headers["location"] == "/sign-in?auth=retry"
             assert first.post("/api/cloud/sign-in", headers={"Origin": ORIGIN},
                               json={"email": "a@example.test", "password": "fixture"}).status_code == 404
@@ -178,7 +178,7 @@ def test_workspace_only_release_uses_user_session_without_pdf_routes():
                 assert "cloud-app-assets/app-" in workspace_page.text
                 assert "Cache-Control" in workspace_page.headers
                 import re
-                assets = re.findall(r"/cloud-app-assets/(app-[A-Za-z0-9]+\.(?:js|css))", workspace_page.text)
+                assets = re.findall(r"/cloud-app-assets/(app-[A-Za-z0-9_-]+\.(?:js|css))", workspace_page.text)
                 assert len(assets) == 2
                 for asset in assets:
                     assert client.get(f"/cloud-app-assets/{asset}").status_code == 200
@@ -247,7 +247,7 @@ def test_workspace_routes_require_cookie_origin_and_csrf_and_do_not_return_token
     with TestClient(app, base_url=ORIGIN) as client:
         landing = client.get("/")
         assert landing.status_code == 200
-        assert "Follow the evidence" in landing.text and 'href="/sign-in"' in landing.text
+        assert "cloud-app-assets/app-" in landing.text
         assert client.get("/sign-in", follow_redirects=False).headers["location"] == "/workspace"
         assert 'id="sign-in-form"' not in landing.text
         workspace = client.get("/workspace")
@@ -325,6 +325,25 @@ def test_numerical_inspection_uses_current_verified_citation():
         assert client.get(route).json() == {"citation_id": identity, "page": 2, "tokens": ["−2.5", "7%"], "truncated": False}
         citation.provenance = "client_extracted"
         assert client.get(route).status_code == 422
+        sign_in(client, "b@example.test")
+        assert client.get(route).status_code == 404
+
+
+def test_saved_citation_resolves_only_for_authenticated_workspace_member():
+    identity = f"{'a' * 64}.100.1"
+    citation = SimpleNamespace(id=identity, paper_id="a" * 64, page=2, bbox=(1, 2, 30, 40),
+                               section="Results", kind="text", quote="A stored exact source passage.",
+                               provenance="server_verified")
+    workspaces = Workspaces()
+    workspaces.citation = lambda token, workspace, requested: (
+        citation if token == "owner-token" and workspace == WORKSPACE and requested == identity else None
+    )
+    app = create_cloud_app(Auth(), workspaces, Pdfs(), origin=ORIGIN, lexical_enabled=True)
+    route = f"/api/cloud/workspaces/{WORKSPACE}/citations/{identity}"
+    with TestClient(app, base_url=ORIGIN) as client:
+        assert client.get(route).status_code == 401
+        sign_in(client)
+        assert client.get(route).json()["quote"] == citation.quote
         sign_in(client, "b@example.test")
         assert client.get(route).status_code == 404
 
@@ -531,7 +550,8 @@ def test_dense_only_result_retains_the_exact_pdf_link():
         return [passage]
     pdfs.search_workspace_vectors = search_vectors
     app = create_cloud_app(Auth(), workspaces, pdfs, origin=ORIGIN, lexical_enabled=True, research_desk=True,
-                           research_provider=SimpleNamespace(embed=lambda *args, **kwargs: [1.0]))
+                           research_provider=SimpleNamespace(embed=lambda *args, **kwargs: [1.0],
+                                                             answer=lambda *args, **kwargs: {"answer": "Found it.", "citations": [passage.id]}))
     route = f"/api/cloud/workspaces/{WORKSPACE}/research-assistant"
     with TestClient(app, base_url=ORIGIN) as client:
         login = sign_in(client)
@@ -542,7 +562,8 @@ def test_dense_only_result_retains_the_exact_pdf_link():
         }, headers=headers)
     assert result.status_code == 200
     assert result.json()["evidence"][0] == passage.model_dump(mode="json")
-    assert result.json()["evidence_state"] == "candidates_available"
+    assert result.json()["evidence_state"] == "support_unverified"
+    assert result.json()["mode"] == "external" and result.json()["answer"] == "Found it."
 
 
 def test_hybrid_answer_uses_ranked_eligible_passages_only():
@@ -663,9 +684,8 @@ def test_research_desk_compares_exact_hosted_evidence_and_rejects_foreign_paper(
         assert search.json()["evidence"][0]["id"] == left["evidence"]["passage_id"]
         opted_in = client.post(route + "/research-assistant",
                                json=selected | {"allow_external": True}, headers=headers)
-        assert opted_in.status_code == 200
-        assert opted_in.json()["mode"] == "evidence"
-        assert opted_in.json()["evidence"][0]["id"] == left["evidence"]["passage_id"]
+        assert opted_in.status_code == 503
+        assert opted_in.json()["detail"].startswith("GEMINI_PROVIDER_NOT_CONFIGURED:")
         other = {"Origin": ORIGIN, "X-RPN-CSRF": sign_in(client, "b@example.test").json()["csrf"]}
         assert client.post(route + "/reporting-comparison", json={"paper_ids": identities}, headers=other).status_code == 404
 
@@ -687,13 +707,54 @@ def test_staging_provider_trial_is_limited_to_configured_identity():
         other = sign_in(client, "b@example.test")
         headers = {"Origin": ORIGIN, "X-RPN-CSRF": other.json()["csrf"]}
         assert not client.get("/api/cloud/capabilities").json()["gemini"]
+        assert client.get("/api/cloud/capabilities").json()["gemini_status"] == "account_not_eligible"
         assert client.post(f"{base}/embeddings", json={"citation_id": "a" * 64 + ".100.1",
                            "allow_external": True}, headers=headers).status_code == 404
         answer = client.post(f"{base}/research-assistant", json={"query": "fixture", "allow_external": True},
                              headers=headers)
-        assert answer.status_code == 200 and answer.json()["mode"] == "evidence"
+        assert answer.status_code == 403
+        assert answer.json()["detail"].startswith("GEMINI_ACCOUNT_NOT_ELIGIBLE:")
         sign_in(client)
         assert client.get("/api/cloud/capabilities").json()["gemini"]
+
+
+def test_document_level_research_question_intent_expands_broad_questions():
+    from navigator.cloud_web import research_question_intent
+
+    assert research_question_intent("can u explain what is the main motive behind this paper")
+    assert "objective" in research_question_intent("Summarize this study")
+    assert "methodology" in research_question_intent("Explain the proposed method")
+    assert "limitations" in research_question_intent("What are the limitations?")
+    assert research_question_intent("What color is the cover?") is None
+
+
+def test_broad_paper_objective_question_uses_document_level_search_terms():
+    from navigator.cloud_workspaces import SearchCitation
+
+    passage = SearchCitation(
+        id="a" * 64 + ".100.1", paper_id="a" * 64, page=1, bbox=(1, 2, 3, 4),
+        section="Abstract", kind="text", quote="The objective was to examine the proposed method.",
+        provenance="server_verified", document_id=PAPER,
+    )
+    calls = []
+    workspaces = Workspaces()
+    workspaces.search_selected_evidence = lambda token, workspace, query, ids: (
+        calls.append(query) or ([passage] if "abstract" in query.lower() else [])
+    )
+    app = create_cloud_app(Auth(), workspaces, Pdfs(), origin=ORIGIN,
+                           lexical_enabled=True, research_desk=True)
+    with TestClient(app, base_url=ORIGIN) as client:
+        headers = {"Origin": ORIGIN, "X-RPN-CSRF": sign_in(client).json()["csrf"]}
+        response = client.post(
+            f"/api/cloud/workspaces/{WORKSPACE}/research-assistant",
+            json={"query": "can u explain what is the main motive behind this paper",
+                  "allow_external": False, "document_ids": [str(PAPER)]},
+            headers=headers,
+        )
+    assert response.status_code == 200
+    assert response.json()["evidence"][0]["quote"] == passage.quote
+    assert calls[0].startswith("abstract OR introduction")
+    assert calls[-1] == "can u explain what is the main motive behind this paper"
 
 
 def test_all_user_provider_mode_still_requires_an_authenticated_session():
@@ -706,6 +767,35 @@ def test_all_user_provider_mode_still_requires_an_authenticated_session():
         headers = {"Origin": ORIGIN, "X-RPN-CSRF": login.json()["csrf"]}
         assert client.post("/api/cloud/sign-out", headers=headers).status_code == 204
         assert client.get("/api/cloud/capabilities").json()["gemini"] is False
+
+
+def test_gemini_gate_reason_is_visible_without_exposing_provider_configuration():
+    app = create_cloud_app(
+        Auth(), Workspaces(), Pdfs(), origin=ORIGIN, lexical_enabled=True,
+        research_provider_unavailable_reason="free_tier_not_confirmed",
+    )
+    route = f"/api/cloud/workspaces/{WORKSPACE}/research-assistant"
+    with TestClient(app, base_url=ORIGIN) as client:
+        status = client.get("/api/cloud/capabilities").json()
+        assert status["gemini"] is False
+        assert status["gemini_status"] == "free_tier_not_confirmed"
+        assert "key" not in str(status).lower()
+        headers = {"Origin": ORIGIN, "X-RPN-CSRF": sign_in(client).json()["csrf"]}
+        answer = client.post(route, json={"query": "Explain the paper", "allow_external": True}, headers=headers)
+        assert answer.status_code == 503
+        assert answer.json()["detail"].startswith("GEMINI_FREE_TIER_NOT_CONFIRMED:")
+
+
+def test_gemini_trial_reports_missing_allowlist_as_operator_action():
+    app = create_cloud_app(
+        Auth(), Workspaces(), Pdfs(), origin=ORIGIN, lexical_enabled=True,
+        research_provider_unavailable_reason="tester_allowlist_not_configured",
+    )
+    with TestClient(app, base_url=ORIGIN) as client:
+        sign_in(client)
+        status = client.get("/api/cloud/capabilities").json()
+        assert status["gemini_status"] == "tester_allowlist_not_configured"
+        assert status["gemini"] is False
 
 
 def test_workspace_conversation_followup_and_history_are_scoped():
@@ -749,7 +839,7 @@ def test_workspace_conversation_followup_and_history_are_scoped():
         assert client.post(f"{base}/research-assistant", json=payload, headers=headers).json()["thread_id"] == thread
         next_turn = payload | {"query": "What was its value?", "thread_id": thread}
         assert client.post(f"{base}/research-assistant", json=next_turn, headers=headers).json()["thread_id"] == thread
-        assert questions == ["What was measured?", "Previous question: What was measured?\nFollow-up: What was its value?"]
+        assert questions == ["What was measured?", "Prior questions in this conversation:\nWhat was measured?\nCurrent follow-up: What was its value?"]
         sign_in(client, "b@example.test")
         assert client.get(f"{base}/research-history").status_code == 404
         login = sign_in(client)
