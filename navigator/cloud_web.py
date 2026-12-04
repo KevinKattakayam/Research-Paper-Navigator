@@ -87,6 +87,8 @@ class ResearchQuestion(EvidenceQuery):
     allow_external: StrictBool
     retrieval: Literal["lexical", "dense", "hybrid", "adaptive"] = "lexical"
     document_ids: list[UUID] = Field(default_factory=list, max_length=16)
+    save_turn: StrictBool = False
+    thread_id: UUID | None = None
 
 
 class ReportingSelection(BaseModel):
@@ -113,7 +115,7 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                      ingestion_enabled=False, allowed_upload_hashes=frozenset(), preview_interpreter=None,
                      research_provider=None, saved_reports_enabled=False, inline_pdf_hashes=None,
                      oauth_providers=(), guest_snapshot=None, account_entry=False, qualified_uploads=False,
-                     research_desk=False, research_test_users=None):
+                     research_desk=False, research_test_users=None, conversations_enabled=False):
     address = urlsplit(origin)
     if address.scheme != "https" or not address.hostname or origin != f"https://{address.netloc}" or address.username:
         raise ValueError("Set the exact HTTPS application origin.")
@@ -126,6 +128,8 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
     max_pdf_bytes = QUALIFIED_PDF_BYTES if qualified_uploads else MAX_PDF_BYTES
     if pdf_repository is None and (ingestion_enabled or preview_interpreter is not None or research_provider is not None):
         raise ValueError("PDF ingestion, previews and external inference require an approved backend repository.")
+    if conversations_enabled and (pdf_repository is None or not lexical_enabled):
+        raise ValueError("Research conversations require the private research backend.")
     check_session = (pdf_repository if pdf_repository is not None else workspaces).active_web_session
     parser_lock = Lock()
     if not set(oauth_providers).issubset(OAUTH_PROVIDERS):
@@ -382,7 +386,7 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                 "pdf_reader": preview_interpreter is not None, "research_desk": research_desk,
                 "saved_reports": saved_reports_enabled, "oauth_providers": oauth_providers,
                 "guest_available": guest_available, "paper_library": pdf_repository is not None,
-                "account_entry": account_entry}
+                "account_entry": account_entry, "research_conversations": conversations_enabled}
 
     @app.post("/api/cloud/sign-out")
     async def sign_out(request: Request):
@@ -534,7 +538,36 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
         async def research_assistant(request: Request, workspace: UUID, data: ResearchQuestion):
             if not data.query.strip():
                 raise HTTPException(422, "Enter a research question.")
+            if (data.save_turn or data.thread_id is not None) and not conversations_enabled:
+                raise HTTPException(422, "Saved conversations are unavailable.")
+            previous = None
+            if data.thread_id is not None:
+                history = await conversation_call(request, workspace, "history")
+                previous = next((turn["question"] for turn in history if turn["thread_id"] == str(data.thread_id)), None)
+                if previous is None:
+                    raise HTTPException(404, "Conversation not found.")
+            result = await answer_research_question(request, workspace, data, previous)
+            if data.save_turn:
+                try:
+                    saved = await conversation_call(
+                        request, workspace, "save", parent_thread=str(data.thread_id) if data.thread_id else None,
+                        question_text=data.query.strip(), answer_text=result["answer"],
+                        sources=[row.id for row in result["evidence"][:8]],
+                    )
+                    if not saved:
+                        raise HTTPException(409, "Conversation or source changed.")
+                except HTTPException as error:
+                    if error.status_code == 401:
+                        raise
+                    return result | {"history_unavailable": True}
+                return result | {"thread_id": saved}
+            return result
+
+        async def answer_research_question(request, workspace, data, previous):
             external = data.allow_external and can_use_research_provider(request)
+            question = f"Previous question: {previous}\nFollow-up: {data.query}" if previous else data.query
+            if len(question.encode()) > 1200:
+                question = data.query
             if external and not data.document_ids:
                 raise HTTPException(422, "Select the papers whose non-confidential excerpts may be sent to Gemini.")
             if data.document_ids:
@@ -556,7 +589,7 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                     if actor is None:
                         raise HTTPException(401, "Sign in to continue.")
                     vector = await run_in_threadpool(lambda: research_provider.embed(
-                        actor, workspace, data.query, purpose="query", consent=data.allow_external,
+                        actor, workspace, question, purpose="query", consent=data.allow_external,
                     ))
                     rows = await run_in_threadpool(
                         pdf_repository.search_workspace_vectors, actor, workspace, vector, data.document_ids,
@@ -591,7 +624,7 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                 if actor is None:
                     raise HTTPException(401, "Sign in to continue.")
                 answer = await run_in_threadpool(lambda: research_provider.answer(
-                    actor, workspace, data.query, answer_sources, consent=data.allow_external,
+                    actor, workspace, question, answer_sources, consent=data.allow_external,
                 ))
             except (DeliveryUnavailable, ProviderFailure, ValueError):
                 return result | {"external_unavailable": True}
@@ -601,6 +634,31 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
             return result | {"mode": "external", "answer": answer["answer"],
                              "evidence": [row for row in answer_sources if row.id in cited],
                              "evidence_state": "support_unverified"}
+
+        if conversations_enabled:
+            async def conversation_call(request, workspace, operation, **params):
+                authorized = await workspace_call(request, workspaces.list)
+                if str(workspace) not in {str(row.id if hasattr(row, "id") else row["id"]) for row in authorized}:
+                    raise HTTPException(404, "Workspace not found.")
+                try:
+                    actor = await run_in_threadpool(pdf_repository.identity, token(request))
+                    if actor is None:
+                        raise HTTPException(401, "Sign in to continue.")
+                    return await run_in_threadpool(
+                        pdf_repository.research_conversation, operation, actor, workspace, **params,
+                    )
+                except DeliveryUnavailable:
+                    raise HTTPException(503, "Research history is unavailable.") from None
+
+            @app.get("/api/cloud/workspaces/{workspace}/research-history")
+            async def research_history(request: Request, workspace: UUID):
+                return await conversation_call(request, workspace, "history")
+
+            @app.delete("/api/cloud/workspaces/{workspace}/research-history/{thread}")
+            async def delete_research_history(request: Request, workspace: UUID, thread: UUID):
+                if not await conversation_call(request, workspace, "delete", target=str(thread)):
+                    raise HTTPException(404, "Conversation not found.")
+                return Response(status_code=204)
 
         if research_provider is not None:
             @app.post("/api/cloud/workspaces/{workspace}/embeddings")
@@ -739,7 +797,8 @@ def staging_app():
                             guest_snapshot=Path("/guest-snapshot")
                             if os.environ.get("RPN_CLOUD_GUEST_LINK_ENABLED") == "1" else None,
                             qualified_uploads=qualified_uploads, research_desk=os.environ.get("RPN_RESEARCH_DESK") == "1",
-                            research_test_users=research_test_users)
+                            research_test_users=research_test_users,
+                            conversations_enabled=os.environ.get("RPN_CLOUD_CONVERSATIONS_ENABLED") == "1")
 
 
 def workspace_release_app():

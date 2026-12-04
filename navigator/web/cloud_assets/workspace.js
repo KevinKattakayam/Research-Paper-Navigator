@@ -13,6 +13,8 @@ let evidenceReport = null;
 let reader = null;
 let library = [];
 let reportingRequest = 0;
+let conversation = null;
+let conversationSequence = 0;
 const toolLinks = [...byId("workspace-tools").querySelectorAll("a")];
 const compactLayout = matchMedia("(max-width: 43rem)");
 const sidebarToggle = byId("sidebar-toggle");
@@ -334,7 +336,14 @@ function renderLibrary() {
       if (reader?.document === entry.document) closeReader();
       if (selected === workspace) {
         clearReporting();
+        evidenceRequest += 1;
+        clearPreview();
+        clearNumbers();
+        byId("evidence-results").replaceChildren();
+        byId("evidence-status").textContent = "";
+        byId("conversation-transcript").replaceChildren();
         await loadLibrary(workspace);
+        if (capabilities.research_conversations) await loadConversationHistory(workspace);
         if (capabilities.ingestion) await loadJobs(workspace);
       }
       status.textContent = "PDF deleted.";
@@ -404,6 +413,11 @@ function clearReporting() {
 }
 
 function clearDesk() {
+  conversationSequence += 1;
+  conversation = null;
+  byId("conversation-list").replaceChildren();
+  byId("conversation-transcript").replaceChildren();
+  byId("conversation-transcript").hidden = true;
   library = [];
   clearReporting();
   byId("library-filter").value = "";
@@ -530,6 +544,7 @@ async function selectWorkspace(workspace) {
   const tasks = [loadLibrary(workspace.id)];
   if (capabilities.ingestion) tasks.push(loadJobs(workspace.id));
   if (capabilities.saved_reports) tasks.push(loadReports(workspace.id));
+  if (capabilities.research_conversations) tasks.push(loadConversationHistory(workspace.id));
   await Promise.all(tasks);
 }
 
@@ -842,6 +857,88 @@ submit(byId("discovery-form"), async ({query, provider, consent, author, from_ye
   }
 });
 
+function displayConversation(rows, workspace) {
+  const transcript = byId("conversation-transcript");
+  transcript.replaceChildren();
+  for (const turn of [...rows].reverse()) {
+    const entry = document.createElement("li");
+    const question = document.createElement("strong");
+    question.textContent = turn.question;
+    const answer = document.createElement("p");
+    answer.textContent = turn.answer ? `Gemini interpretation · ${turn.answer}` : "Evidence search";
+    entry.append(question, answer);
+    for (const citation of turn.citation_ids) {
+      const paper = library.find(({paper}) => paper?.id === citation.split(".")[0]);
+      if (!paper || !capabilities.citation_preview) continue;
+      const link = document.createElement("a");
+      link.href = `/api/cloud/workspaces/${workspace}/pdfs/${paper.document}/citations/${encodeURIComponent(citation)}/preview`;
+      link.target = "_blank";
+      link.rel = "noopener";
+      link.textContent = `Exact citation ${entry.querySelectorAll("a").length + 1}`;
+      entry.append(link);
+    }
+    transcript.append(entry);
+  }
+  transcript.hidden = !transcript.children.length;
+}
+
+async function loadConversationHistory(workspace) {
+  const sequence = ++conversationSequence;
+  const message = byId("conversation-status");
+  try {
+    const rows = await api(`/workspaces/${workspace}/research-history`);
+    if (sequence !== conversationSequence || selected !== workspace) return;
+    const groups = Map.groupBy(rows, (row) => row.thread_id);
+    byId("conversation-list").replaceChildren();
+    for (const [id, turns] of groups) {
+      const entry = document.createElement("li");
+      const open = document.createElement("button");
+      open.type = "button";
+      open.textContent = turns.at(-1).question;
+      open.setAttribute("aria-pressed", String(conversation === id));
+      open.addEventListener("click", () => {
+        evidenceRequest += 1;
+        conversation = id;
+        clearPreview();
+        byId("evidence-results").replaceChildren();
+        byId("evidence-status").textContent = "";
+        byId("evidence-form").elements.external.checked = false;
+        displayConversation(turns, workspace);
+        void loadConversationHistory(workspace);
+      });
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.textContent = "Delete";
+      remove.setAttribute("aria-label", `Delete conversation: ${turns.at(-1).question}`);
+      remove.addEventListener("click", run(remove, async () => {
+        if (!confirm("Delete this saved conversation?")) return;
+        await api(`/workspaces/${workspace}/research-history/${id}`, "DELETE");
+        if (selected !== workspace) return;
+        if (conversation === id) conversation = null;
+        await loadConversationHistory(workspace);
+      }));
+      entry.append(open, remove);
+      byId("conversation-list").append(entry);
+    }
+    displayConversation(groups.get(conversation) || [], workspace);
+    message.textContent = rows.length ? "" : "Your saved questions will appear here.";
+  } catch (error) {
+    if (sequence === conversationSequence && selected === workspace) message.textContent = error.message;
+  }
+}
+
+byId("new-conversation").addEventListener("click", () => {
+  evidenceRequest += 1;
+  conversation = null;
+  clearPreview();
+  byId("evidence-results").replaceChildren();
+  byId("evidence-status").textContent = "";
+  byId("evidence-form").reset();
+  byId("evidence-form").elements.query.focus();
+  displayConversation([], selected);
+  void loadConversationHistory(selected);
+});
+
 submit(byId("evidence-form"), async ({query, external, retrieval}) => {
   const sequence = ++evidenceRequest;
   const workspace = selected;
@@ -860,6 +957,7 @@ submit(byId("evidence-form"), async ({query, external, retrieval}) => {
   try {
     const result = await api(`/workspaces/${workspace}/research-assistant`, "POST", {
       query, allow_external: consent, retrieval: consent ? retrieval : "lexical", document_ids,
+      ...(capabilities.research_conversations && {save_turn: true, thread_id: conversation}),
     });
     if (sequence !== evidenceRequest) return;
     const items = result.evidence;
@@ -947,6 +1045,11 @@ submit(byId("evidence-form"), async ({query, external, retrieval}) => {
       : "Evidence is insufficient in the selected papers.");
     message.textContent = result.external_unavailable
       ? `External assistance is unavailable. Showing stored evidence. ${state}` : state;
+    if (result.history_unavailable) message.textContent += " This turn could not be saved.";
+    if (result.thread_id) {
+      conversation = result.thread_id;
+      await loadConversationHistory(workspace);
+    }
   } catch (error) {
     if (sequence === evidenceRequest) message.textContent = error.message;
   }
@@ -975,6 +1078,8 @@ try {
   toolLinks.find((link) => link.hash === "#numerical-verification").hidden = !capabilities.lexical;
   toolLinks.find((link) => link.hash === "#evidence-reports").hidden = !capabilities.saved_reports;
   setResearchAvailability(capabilities.gemini === true);
+  byId("conversation-history").hidden = !capabilities.research_conversations;
+  byId("conversation-history").open = !compactLayout.matches;
   byId("ingestion-status").hidden = !capabilities.ingestion;
   const uploadsAvailable = capabilities.pdf_upload || capabilities.fixture_uploads;
   uploadForm.hidden = !uploadsAvailable;

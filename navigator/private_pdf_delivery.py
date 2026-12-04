@@ -121,6 +121,17 @@ class PrivatePdfRepository(SupabaseProject):
             raise DeliveryUnavailable()
         return result
 
+    def research_conversation(self, operation, actor, workspace, **params):
+        function = {
+            "history": "rpn_cloud_research_history",
+            "save": "rpn_cloud_save_research_turn",
+            "delete": "rpn_cloud_delete_research_thread",
+        }[operation]
+        return self._server_rpc(function, {
+            "actor_id": str(actor.user_id), "actor_session": str(actor.session_id),
+            "corpus_id": str(workspace), **params,
+        })
+
     def store_workspace_vector(self, actor, workspace, citation_id, vector, *, consent):
         result = self._server_rpc("rpn_store_workspace_vector", {
             "actor_id": str(actor.user_id), "actor_session": str(actor.session_id),

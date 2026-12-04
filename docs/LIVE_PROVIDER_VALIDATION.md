@@ -21,7 +21,7 @@ The contract checks cover embeddings, cited Q&A, structured claim extraction, se
 
 ## Gemini cloud workspace (separate adapter)
 
-The existing staging adapter uses `gemini-3.1-flash-lite` for structured cited answers and `gemini-embedding-2` at 768 dimensions for external document/query embeddings. Its staging-only environment contract is `RPN_STAGING_GEMINI_KEY` plus `RPN_CLOUD_GEMINI_FREE_CONFIRMED=1`; the app reads the key server-side. Staging sends no Gemini traffic when the confirmation flag is absent. The proposed vector migration `supabase/proposals/202612030020_consent_scoped_workspace_vectors.sql` must be applied before user-PDF dense search can work; it is not applied to Supabase today.
+The existing staging adapter uses `gemini-3.1-flash-lite` for structured cited answers and `gemini-embedding-2` at 768 dimensions for external document/query embeddings. Its staging-only environment contract is `RPN_STAGING_GEMINI_KEY` plus `RPN_CLOUD_GEMINI_FREE_CONFIRMED=1`; the app reads the key server-side. Staging sends no Gemini traffic when the confirmation flag is absent. The proposed vector migration `supabase/proposals/202612030020_consent_scoped_workspace_vectors.sql` must be applied before user-PDF dense search can work; it is installed on the existing Supabase project.
 
 The internal durable reservation currently caps the entire deployment at 2 calls per rolling 60 seconds, 12 calls per day, and 120,000 reserved units per day; each account is capped at 4 daily calls and 48,000 units. A hybrid turn may use one embedding request and one generation request. Search-embedding excerpts are limited to six passages, 1,200 bytes each, and a 16,000-byte total serialized request; generation output is capped at 512 tokens. The exact reservation implementation is in proposal `202612030018_cloud_ai_hybrid_budget.sql`. The capability is disabled until the key and explicit free-tier confirmation are present; these are application ceilings, not Google's quota guarantee.
 
@@ -42,7 +42,7 @@ For arXiv, pass `--authorized-arxiv-pdf VERSIONED_ID` only after verifying that 
 
 ## Current status
 
-Mock transport tests verify explicit activation, shared request and token limits, configured spending checks, citation resolution and output redaction. Live inference and academic-provider checks have not been authorized or executed.
+Mock transport tests verify explicit activation, shared request and token limits, configured spending checks, citation resolution and output redaction. The owner reported that the separate three-call Gemini fixture passed. Hosted inference, the OpenAI profiles and academic-provider checks remain unverified.
 
 ## One-call embeddings smoke
 
@@ -73,3 +73,6 @@ Run `python3 -m evaluation.cloud_vector_migration` for a read-only check of prop
 Confirm that the AI Studio project shows the Free tier with no billing and quota for both configured models. Run `python3 -m evaluation.cloud_gemini_acceptance` from the project environment. Type `FREE` to authorize exactly three API requests with generated text. Enter the key at the hidden prompt. The runner reports the result without printing the key or provider response.
 
 A staged application trial also requires `RPN_STAGING_GEMINI_TEST_USER_IDS` alongside the protected `RPN_STAGING_GEMINI_KEY` and `RPN_CLOUD_GEMINI_FREE_CONFIRMED=1`. Set up to four comma-separated Supabase user UUIDs in the staging service. Admit only adult test users who are eligible to use the unpaid API in their region. Keep private, sensitive and personal material out of prompts. The staging server suppresses Gemini capability and refuses direct embedding calls for other accounts. A successful trial covers those accounts and the generated test inputs. A public rollout requires a separate review of regional eligibility, age requirements and provider terms.
+
+
+Proposal `202612030021_cloud_research_conversations.sql` is a separate candidate. Enable `RPN_CLOUD_CONVERSATIONS_ENABLED=1` only after the proposal passes hosted rollout checks. Saved threads keep the latest 40 turns per workspace with an 8,192-turn deployment cap. Follow-up Gemini requests may include the previous question under the same explicit consent. Saved answers are removed when a cited passage is deleted. The fixture verifies these behaviors independently of the user's Gemini smoke.

@@ -38,6 +38,11 @@ def run(origin, screenshots):
             expect(page.locator("#evidence-results")).to_contain_text("The random seed was 73.")
             page.get_by_role("button", name="Show exact highlight").click()
             expect(page.get_by_role("img", name="PDF page with the selected citation outlined")).to_be_visible()
+            expect(page.locator("#conversation-transcript")).to_contain_text("random seed")
+            expect(page.locator("#conversation-transcript").get_by_role("link", name="Exact citation 1")).to_have_attribute(
+                "href", "/api/cloud/workspaces/00000000-0000-0000-0000-000000000009/pdfs/"
+                        "00000000-0000-0000-0000-00000000000a/citations/" + "a" * 64 + ".100.1/preview",
+            )
             page.screenshot(path=str(screenshots / f"assistant-{width}.png"), full_page=True)
             page.goto(origin + "/workspace#reporting-comparison")
             page.locator("#reporting-papers").get_by_label("Calibration field study").check()
