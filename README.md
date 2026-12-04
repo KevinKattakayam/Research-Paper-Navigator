@@ -11,7 +11,7 @@ The project separates extraction, retrieval, scientific checks, and researcher r
 | Environment | Available and verified | Limits and work in progress |
 | --- | --- | --- |
 | Production | Public landing page and separate Sign Up/Sign In pages. Account-entry image `sha256:9dee8661…` is live; Google is advertised and OAuth initiation reaches Google's account screen with the exact production callback. Chromium verified the account pages at 1440, 768, and 390 px. Readiness/capabilities return 200; anonymous workspace access returns 401. The previous image digest is retained for rollback. | This is an account-entry release only: no PDF upload or research modules are included. No real new-account OAuth callback, workspace recovery or second-account test was completed in this session. |
-| Staging | Google account entry, private workspace APIs, scoped lexical search, discovery, reports, qualified 10 MiB/24-page uploads, reader, citations, and persistent conversation capability are present. Image `sha256:e7699629…` is live; readiness and capabilities return 200, and anonymous workspace/history/assistant access is denied. The server-side Gemini key and staging tester gates are configured; Gemini capability is evaluated per signed-in session, so an anonymous response reports false. | Authenticated tester acceptance for answers, embeddings, saved follow-ups, PDF ingestion, account recovery and second-account isolation remains pending. |
+| Staging | Google account entry, private workspace APIs, scoped lexical search, discovery, reports, qualified 10 MiB/24-page uploads, reader, citations, and persistent conversation capability are present. The reconstructed same-origin Research Desk is live on image `sha256:0f33b1a0…`; `/readyz` and capabilities return 200, anonymous workspace access returns 401, and the disabled guest route returns 404. Capability output confirms conversations and the unrestricted qualified upload profile. Gemini is deliberately false to an anonymous request because eligibility is session-bound. | The owner reports the server-side Gemini key, free-tier confirmation and tester gate are configured; secret values were not read. Authenticated answer/embedding, persistent follow-up, PDF ingestion/citation/deletion, account recovery and second-account isolation still need owner-session acceptance. |
 | Local V2 | SQLite scientific engine, confined native parsing, durable uploads, BM25, exact citation and table inspection, and the scientific modules below. Source includes consent-scoped Gemini answers, embeddings, and opt-in conversation storage. Provider capability now requires an active session even in a future no-UUID mode. | Current full regression: 216 passed, two intentional OCR skips, zero warnings. Focused cloud, Gemini, PDF and conversation tests: 49 passed. Supabase migrations 020 and 021 are installed. Representative scientific reasoning accuracy is unmeasured. |
 
 Staging's qualified PDF profile accepts born-digital files up to 10 MiB and 24 pages. Capacity is capped at 16 live PDFs or 48 MiB per account and 64 PDFs or 128 MiB across the deployment, whichever comes first. Native extraction can reject unsupported layouts or oversized evidence. Free-tier deployment can cold-start and has shared egress and capacity limits. [Cloud acceptance and capacity](docs/CLOUD_PRODUCT_ACCEPTANCE.md)
@@ -60,7 +60,7 @@ flowchart LR
     I["Evidence index · PostgreSQL lexical rank"]
     R["Scoped retrieval and citation resolution"]
     C["Crossref and arXiv · opt-in discovery"]
-    G["Gemini and embeddings · disabled on staging"]
+    G["Gemini and embeddings · staging session eligibility and consent required"]
     M["Reporting comparison · shared rubric"]
     O["Saved evidence reports · JSON export"]
     L["Local FastAPI · SQLite FTS5 and PyMuPDF"]
@@ -147,7 +147,7 @@ The PostgreSQL script uses a disposable local Docker database and a cached `post
 
 ## Remaining release work
 
-Production Google cutover, a two-account staging replay, ordinary PDF upload through deletion and restart, and restricted production byte access remain open. Proposals 020 and 021 are installed on Supabase. The current public staging capability response lacks the conversation flag returned by the current source, so the latest application image has not yet reached the service. Authenticated Gemini and conversation acceptance, remaining hosted scientific-module ports, full report revision parity, and representative AI accuracy are unverified. The source-only default branch does not erase unreviewed assets from the preserved archive branch. [Continuation](docs/CONTINUATION.md) · [Release gates](docs/RELEASE_ACCEPTANCE.md)
+Production Google cutover, a two-account staging replay, ordinary PDF upload through deletion and restart, and restricted production byte access remain open. Proposals 020 and 021 are installed on Supabase. The current Research Desk image is live on staging, but authenticated Gemini/embedding acceptance and remaining scientific-module ports are incomplete; full report revision parity and representative AI accuracy are also unverified. The source-only default branch does not erase unreviewed assets from the preserved archive branch. [Continuation](docs/CONTINUATION.md) · [Release gates](docs/RELEASE_ACCEPTANCE.md)
 
 ## Licensing and acknowledgments
 
