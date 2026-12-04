@@ -1,8 +1,9 @@
 """Generate the authored one-page PDF used in staging acceptance."""
 
-def synthetic_pdf():
+def synthetic_pdf(*, label="RPN staging fixture", padding_bytes=0):
     """Build a tiny, valid fixture without loading a parser or external data."""
-    stream = b"BT /F1 14 Tf 24 72 Td (RPN staging fixture) Tj ET\n"
+    literal = label.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+    stream = f"BT /F1 14 Tf 24 72 Td ({literal}) Tj ET\n".encode("ascii")
     objects = (
         b"<< /Type /Catalog /Pages 2 0 R >>",
         b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
@@ -11,6 +12,8 @@ def synthetic_pdf():
         f"<< /Length {len(stream)} >>\nstream\n".encode() + stream + b"endstream",
     )
     data = bytearray(b"%PDF-1.4\n")
+    for offset in range(0, padding_bytes, 200):
+        data.extend(b"%" + b"x" * min(200, padding_bytes - offset) + b"\n")
     offsets = []
     for number, value in enumerate(objects, 1):
         offsets.append(len(data))
