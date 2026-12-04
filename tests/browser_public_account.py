@@ -39,7 +39,13 @@ def verify_account_entry(origin, screenshots, *, google=False):
             expect(page).to_have_url(f"{origin}/sign-in")
             expect(page.get_by_role("heading", name="Sign In")).to_be_visible()
             page.goto(f"{origin}/workspace?next=https://example.test")
-            expect(page).to_have_url(f"{origin}/sign-in")
+            # The protected workspace route may serve its sign-in gate in place
+            # instead of redirecting. It must not render research data or follow
+            # an untrusted external next URL before authentication.
+            expect(page.get_by_role("heading", name="Your research, in one workspace.")).to_be_visible()
+            expect(page.get_by_label("Email")).to_be_visible()
+            assert page.url.startswith(f"{origin}/workspace?")
+            assert not page.locator("a[href^='https://example.test']").count()
             assert page.request.get(f"{origin}/guest/").status == 404
             assert page.request.get(f"{origin}/guest/demo/sample").status == 404
             assert page.request.get(f"{origin}/api/cloud/workspaces").status == (401 if google else 404)
