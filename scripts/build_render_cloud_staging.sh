@@ -11,6 +11,12 @@ fi
 context=$(mktemp -d)
 trap 'rm -rf -- "$context"' EXIT
 mkdir -p "$context"/{evaluation,wheels,navigator/web/cloud_assets,navigator/web/assets}
+frontend="$root/navigator/web/research-desk-ui"
+mkdir -p "$context/frontend"
+cp -R "$frontend"/. "$context/frontend/"
+# Build in the disposable Linux context. The shared workspace may be mounted on
+# a filesystem that disallows npm's .bin symlinks; it must not affect packaging.
+(cd "$context/frontend" && npm ci --ignore-scripts --no-audit --no-fund && npm run build)
 (
     cd "$wheels"
     sha256sum -c <<'CHECKSUMS'
@@ -28,6 +34,7 @@ cp navigator/{admin,answers,auth,claims,comparisons,impact,numerical,orchestrati
 cp evaluation/{pdfium_probe,synthetic_pdf}.py "$context/evaluation/"
 cp navigator/web/{cloud,cloud_account,cloud_landing,cloud_guest}.html "$context/navigator/web/"
 cp navigator/web/cloud_assets/{account.js,workspace.js,workspace.css,research-desk.css,guest.css,guest.js,preview.webp} "$context/navigator/web/cloud_assets/"
+cp -R "$context/frontend/dist" "$context/navigator/web/cloud_app"
 cp navigator/web/assets/demo.js "$context/navigator/web/assets/"
 cat > "$context/Dockerfile" <<'DOCKER'
 FROM ghcr.io/kevinkattakayam/research-paper-navigator@sha256:8be297ad4656121bc694a982964bcb22d7587feb8acfac300f771e89bc5af480 AS approved_runtime

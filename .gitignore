@@ -1,4 +1,6 @@
 __pycache__/
+.DS_Store
+node_modules/
 .pytest_cache/
 .coverage
 .venv/
