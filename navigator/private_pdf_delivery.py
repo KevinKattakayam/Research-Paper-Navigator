@@ -121,19 +121,21 @@ class PrivatePdfRepository(SupabaseProject):
             raise DeliveryUnavailable()
         return result
 
-    def store_fixture_vector(self, actor, workspace, citation_id, vector):
-        result = self._server_rpc("rpn_store_fixture_vector", {
+    def store_workspace_vector(self, actor, workspace, citation_id, vector, *, consent):
+        result = self._server_rpc("rpn_store_workspace_vector", {
             "actor_id": str(actor.user_id), "actor_session": str(actor.session_id),
             "corpus_id": str(workspace), "source_id": citation_id, "vector": vector,
+            "external_consent": consent,
         })
         if type(result) is not bool:
             raise DeliveryUnavailable()
         return result
 
-    def search_fixture_vectors(self, actor, workspace, vector):
-        result = self._server_rpc("rpn_search_fixture_vectors", {
+    def search_workspace_vectors(self, actor, workspace, vector, document_ids):
+        result = self._server_rpc("rpn_search_workspace_vectors", {
             "actor_id": str(actor.user_id), "actor_session": str(actor.session_id),
             "corpus_id": str(workspace), "vector": vector,
+            "source_documents": [str(item) for item in document_ids],
         })
         try:
             return SEARCH_CITATIONS.validate_python(result)

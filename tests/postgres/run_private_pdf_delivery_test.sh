@@ -67,5 +67,7 @@ test "$(sort "$claims/first" "$claims/second" | paste -sd ' ')" = 'f t'
     -f /rpn-tests/cloud_ai_hybrid_budget.sql \
     -f /rpn-tests/cloud_pdf_capacity.sql \
     -f /rpn-sql/proposals/202612030019_cloud_research_sources.sql \
-    -f /rpn-tests/cloud_research_sources.sql >/dev/null
+    -f /rpn-tests/cloud_research_sources.sql \
+    -f /rpn-sql/proposals/202612030020_consent_scoped_workspace_vectors.sql \
+    -f /rpn-tests/cloud_workspace_vectors.sql >/dev/null
 printf 'Private PDF database acceptance passed.\n'
