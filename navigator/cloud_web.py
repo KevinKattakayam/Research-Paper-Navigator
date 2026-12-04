@@ -784,7 +784,15 @@ def staging_app():
             raise ValueError("Configure verified staging Gemini test identities.") from None
         if len(research_test_users) > 4:
             raise ValueError("The hosted Gemini trial supports at most four verified test identities.")
-        research = CloudGemini(os.environ["RPN_STAGING_GEMINI_KEY"], pdfs.reserve_cloud_ai)
+        # Render's existing staging service uses the conventional secret name.
+        # Keep the namespaced name as the preferred option for future setups,
+        # while accepting GEMINI_API_KEY so a protected key already provisioned
+        # in Render is not silently ignored. The independent free-tier and
+        # tester allowlist gates above remain mandatory.
+        gemini_key = os.environ.get("RPN_STAGING_GEMINI_KEY") or os.environ.get("GEMINI_API_KEY")
+        if not gemini_key:
+            raise ValueError("Configure a server-side Gemini API key for the verified staging testers.")
+        research = CloudGemini(gemini_key, pdfs.reserve_cloud_ai)
     return create_cloud_app(SupabaseAuth(origin, publishable), SupabaseWorkspaces(origin, publishable),
                             pdfs, origin=os.environ["RPN_CLOUD_WEB_ORIGIN"],
                             discovery=discovery, lexical_enabled=os.environ.get("RPN_CLOUD_LEXICAL_ENABLED") == "1",
