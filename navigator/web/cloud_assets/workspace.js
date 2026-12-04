@@ -11,6 +11,8 @@ let numberRequest = 0;
 let capabilities = {};
 let evidenceReport = null;
 let reader = null;
+let library = [];
+let reportingRequest = 0;
 const toolLinks = [...byId("workspace-tools").querySelectorAll("a")];
 const compactLayout = matchMedia("(max-width: 43rem)");
 const sidebarToggle = byId("sidebar-toggle");
@@ -28,14 +30,17 @@ byId("start-workspace").addEventListener("click", () => {
   byId("workspace-name").focus();
 });
 
-function closeCompactWorkspaceSelector() {
-  if (!compactLayout.matches) return;
+function closeWorkspaceSelector() {
   byId("workspace-selector").open = false;
+  if (!compactLayout.matches) return;
+  setSidebar(false);
   byId("workspace-title").focus();
 }
 
 function showTool(focus = false) {
   const active = toolLinks.find((link) => !link.hidden && link.hash === location.hash) || toolLinks[0];
+  byId("workspace-location").textContent = active.textContent.trim().replace(/^\S+\s+/, "");
+  if (focus) active.closest("details").open = true;
   for (const link of toolLinks) {
     const activePanel = link === active;
     if (activePanel) link.setAttribute("aria-current", "page");
@@ -109,12 +114,19 @@ byId("evidence-export").addEventListener("click", () => {
 });
 
 function showSession(signedIn) {
+  const wasSignedIn = !byId("dashboard").hidden;
   byId("sign-in").hidden = signedIn;
   byId("dashboard").hidden = !signedIn;
   byId("sign-out").hidden = !signedIn;
   sidebarToggle.hidden = !signedIn;
+  byId("workspace-search").hidden = !signedIn || !capabilities.lexical;
+  if (signedIn && !wasSignedIn) {
+    setSidebar(!compactLayout.matches);
+    byId("workspace-selector").open = false;
+  }
   if (!signedIn) {
     closeReader();
+    clearDesk();
     libraryRequest += 1;
     discoveryRequest += 1;
     evidenceRequest += 1;
@@ -140,7 +152,7 @@ function closeReader() {
 }
 
 function showReaderPage(page) {
-  const limit = capabilities.pdf_upload?.max_pages || 12;
+  const limit = reader?.pageCount || capabilities.pdf_upload?.max_pages || 12;
   if (!reader || reader.workspace !== selected || !Number.isInteger(page) || page < 1 || page > limit) return;
   reader.page = page;
   const image = byId("reader-image");
@@ -223,44 +235,21 @@ async function loadLibrary(id) {
   }
   byId("document-count").setAttribute("aria-busy", "true");
   try {
-    const {documents} = await api(`/workspaces/${id}/pdfs`);
+    const endpoint = `/workspaces/${id}`;
+    const [{documents}, papers] = await Promise.all([
+      api(`${endpoint}/pdfs`),
+      capabilities.research_desk ? api(`${endpoint}/research-papers`) : [],
+    ]);
     if (sequence !== libraryRequest || selected !== id) return;
-    byId("document-count").textContent = documents.length;
+    const metadata = new Map(papers.filter(({document_id}) => document_id).map((paper) => [paper.document_id, paper]));
+    library = documents.filter((id) => uuid.test(id)).map((id, index) => ({
+      document: id, number: index + 1, paper: metadata.get(id),
+    }));
+    byId("document-count").textContent = library.length;
     byId("document-count").removeAttribute("aria-busy");
-    byId("empty-library").hidden = documents.length > 0;
-    documents.filter((documentId) => uuid.test(documentId)).forEach((documentId, index) => {
-      const row = document.createElement("li");
-      const open = document.createElement("a");
-      const remove = document.createElement("button");
-      open.href = `/api/cloud/workspaces/${id}/pdfs/${documentId}`;
-      open.target = "_blank";
-      open.rel = "noopener";
-      open.textContent = `Open PDF ${index + 1}`;
-      remove.textContent = "Delete PDF";
-      remove.type = "button";
-      remove.addEventListener("click", run(remove, async () => {
-        if (!window.confirm("Permanently delete this PDF?")) return;
-        await api(`/workspaces/${id}/pdfs/${documentId}`, "DELETE");
-        if (reader?.document === documentId) closeReader();
-        await loadLibrary(id);
-        status.textContent = "PDF deleted.";
-      }));
-      row.append(open, remove);
-      if (capabilities.pdf_reader) {
-        const read = document.createElement("button");
-        read.textContent = "Read here";
-        read.type = "button";
-        read.setAttribute("aria-label", `Read PDF ${index + 1} here`);
-        read.addEventListener("click", () => {
-          reader = {workspace: id, document: documentId, page: 1};
-          byId("pdf-reader").hidden = false;
-          byId("reader-heading").focus();
-          showReaderPage(1);
-        });
-        row.insertBefore(read, remove);
-      }
-      byId("papers").append(row);
-    });
+    renderLibrary();
+    renderDeskSources();
+
   } catch (error) {
     if (sequence === libraryRequest) {
       byId("document-count").removeAttribute("aria-busy");
@@ -269,8 +258,238 @@ async function loadLibrary(id) {
   }
 }
 
+function displayTitle(entry) {
+  return entry.paper?.title || (entry.paper?.filename && entry.paper.filename !== "document.pdf"
+    ? entry.paper.filename : `PDF ${entry.number}`);
+}
+
+function openReader(entry, workspace) {
+  reader = {workspace, document: entry.document, page: 1, pageCount: entry.paper?.page_count};
+  byId("pdf-reader").hidden = false;
+  byId("reader-heading").focus();
+  showReaderPage(1);
+}
+
+function renderLibrary() {
+  const list = byId("papers");
+  list.replaceChildren();
+  const filter = byId("library-filter").value.trim().toLocaleLowerCase();
+  const filtered = library.filter((entry) => [displayTitle(entry), entry.paper?.authors, entry.paper?.doi]
+    .some((value) => value?.toLocaleLowerCase().includes(filter)));
+  if (byId("library-sort").value === "title") {
+    filtered.sort((a, b) => displayTitle(a).localeCompare(displayTitle(b), undefined, {numeric: true}));
+  } else {
+    filtered.sort((a, b) => (b.paper?.created_at || "").localeCompare(a.paper?.created_at || "") || b.number - a.number);
+  }
+  byId("library-filters").hidden = library.length === 0;
+  const empty = byId("empty-library");
+  empty.hidden = filtered.length > 0;
+  empty.textContent = filter ? "No papers match your search." : "This workspace has no PDFs yet.";
+  const workspace = selected;
+  for (const entry of filtered) {
+    const row = document.createElement("li");
+    if (entry.paper) {
+      const record = document.createElement("div");
+      record.className = "paper-record";
+      const title = document.createElement("strong");
+      title.textContent = displayTitle(entry);
+      const detail = document.createElement("small");
+      detail.textContent = [entry.paper.authors, `${entry.paper.page_count} pages`, entry.paper.doi].filter(Boolean).join(" · ");
+      record.append(title, detail);
+      row.append(record);
+    }
+    const actions = document.createElement("div");
+    actions.className = "actions";
+    const original = document.createElement("a");
+    original.href = `/api/cloud/workspaces/${workspace}/pdfs/${entry.document}`;
+    original.target = "_blank";
+    original.rel = "noopener";
+    original.textContent = `Open PDF ${entry.number}`;
+    actions.append(original);
+    if (capabilities.pdf_reader) {
+      const read = document.createElement("button");
+      read.type = "button";
+      read.textContent = "Read here";
+      read.setAttribute("aria-label", `Read PDF ${entry.number} here`);
+      read.addEventListener("click", () => openReader(entry, workspace));
+      actions.append(read);
+    }
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.textContent = "Delete PDF";
+    remove.addEventListener("click", run(remove, async () => {
+      if (!window.confirm("Permanently delete this PDF?")) return;
+      await api(`/workspaces/${workspace}/pdfs/${entry.document}`, "DELETE");
+      if (reader?.document === entry.document) closeReader();
+      if (selected === workspace) {
+        clearReporting();
+        await loadLibrary(workspace);
+        if (capabilities.ingestion) await loadJobs(workspace);
+      }
+      status.textContent = "PDF deleted.";
+    }));
+    actions.append(remove);
+    row.append(actions);
+    list.append(row);
+  }
+}
+
+byId("library-filter").addEventListener("input", renderLibrary);
+byId("library-sort").addEventListener("change", renderLibrary);
+
+function sourceChoice(value, title) {
+  const label = document.createElement("label");
+  const input = document.createElement("input");
+  input.type = "checkbox";
+  input.value = value;
+  label.append(input, document.createTextNode(title));
+  return label;
+}
+
+function renderDeskSources() {
+  const recent = byId("recent-papers");
+  const sourceList = byId("assistant-source-list");
+  const reportingList = byId("reporting-papers");
+  const previous = new Set([...sourceList.querySelectorAll(":checked")].map((input) => input.value));
+  recent.replaceChildren();
+  sourceList.replaceChildren();
+  reportingList.replaceChildren();
+  byId("recent-papers-empty").hidden = library.length > 0;
+  byId("assistant-scope").hidden = !capabilities.research_desk || !library.length;
+  byId("assistant-source-note").textContent = library.length
+    ? (capabilities.research_desk ? "Search the whole library, or select papers for a narrower private search."
+      : "Search the whole library.")
+    : "Upload a paper to search its evidence.";
+  for (const entry of [...library].sort((a, b) => (b.paper?.created_at || "").localeCompare(a.paper?.created_at || "") || b.number - a.number)) {
+    const title = displayTitle(entry);
+    if (recent.children.length < 4) {
+      const item = document.createElement("li");
+      const link = document.createElement("a");
+      link.href = "#library";
+      link.textContent = title;
+      if (capabilities.pdf_reader) link.addEventListener("click", () => {
+        location.hash = "library";
+        showTool();
+        openReader(entry, selected);
+      });
+      item.append(link);
+      recent.append(item);
+    }
+    const choice = sourceChoice(entry.document, title);
+    choice.firstChild.checked = previous.has(entry.document);
+    sourceList.append(choice);
+    if (entry.paper?.provenance === "server_verified") reportingList.append(sourceChoice(entry.paper.id, title));
+  }
+  byId("reporting-form").querySelector("button").disabled = !reportingList.children.length;
+}
+
+function clearReporting() {
+  reportingRequest += 1;
+  byId("reporting-status").textContent = "";
+  byId("reporting-results").replaceChildren();
+  byId("reporting-results").hidden = true;
+  byId("reporting-preview").hidden = true;
+  byId("reporting-image").removeAttribute("src");
+}
+
+function clearDesk() {
+  library = [];
+  clearReporting();
+  byId("library-filter").value = "";
+  byId("recent-reports").replaceChildren();
+  byId("assistant-source-list").replaceChildren();
+  renderDeskSources();
+}
+
+function startDeskSearch(query) {
+  const form = byId("evidence-form");
+  form.elements.query.value = query;
+  location.hash = "evidence-search";
+  showTool();
+  form.requestSubmit();
+}
+
+submit(byId("workspace-search"), async ({query}) => startDeskSearch(query));
+submit(byId("overview-question"), async ({query}) => startDeskSearch(query));
+
+submit(byId("reporting-form"), async () => {
+  clearReporting();
+  const scope = reportingRequest;
+  const workspace = selected;
+  const paper_ids = [...byId("reporting-papers").querySelectorAll(":checked")].map((input) => input.value);
+  const message = byId("reporting-status");
+  if (!paper_ids.length || paper_ids.length > 4) {
+    message.textContent = "Select one to four papers to compare.";
+    return;
+  }
+  message.textContent = "Checking the selected papers…";
+  try {
+    const {comparisons} = await api(`/workspaces/${workspace}/reporting-comparison`, "POST", {paper_ids});
+    if (scope !== reportingRequest || workspace !== selected) return;
+    renderReporting(comparisons, workspace);
+    message.textContent = comparisons.map(({coverage}, index) =>
+      `Paper ${index + 1}: ${coverage.passages_examined} passages checked${coverage.passages_truncated ? " (sampled)" : ""}`).join(" · ");
+  } catch (error) {
+    if (scope === reportingRequest) message.textContent = error.message;
+  }
+});
+
+function renderReporting(comparisons, workspace) {
+  const container = byId("reporting-results");
+  const table = document.createElement("table");
+  const headings = table.createTHead().insertRow();
+  for (const title of ["Reporting criterion", ...comparisons.map(({paper}, index) => paper.title ||
+        displayTitle(library.find((entry) => entry.document === paper.document_id) || {number: index + 1}))]) {
+    const th = document.createElement("th");
+    th.scope = "col";
+    th.textContent = title;
+    headings.append(th);
+  }
+  const body = table.createTBody();
+  const labels = {partially_reported: "Reporting signal found", not_found: "No signal in sampled text", unverifiable: "Unverified"};
+  for (const [index, item] of comparisons[0].items.entries()) {
+    const row = body.insertRow();
+    const header = document.createElement("th");
+    header.scope = "row";
+    header.textContent = item.label;
+    row.append(header);
+    for (const {paper, items} of comparisons) {
+      const result = items[index];
+      const cell = row.insertCell();
+      cell.textContent = labels[result.state] || "Unverified";
+      const source = result.evidence;
+      if (!source) continue;
+      const details = document.createElement("details");
+      const summary = document.createElement("summary");
+      summary.textContent = `Evidence · page ${source.page}`;
+      const quote = document.createElement("p");
+      quote.textContent = source.quote;
+      details.append(summary, quote);
+      if (uuid.test(paper.document_id) && capabilities.citation_preview) {
+        const open = document.createElement("button");
+        open.type = "button";
+        open.textContent = "Show exact highlight";
+        open.addEventListener("click", () => {
+          const figure = byId("reporting-preview");
+          byId("reporting-quote").textContent = `Page ${source.page} · ${source.quote}`;
+          byId("reporting-image").src = `/api/cloud/workspaces/${workspace}/pdfs/${paper.document_id}/citations/${encodeURIComponent(source.passage_id)}/preview`;
+          figure.hidden = false;
+          figure.scrollIntoView({block: "nearest"});
+        });
+        details.append(open);
+      }
+      cell.append(details);
+    }
+  }
+  container.replaceChildren(table);
+  container.hidden = false;
+}
+
 async function selectWorkspace(workspace) {
-  if (workspace.id !== selected) closeReader();
+  if (workspace.id !== selected) {
+    closeReader();
+    clearDesk();
+  }
   discoveryRequest += 1;
   evidenceRequest += 1;
   clearPreview();
@@ -285,6 +504,8 @@ async function selectWorkspace(workspace) {
   selected = workspace.id;
   byId("pending-count").textContent = "—";
   byId("workspace-title").textContent = workspace.title;
+  byId("workspace-switch-title").textContent = workspace.title;
+  byId("workspace-search").hidden = !capabilities.lexical;
   byId("workspace-detail").hidden = false;
   byId("workspace-tools").hidden = false;
   byId("empty-workspaces").hidden = true;
@@ -295,9 +516,10 @@ async function selectWorkspace(workspace) {
     if (button.dataset.id === selected) button.setAttribute("aria-current", "true");
     else button.removeAttribute("aria-current");
   });
-  await loadLibrary(selected);
-  if (capabilities.ingestion) await loadJobs(workspace.id);
-  if (capabilities.saved_reports) await loadReports(workspace.id);
+  const tasks = [loadLibrary(workspace.id)];
+  if (capabilities.ingestion) tasks.push(loadJobs(workspace.id));
+  if (capabilities.saved_reports) tasks.push(loadReports(workspace.id));
+  await Promise.all(tasks);
 }
 
 async function loadReports(workspace) {
@@ -305,6 +527,15 @@ async function loadReports(workspace) {
   const rows = await api(endpoint);
   if (workspace !== selected) return;
   byId("empty-reports").hidden = rows.length > 0;
+  byId("recent-reports-empty").hidden = rows.length > 0;
+  byId("recent-reports").replaceChildren(...rows.slice(0, 4).map((report) => {
+    const item = document.createElement("li");
+    const link = document.createElement("a");
+    link.href = "#evidence-reports";
+    link.textContent = report.title;
+    item.append(link);
+    return item;
+  }));
   const list = byId("saved-reports");
   list.replaceChildren();
   for (const report of rows) {
@@ -362,7 +593,7 @@ async function dashboard() {
     button.dataset.id = item.id;
     button.addEventListener("click", run(button, async () => {
       await selectWorkspace(item);
-      closeCompactWorkspaceSelector();
+      closeWorkspaceSelector();
     }));
     nav.append(button);
   });
@@ -370,6 +601,7 @@ async function dashboard() {
   if (item) await selectWorkspace(item);
   else {
     selected = null;
+    byId("workspace-search").hidden = true;
     libraryRequest += 1;
     byId("workspace-title").textContent = "Research dashboard";
     byId("workspace-detail").hidden = true;
@@ -410,7 +642,7 @@ submit(byId("create-workspace"), async (data) => {
   selected = workspace.id;
   byId("create-workspace").reset();
   await dashboard();
-  closeCompactWorkspaceSelector();
+  closeWorkspaceSelector();
   status.textContent = "Workspace created.";
 });
 submit(settings, async (data) => {
@@ -555,7 +787,7 @@ refreshIngestion.addEventListener("click", run(refreshIngestion, async () => {
   await loadLibrary(selected);
 }));
 
-submit(byId("discovery-form"), async ({query, provider, consent}) => {
+submit(byId("discovery-form"), async ({query, provider, consent, author, from_year, to_year, open_only}) => {
   const sequence = ++discoveryRequest;
   const list = byId("discovery-results");
   const message = byId("discovery-status");
@@ -563,7 +795,9 @@ submit(byId("discovery-form"), async ({query, provider, consent}) => {
   message.textContent = "Searching publications…";
   try {
     const result = await api(`/workspaces/${selected}/discovery`, "POST", {
-      filters: {query, providers: [provider]}, allow_external: consent === "on",
+      filters: {query, author, from_year: from_year ? Number(from_year) : null,
+        to_year: to_year ? Number(to_year) : null, open_only: open_only === "on", providers: [provider]},
+      allow_external: consent === "on",
     });
     if (sequence !== discoveryRequest) return;
     for (const {primary: item} of result.records) {
@@ -576,8 +810,17 @@ submit(byId("discovery-form"), async ({query, provider, consent}) => {
       title.target = "_blank";
       title.textContent = item.title;
       const metadata = document.createElement("p");
-      metadata.textContent = [item.authors.join(", "), item.publication_year, item.doi].filter(Boolean).join(" · ");
+      metadata.textContent = [item.authors.join(", "), item.publication_year, item.venue, item.doi].filter(Boolean).join(" · ");
       row.append(title, metadata);
+      if (item.abstract) {
+        const detail = document.createElement("details");
+        const summary = document.createElement("summary");
+        const abstract = document.createElement("p");
+        summary.textContent = "Abstract";
+        abstract.textContent = item.abstract;
+        detail.append(summary, abstract);
+        row.append(detail);
+      }
       list.append(row);
     }
     const available = result.providers.some(({status}) => status === "ok" || status === "partial");
@@ -595,10 +838,12 @@ submit(byId("evidence-form"), async ({query, external, retrieval}) => {
   list.replaceChildren();
   clearPreview();
   message.textContent = "Searching workspace evidence…";
-  const consent = external === "on" && capabilities.gemini === true;
+  const document_ids = capabilities.research_desk
+    ? [...byId("assistant-source-list").querySelectorAll(":checked")].map((input) => input.value) : [];
+  const consent = external === "on" && capabilities.gemini === true && !document_ids.length;
   try {
     const result = await api(`/workspaces/${workspace}/research-assistant`, "POST", {
-      query, allow_external: consent, retrieval: consent ? retrieval : "lexical",
+      query, allow_external: consent, retrieval: consent ? retrieval : "lexical", document_ids,
     });
     if (sequence !== evidenceRequest) return;
     const items = result.evidence;
@@ -620,6 +865,8 @@ submit(byId("evidence-form"), async ({query, external, retrieval}) => {
     for (const item of items) {
       const row = document.createElement("li");
       const quote = document.createElement("blockquote");
+      const actions = document.createElement("div");
+      actions.className = "actions evidence-actions";
       quote.textContent = item.quote;
       row.append(quote);
       if (item.provenance === "server_verified") {
@@ -627,7 +874,7 @@ submit(byId("evidence-form"), async ({query, external, retrieval}) => {
         numbers.type = "button";
         numbers.textContent = "Inspect numbers";
         numbers.addEventListener("click", () => inspectNumbers(workspace, item));
-        row.append(numbers);
+        actions.append(numbers);
       }
       if (uuid.test(item.document_id) && Number.isInteger(item.page) && item.page > 0) {
         const open = document.createElement("a");
@@ -635,7 +882,7 @@ submit(byId("evidence-form"), async ({query, external, retrieval}) => {
         open.target = "_blank";
         open.rel = "noopener";
         open.textContent = `Open PDF at page ${item.page}`;
-        row.append(open);
+        actions.append(open);
         if (capabilities.citation_preview) {
           const highlight = document.createElement("button");
           highlight.type = "button";
@@ -655,7 +902,7 @@ submit(byId("evidence-form"), async ({query, external, retrieval}) => {
             figure.hidden = false;
             byId("inspector-heading").focus();
           });
-          row.append(highlight);
+          actions.append(highlight);
         }
       }
       if (consent && (item.provenance === "authored_fixture" ||
@@ -670,8 +917,9 @@ submit(byId("evidence-form"), async ({query, external, retrieval}) => {
           await api(`/workspaces/${workspace}/embeddings`, "POST", {citation_id: item.id, allow_external: true});
           status.textContent = "Excerpt indexed for semantic search.";
         }));
-        row.append(index);
+        actions.append(index);
       }
+      row.append(actions);
       list.append(row);
     }
     message.textContent = result.external_unavailable ? "External assistance is unavailable. Showing stored evidence." :
@@ -697,6 +945,8 @@ try {
     status.textContent = "Sign-in did not finish. Start again from this tab.";
     history.replaceState(null, "", "/workspace");
   }
+  showSession(Boolean(csrf));
+  toolLinks.find((link) => link.hash === "#reporting-comparison").hidden = !capabilities.research_desk;
   toolLinks.find((link) => link.hash === "#academic-discovery").hidden = !capabilities.discovery;
   toolLinks.find((link) => link.hash === "#evidence-search").hidden = !capabilities.lexical;
   toolLinks.find((link) => link.hash === "#numerical-verification").hidden = !capabilities.lexical;

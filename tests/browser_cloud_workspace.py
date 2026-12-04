@@ -45,6 +45,12 @@ def run_browser_checks(origin, screenshots, *, browser_executable="/usr/bin/goog
             page.get_by_label("Email").fill(email)
             page.get_by_label("Password").fill(password)
             page.get_by_role("button", name="Sign in").click()
+            sidebar = page.locator("#sidebar-toggle")
+            if sidebar.get_attribute("aria-expanded") == "false":
+                sidebar.click()
+            switcher = page.locator("#workspace-selector")
+            if switcher.get_attribute("open") is None:
+                switcher.locator("summary").click()
             page.get_by_label("New workspace").fill("Evidence review")
             page.get_by_role("button", name="Create workspace").click()
             expect(page.get_by_role("heading", name="Evidence review")).to_be_visible()

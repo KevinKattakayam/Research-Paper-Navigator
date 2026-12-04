@@ -61,6 +61,10 @@ class CloudPaper(BaseModel):
     created_at: datetime
 
 
+class ResearchPaper(CloudPaper):
+    document_id: UUID | None
+
+
 class CloudCitation(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
     id: str = Field(pattern=r"^[a-f0-9]{64}\.[0-9]{1,6}\.[1-9][0-9]{0,4}$")
@@ -74,6 +78,7 @@ class CloudCitation(BaseModel):
 
 
 PAPERS = TypeAdapter(Annotated[list[CloudPaper], Field(max_length=25)])
+RESEARCH_PAPERS = TypeAdapter(Annotated[list[ResearchPaper], Field(max_length=25)])
 CITATIONS = TypeAdapter(Annotated[list[CloudCitation], Field(max_length=1)])
 
 
@@ -97,6 +102,7 @@ EVIDENCE_REPORTS = TypeAdapter(Annotated[list[EvidenceReportSummary], Field(max_
 EVIDENCE_REPORT = TypeAdapter(EvidenceReport | None)
 CREATED_REPORT = TypeAdapter(UUID | None)
 SEARCH_CITATIONS = TypeAdapter(Annotated[list[SearchCitation], Field(max_length=12)])
+REPORTING_SOURCES = TypeAdapter(Annotated[list[SearchCitation], Field(max_length=241)])
 WORKSPACES = TypeAdapter(Annotated[list[CloudWorkspace], Field(max_length=3)])
 
 
@@ -235,6 +241,19 @@ class SupabaseWorkspaces(SupabaseProject):
             raise ValueError("Paper catalogue offset is outside the supported range.")
         return self._rows("rpn_list_papers", token, {"corpus_id": str(workspace_id), "page_offset": offset},
                           adapter=PAPERS, limit=MAX_CORPUS_RESPONSE)
+
+    def research_papers(self, token, workspace_id):
+        return self._rows("rpn_cloud_research_catalogue", token, {"corpus_id": str(workspace_id)},
+                          adapter=RESEARCH_PAPERS, limit=MAX_CORPUS_RESPONSE)
+
+    def reporting_sources(self, token, workspace_id, paper_id):
+        return self._rows("rpn_cloud_reporting_sources", token, {"corpus_id": str(workspace_id), "source_id": paper_id},
+                          adapter=REPORTING_SOURCES, limit=512 * 1024)
+
+    def search_selected_evidence(self, token, workspace_id, query, document_ids):
+        return self._rows("rpn_search_selected_evidence", token, {"corpus_id": str(workspace_id),
+                          "query_text": query, "source_ids": [str(item) for item in document_ids]},
+                          adapter=SEARCH_CITATIONS, limit=MAX_CORPUS_RESPONSE)
 
     def search_evidence(self, token, workspace_id: UUID, query):
         if not isinstance(query, str) or not 1 <= len(query.strip()) <= 300:

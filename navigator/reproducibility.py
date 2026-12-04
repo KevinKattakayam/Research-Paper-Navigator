@@ -92,7 +92,8 @@ class MissingAssessment(LookupError):
 
 def _source(row, quote, signal):
     return {"passage_id": row["id"], "paper_id": row["paper_id"], "page": row["page"],
-            "bbox": json.loads(row["bbox"]), "extraction": row["extraction"], "quote": quote, "signal": signal}
+            "bbox": json.loads(row["bbox"]) if isinstance(row["bbox"], str) else row["bbox"],
+            "extraction": row["extraction"], "quote": quote, "signal": signal}
 
 
 def _inspect_sources(db, paper, rubric):
@@ -100,8 +101,6 @@ def _inspect_sources(db, paper, rubric):
         """SELECT id,paper_id,page,bbox,ordinal,quote,extraction FROM passages WHERE paper_id=?
            ORDER BY page,ordinal LIMIT ?""", (paper["id"], PASSAGE_LIMIT + 1),
     ).fetchall()
-    sampled = sources[:PASSAGE_LIMIT]
-    eligible = {row["id"]: row for row in sampled if row["quote"].strip() and not DIRECTIVE.search(row["quote"])}
     contexts = db.execute(
         """SELECT x.*,e.quotation,
                  (SELECT id FROM claim_reviews WHERE claim_id=c.id ORDER BY id DESC LIMIT 1) AS review_id,
@@ -112,6 +111,13 @@ def _inspect_sources(db, paper, rubric):
            ORDER BY c.rowid DESC,x.kind,x.passage_id,x.exact_value LIMIT ?""",
         (paper["id"], CLAIM_CONTEXT_LIMIT + 1),
     ).fetchall()
+    return inspect_reporting_sources(paper, rubric, sources, contexts=contexts)
+
+
+def inspect_reporting_sources(paper, rubric, sources, *, contexts=(), passage_limit=PASSAGE_LIMIT):
+    """Evaluate reporting over exact passages already authorized by the caller."""
+    sampled = sources[:passage_limit]
+    eligible = {row["id"]: row for row in sampled if row["quote"].strip() and not DIRECTIVE.search(row["quote"])}
     keys = {item["key"] for item in rubric["dimensions"]}
     found = {}
     for context in contexts[:CLAIM_CONTEXT_LIMIT]:
@@ -139,7 +145,7 @@ def _inspect_sources(db, paper, rubric):
                 found[key] = _source(row, excerpt, "text_indicator")
     scan = {"passages_examined": len(sampled), "eligible_passages": len(eligible), "native_passages": native,
             "pages_examined": sorted({row["page"] for row in sampled}), "paper_page_count": paper["page_count"],
-            "passage_limit": PASSAGE_LIMIT, "passages_truncated": len(sources) > PASSAGE_LIMIT,
+            "passage_limit": passage_limit, "passages_truncated": len(sources) > passage_limit,
             "claim_context_rows_examined": min(len(contexts), CLAIM_CONTEXT_LIMIT),
             "claim_context_truncated": len(contexts) > CLAIM_CONTEXT_LIMIT}
     items = []

@@ -543,3 +543,45 @@ def test_hybrid_answer_uses_ranked_eligible_passages_only():
     assert result.json()["mode"] == "external" and result.json()["retrieval"] == "hybrid"
     assert result.json()["evidence"] == [fixture.model_dump(mode="json")]
     assert sent == [fixture]
+
+
+def test_research_desk_compares_exact_hosted_evidence_and_rejects_foreign_paper():
+    from navigator.cloud_workspaces import ResearchPaper, SearchCitation
+
+    identities = ["a" * 64, "b" * 64]
+    papers = [ResearchPaper(
+        id=identity, title=f"Paper {index}", authors=None, filename="document.pdf", doi=None,
+        document_id=PAPER, page_count=2, provenance="server_verified", created_at="2026-12-04T01:00:00Z",
+    ) for index, identity in enumerate(identities)]
+    workspaces = Workspaces()
+    workspaces.research_papers = lambda token, workspace: papers if token == "owner-token" else []
+
+    def native_sources(token, workspace, identity):
+        quote = "The random seed was 73." if identity == identities[0] else "The experiment concluded."
+        return [SearchCitation(id=f"{identity}.100.1", paper_id=identity, document_id=PAPER,
+                               page=1, bbox=(1, 2, 40, 20), section=None, kind="text",
+                               quote=quote, provenance="server_verified")]
+
+    workspaces.reporting_sources = native_sources
+    workspaces.search_selected_evidence = lambda token, workspace, query, ids: native_sources(
+        token, workspace, identities[0],
+    ) if token == "owner-token" and ids == [PAPER] else []
+    app = create_cloud_app(Auth(), workspaces, Pdfs(), origin=ORIGIN, lexical_enabled=True, research_desk=True)
+    route = f"/api/cloud/workspaces/{WORKSPACE}"
+    with TestClient(app, base_url=ORIGIN) as client:
+        assert client.get(route + "/research-papers").status_code == 401
+        headers = {"Origin": ORIGIN, "X-RPN-CSRF": sign_in(client).json()["csrf"]}
+        result = client.post(route + "/reporting-comparison", json={"paper_ids": identities}, headers=headers)
+        assert result.status_code == 200
+        left, right = [next(item for item in paper["items"] if item["key"] == "seed")
+                       for paper in result.json()["comparisons"]]
+        assert left["evidence"]["passage_id"] == f"{identities[0]}.100.1"
+        assert left["evidence"]["quote"] == "The random seed was 73."
+        assert right["state"] == "not_found" and right["evidence"] is None
+        selected = {"query": "random seed", "allow_external": False, "document_ids": [str(PAPER)]}
+        search = client.post(route + "/research-assistant", json=selected, headers=headers)
+        assert search.json()["evidence"][0]["id"] == left["evidence"]["passage_id"]
+        assert client.post(route + "/research-assistant",
+                           json=selected | {"allow_external": True}, headers=headers).status_code == 422
+        other = {"Origin": ORIGIN, "X-RPN-CSRF": sign_in(client, "b@example.test").json()["csrf"]}
+        assert client.post(route + "/reporting-comparison", json={"paper_ids": identities}, headers=other).status_code == 404

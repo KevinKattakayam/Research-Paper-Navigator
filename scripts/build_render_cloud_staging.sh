@@ -27,7 +27,7 @@ cp navigator/{private_pdf_delivery,providers,render_cloud_staging,report_schema,
 cp navigator/{admin,answers,auth,claims,comparisons,impact,numerical,orchestration,render_demo,reports,reproducibility,research_provider,workspace_app}.py "$context/navigator/"
 cp evaluation/{pdfium_probe,synthetic_pdf}.py "$context/evaluation/"
 cp navigator/web/{cloud,cloud_account,cloud_landing,cloud_guest}.html "$context/navigator/web/"
-cp navigator/web/cloud_assets/{account.js,workspace.js,workspace.css,guest.css,guest.js,preview.webp} "$context/navigator/web/cloud_assets/"
+cp navigator/web/cloud_assets/{account.js,workspace.js,workspace.css,research-desk.css,guest.css,guest.js,preview.webp} "$context/navigator/web/cloud_assets/"
 cp navigator/web/assets/demo.js "$context/navigator/web/assets/"
 cat > "$context/Dockerfile" <<'DOCKER'
 FROM ghcr.io/kevinkattakayam/research-paper-navigator@sha256:8be297ad4656121bc694a982964bcb22d7587feb8acfac300f771e89bc5af480 AS approved_runtime
@@ -51,10 +51,10 @@ case "$profile" in
         printf '%s\n' 'CMD ["python", "-c", "import os; os.environ[\"RPN_CLOUD_GEMINI_FREE_CONFIRMED\"]=\"0\"; from navigator.render_cloud_staging import main; main()"]'
         ;;
     qualified)
-        printf '%s\n' 'CMD ["python", "-c", "import os; os.environ.update(RPN_CLOUD_OAUTH_PROVIDERS=\"google\",RPN_CLOUD_GUEST_LINK_ENABLED=\"0\",RPN_CLOUD_QUALIFIED_UPLOADS=\"1\",RPN_CLOUD_GEMINI_FREE_CONFIRMED=\"0\"); from navigator.render_cloud_staging import main; main()"]'
+        printf '%s\n' 'CMD ["python", "-c", "import os; os.environ.update(RPN_CLOUD_OAUTH_PROVIDERS=\"google\",RPN_CLOUD_GUEST_LINK_ENABLED=\"0\",RPN_CLOUD_QUALIFIED_UPLOADS=\"1\",RPN_CLOUD_GEMINI_FREE_CONFIRMED=\"0\",RPN_RESEARCH_DESK=\"1\"); from navigator.render_cloud_staging import main; main()"]'
         ;;
     qualified-gemini)
-        printf '%s\n' 'CMD ["python", "-c", "import os; os.environ.update(RPN_CLOUD_OAUTH_PROVIDERS=\"google\",RPN_CLOUD_GUEST_LINK_ENABLED=\"0\",RPN_CLOUD_QUALIFIED_UPLOADS=\"1\"); from navigator.render_cloud_staging import main; main()"]'
+        printf '%s\n' 'CMD ["python", "-c", "import os; os.environ.update(RPN_CLOUD_OAUTH_PROVIDERS=\"google\",RPN_CLOUD_GUEST_LINK_ENABLED=\"0\",RPN_CLOUD_QUALIFIED_UPLOADS=\"1\",RPN_RESEARCH_DESK=\"1\"); from navigator.render_cloud_staging import main; main()"]'
         ;;
 esac >> "$context/Dockerfile"
 docker build --platform linux/amd64 --network none --tag rpn-render-cloud-staging:local "$context"

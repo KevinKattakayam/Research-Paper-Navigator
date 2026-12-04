@@ -14,14 +14,14 @@ from secrets import compare_digest, token_urlsafe
 from threading import Lock
 from time import monotonic
 from urllib.parse import urlsplit
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field, StrictBool
+from pydantic import BaseModel, Field, StrictBool, StringConstraints
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -45,6 +45,7 @@ from navigator.discovery import SearchFilters
 from navigator.discovery_http import DiscoveryError
 from navigator.evidence_text import DIRECTIVE, reported_numbers
 from navigator.retrieval import fuse
+from navigator.reproducibility import default_rubric, inspect_reporting_sources, rubric_snapshot
 
 STATIC = Path(__file__).parent / "web"
 COOKIE = "__Host-rpn-cloud-session"
@@ -85,6 +86,11 @@ class EvidenceQuery(BaseModel):
 class ResearchQuestion(EvidenceQuery):
     allow_external: StrictBool
     retrieval: Literal["lexical", "dense", "hybrid", "adaptive"] = "lexical"
+    document_ids: list[UUID] = Field(default_factory=list, max_length=16)
+
+
+class ReportingSelection(BaseModel):
+    paper_ids: list[Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{64}$")]] = Field(min_length=1, max_length=4)
 
 
 class EvidenceReportRequest(EvidenceQuery):
@@ -106,7 +112,8 @@ class BrowserSession:
 def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None, lexical_enabled=False,
                      ingestion_enabled=False, allowed_upload_hashes=frozenset(), preview_interpreter=None,
                      research_provider=None, saved_reports_enabled=False, inline_pdf_hashes=None,
-                     oauth_providers=(), guest_snapshot=None, account_entry=False, qualified_uploads=False):
+                     oauth_providers=(), guest_snapshot=None, account_entry=False, qualified_uploads=False,
+                     research_desk=False):
     address = urlsplit(origin)
     if address.scheme != "https" or not address.hostname or origin != f"https://{address.netloc}" or address.username:
         raise ValueError("Set the exact HTTPS application origin.")
@@ -365,7 +372,7 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                                "approved_files_only": not qualified_uploads}
                 if uploads_enabled else None,
                 "citation_preview": preview_interpreter is not None, "gemini": research_provider is not None,
-                "pdf_reader": preview_interpreter is not None,
+                "pdf_reader": preview_interpreter is not None, "research_desk": research_desk,
                 "gemini_fixture": APPROVED_PDF_HASH if research_provider is not None else None,
                 "saved_reports": saved_reports_enabled, "oauth_providers": oauth_providers,
                 "guest_available": guest_available, "paper_library": pdf_repository is not None,
@@ -437,6 +444,29 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
             except DiscoveryError:
                 raise HTTPException(429, "Discovery is busy or its request limit has been reached.") from None
 
+    if research_desk:
+        @app.get("/api/cloud/workspaces/{workspace}/research-papers")
+        async def research_papers(request: Request, workspace: UUID):
+            return await workspace_call(request, workspaces.research_papers, workspace)
+
+        @app.post("/api/cloud/workspaces/{workspace}/reporting-comparison")
+        async def reporting_comparison(request: Request, workspace: UUID, data: ReportingSelection):
+            papers = await workspace_call(request, workspaces.research_papers, workspace)
+            by_id = {paper.id: paper for paper in papers if paper.provenance == "server_verified"}
+            requested = list(dict.fromkeys(data.paper_ids))
+            if any(identity not in by_id for identity in requested):
+                raise HTTPException(404, "A selected paper is unavailable.")
+            rubric = rubric_snapshot(default_rubric())
+            comparisons = []
+            for identity in requested:
+                paper = by_id[identity]
+                sources = await workspace_call(request, workspaces.reporting_sources, workspace, identity)
+                native = [row.model_dump() | {"extraction": "native"} for row in sources
+                          if row.paper_id == identity and row.provenance == "server_verified"]
+                coverage, items = inspect_reporting_sources(paper.model_dump(), rubric, native, passage_limit=240)
+                comparisons.append({"paper": paper, "coverage": coverage, "items": items})
+            return {"rubric_version": rubric["version"], "comparisons": comparisons}
+
     if lexical_enabled:
         @app.post("/api/cloud/workspaces/{workspace}/evidence-search")
         async def search_evidence(request: Request, workspace: UUID, data: EvidenceQuery):
@@ -493,7 +523,15 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
         async def research_assistant(request: Request, workspace: UUID, data: ResearchQuestion):
             if not data.query.strip():
                 raise HTTPException(422, "Enter a research question.")
-            evidence = await workspace_call(request, workspaces.search_evidence, workspace, data.query)
+            if data.document_ids:
+                if not research_desk:
+                    raise HTTPException(422, "Source selection is unavailable.")
+                if data.allow_external:
+                    raise HTTPException(422, "Use private evidence search for a selected source set.")
+                evidence = await workspace_call(request, workspaces.search_selected_evidence,
+                                                workspace, data.query.strip(), data.document_ids)
+            else:
+                evidence = await workspace_call(request, workspaces.search_evidence, workspace, data.query)
             if not data.allow_external or research_provider is None:
                 return {"mode": "evidence", "answer": "", "evidence": evidence}
             retrieval = "lexical"
@@ -664,7 +702,7 @@ def staging_app():
                             oauth_providers=tuple(filter(None, os.environ.get("RPN_CLOUD_OAUTH_PROVIDERS", "").split(","))),
                             guest_snapshot=Path("/guest-snapshot")
                             if os.environ.get("RPN_CLOUD_GUEST_LINK_ENABLED") == "1" else None,
-                            qualified_uploads=qualified_uploads)
+                            qualified_uploads=qualified_uploads, research_desk=os.environ.get("RPN_RESEARCH_DESK") == "1")
 
 
 def workspace_release_app():

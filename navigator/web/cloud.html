@@ -5,12 +5,17 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Research Paper Navigator</title>
   <link rel="stylesheet" href="/cloud-assets/workspace.css">
+  <link rel="stylesheet" href="/cloud-assets/research-desk.css">
   <script type="module" src="/cloud-assets/workspace.js"></script>
 </head>
-<body class="application">
+<body class="application research-desk">
   <a href="#main" class="skip-link">Skip to content</a>
   <header class="site-header app-header">
     <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 20V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v15l-7-4-7 4Z"/><path d="M9 8h6m-6 4h4"/></svg></span><span>Research Paper <strong>Navigator</strong></span></a>
+    <form id="workspace-search" role="search" hidden>
+      <label for="workspace-query">Search workspace evidence</label>
+      <div class="command-search"><input id="workspace-query" name="query" type="search" placeholder="Search workspace evidence…" maxlength="300" required><button type="submit">Search</button></div>
+    </form>
     <div class="actions"><button id="sidebar-toggle" type="button" aria-label="Workspace navigation" aria-expanded="true" aria-controls="workspace-sidebar" hidden>☰ <span>Navigation</span></button><button id="sign-out" type="button" hidden>Sign out</button></div>
   </header>
   <main id="main" tabindex="-1">
@@ -36,23 +41,8 @@
     </section>
     <section id="dashboard" class="dashboard" aria-label="Research dashboard" hidden>
       <aside id="workspace-sidebar" class="workspace-sidebar">
-        <nav id="workspace-tools" aria-label="Research tools" hidden>
-          <div class="nav-group"><p>Workspace</p>
-            <a href="#overview" aria-current="page"><span aria-hidden="true">▦</span> Overview</a>
-            <a href="#library"><span aria-hidden="true">▤</span> Paper library</a>
-          </div>
-          <div class="nav-group"><p>Research</p>
-            <a href="#evidence-search" hidden><span aria-hidden="true">⌕</span> Research assistant</a>
-            <a href="#academic-discovery" hidden><span aria-hidden="true">◇</span> Academic discovery</a>
-            <a href="#numerical-verification" hidden><span aria-hidden="true">∑</span> Numerical verification</a>
-            <a href="#evidence-reports" hidden><span aria-hidden="true">▧</span> Evidence reports</a>
-          </div>
-          <div class="nav-group"><p>Preferences</p>
-            <a href="#settings" aria-label="Settings"><span aria-hidden="true">⚙</span> Settings</a>
-          </div>
-        </nav>
-        <details id="workspace-selector" open>
-          <summary>Workspaces</summary>
+        <details id="workspace-selector">
+          <summary><span id="workspace-switch-title">Workspaces</span><small>Switch workspace</small></summary>
           <nav id="workspaces" aria-label="Workspaces"></nav>
           <form id="create-workspace">
             <label for="workspace-name">New workspace</label>
@@ -60,28 +50,75 @@
             <button class="primary" type="submit">Create workspace</button>
           </form>
         </details>
+        <nav id="workspace-tools" aria-label="Research tools" hidden>
+          <details class="nav-group" open><summary>Workspace</summary>
+            <a href="#overview" aria-current="page"><span aria-hidden="true">▦</span> Overview</a>
+            <a href="#library"><span aria-hidden="true">▤</span> Paper library</a>
+            <a href="#academic-discovery" hidden><span aria-hidden="true">◇</span> Academic discovery</a>
+          </details>
+          <details class="nav-group" open><summary>Investigate</summary>
+            <a href="#evidence-search" hidden><span aria-hidden="true">⌕</span> Research assistant</a>
+            <a href="#reporting-comparison" hidden><span aria-hidden="true">⊞</span> Compare reporting</a>
+            <a href="#numerical-verification" hidden><span aria-hidden="true">∑</span> Numerical verification</a>
+          </details>
+          <details class="nav-group" open><summary>Research outputs</summary>
+            <a href="#evidence-reports" hidden><span aria-hidden="true">▧</span> Evidence reports</a>
+            <a href="#settings" aria-label="Settings"><span aria-hidden="true">⚙</span> Settings</a>
+          </details>
+        </nav>
       </aside>
-      <div class="workspace"><p class="eyebrow workspace-label">Research workspace</p>
+      <div class="workspace"><p class="workspace-label"><span>Workspace</span><span aria-hidden="true">/</span><span id="workspace-location">Overview</span></p>
         <h1 id="workspace-title" tabindex="-1">Research dashboard</h1>
         <div class="empty-state" id="empty-workspaces"><h2>Start a research workspace</h2><p>Create a workspace to get started.</p><button type="button" class="primary" id="start-workspace">Create your first workspace</button></div>
         <div id="workspace-detail" hidden>
           <section id="overview" aria-labelledby="overview-heading">
-            <h2 id="overview-heading" tabindex="-1">Workspace overview</h2>
-            <dl class="metrics">
-              <div><dt>Stored PDFs</dt><dd id="document-count">—</dd></div>
-              <div id="processing-metric" hidden><dt>Ingestion jobs pending</dt><dd id="pending-count">—</dd></div>
-            </dl>
-            <div class="overview-links">
-              <a href="#library"><strong>Manage sources</strong><span>Open the library and review ingestion progress.</span></a>
-              <a href="#evidence-search" data-needs="lexical" hidden><strong>Search evidence</strong><span>Read exact quotations and open their source pages.</span></a>
-              <a href="#academic-discovery" data-needs="discovery" hidden><strong>Discover literature</strong><span>Find publications through Crossref or arXiv.</span></a>
-              <a href="#evidence-reports" data-needs="saved_reports" hidden><strong>Save an evidence report</strong><span>Keep your evidence and export citation metadata.</span></a>
+            <div class="section-bar">
+              <div><h2 id="overview-heading" tabindex="-1">Workspace overview</h2><p>Start with a question, a paper, or a search of the literature.</p></div>
+              <a href="#library" class="button primary">Manage sources</a>
+            </div>
+            <div class="overview-desk">
+              <div class="overview-main">
+                <div class="question-panel" data-needs="lexical" hidden>
+                  <h3>Ask your papers</h3>
+                  <form id="overview-question">
+                    <label for="question-start">Research question or search phrase</label>
+                    <input id="question-start" name="query" maxlength="300" placeholder="What methods did these studies use?" required>
+                    <button class="primary" type="submit">Find evidence</button>
+                  </form>
+                </div>
+                <div class="desk-list">
+                  <div class="panel-heading"><h3>Recent papers</h3><a href="#library">Open library</a></div>
+                  <ol id="recent-papers"></ol>
+                  <p id="recent-papers-empty" class="note">Upload a paper to start building your source library.</p>
+                </div>
+                <div class="desk-list" data-needs="saved_reports" hidden>
+                  <div class="panel-heading"><h3>Saved reports</h3><a href="#evidence-reports">Open reports</a></div>
+                  <ol id="recent-reports"></ol>
+                  <p id="recent-reports-empty" class="note">Your saved evidence reports will appear here.</p>
+                </div>
+              </div>
+              <aside class="overview-context" aria-label="Workspace activity">
+                <h3>Workspace activity</h3>
+                <dl class="desk-metrics">
+                  <div><dt>Stored PDFs</dt><dd id="document-count">—</dd></div>
+                  <div id="processing-metric" hidden><dt>Ingestion jobs pending</dt><dd id="pending-count">—</dd></div>
+                </dl>
+                <div class="desk-actions">
+                  <a href="#academic-discovery" data-needs="discovery" hidden>Discover literature <span aria-hidden="true">↗</span></a>
+                  <a href="#reporting-comparison" data-needs="research_desk" hidden>Compare reporting <span aria-hidden="true">↗</span></a>
+                  <a href="#evidence-reports" data-needs="saved_reports" hidden>Save an evidence report <span aria-hidden="true">↗</span></a>
+                </div>
+              </aside>
             </div>
           </section>
           <section id="library" aria-labelledby="library-heading" hidden>
             <h2 id="library-heading" tabindex="-1">Paper library</h2>
             <p class="note" id="library-policy">This library accepts approved PDFs only.</p>
             <p id="empty-library" hidden>This workspace has no PDFs yet.</p>
+            <div id="library-filters" class="library-filters" hidden>
+              <label>Find a paper<input id="library-filter" type="search" placeholder="Search by title, author or DOI"></label>
+              <label>Sort by<select id="library-sort"><option value="recent">Recently indexed</option><option value="title">Title</option></select></label>
+            </div>
             <ul id="papers"></ul>
             <section id="pdf-reader" class="source-inspector" aria-labelledby="reader-heading" hidden>
               <h3 id="reader-heading" tabindex="-1">PDF reader</h3>
@@ -116,7 +153,17 @@
           <section id="evidence-search" aria-labelledby="evidence-heading" hidden>
             <h2 id="evidence-heading" tabindex="-1">Research assistant</h2>
             <p class="note" id="assistant-mode">Keyword search across this workspace’s indexed passages.</p>
-            <div class="evidence-layout"><div class="query-panel">
+            <div class="evidence-layout">
+            <aside class="assistant-sources" aria-labelledby="assistant-sources-title">
+              <h3 id="assistant-sources-title">Research sources</h3>
+              <p class="note" id="assistant-source-note">Search all papers or select a source set.</p>
+              <fieldset id="assistant-scope" hidden>
+                <legend>Limit search to selected PDFs</legend>
+                <div id="assistant-source-list"></div>
+              </fieldset>
+              <a href="#library">Manage papers</a>
+            </aside>
+            <div class="query-panel">
             <form id="evidence-form">
               <label>Words or phrases<input name="query" required maxlength="300"></label>
               <label id="external-research" hidden><span><input name="external" type="checkbox"> Ask Gemini using approved public fixtures. The question must contain no personal or confidential information.</span></label>
@@ -146,6 +193,15 @@
             <form id="discovery-form">
               <label>Keywords<input name="query" required maxlength="300"></label>
               <label>Provider<select name="provider"><option value="crossref">Crossref</option><option value="arxiv">arXiv</option></select></label>
+              <details class="discovery-filters">
+                <summary>Filter results</summary>
+                <label>Author<input name="author" maxlength="120" placeholder="Author name"></label>
+                <div class="actions">
+                  <label>From year<input name="from_year" inputmode="numeric" type="number" min="1600" max="2100"></label>
+                  <label>To year<input name="to_year" inputmode="numeric" type="number" min="1600" max="2100"></label>
+                </div>
+                <label><span><input name="open_only" type="checkbox"> Public preprints with PDF access</span></label>
+              </details>
               <label><span><input name="consent" type="checkbox" required> Send these search terms to the selected provider</span></label>
               <button class="primary" type="submit">Search publications</button>
             </form>
@@ -172,6 +228,20 @@
               <tbody id="number-values"></tbody>
             </table>
             <a href="#evidence-search">Return to evidence search</a>
+          </section>
+          <section id="reporting-comparison" aria-labelledby="reporting-heading" hidden>
+            <h2 id="reporting-heading" tabindex="-1">Compare reporting</h2>
+            <p class="note">Compare which reproducibility details your papers report. A match is a signal for review. Missing signals are inconclusive.</p>
+            <form id="reporting-form">
+              <fieldset><legend>Select up to four indexed papers</legend><div id="reporting-papers"></div></fieldset>
+              <button class="primary" type="submit">Compare papers</button>
+            </form>
+            <p id="reporting-status" class="note" role="status"></p>
+            <div id="reporting-results" class="comparison-scroll" tabindex="0" role="region" aria-label="Reporting matrix" hidden></div>
+            <figure id="reporting-preview" class="source-inspector" hidden>
+              <figcaption id="reporting-quote"></figcaption>
+              <img id="reporting-image" alt="Exact reporting citation highlighted on its source page">
+            </figure>
           </section>
           <section id="settings" aria-labelledby="settings-heading" hidden>
             <h2 id="settings-heading" tabindex="-1">Workspace settings</h2>
