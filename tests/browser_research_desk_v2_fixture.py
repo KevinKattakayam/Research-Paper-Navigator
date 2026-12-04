@@ -195,20 +195,22 @@ def run(screenshots: Path):
                 page.locator(".mobile-source-options").get_by_role("checkbox", name="Field study of calibration methods").check()
             else:
                 page.get_by_role("checkbox", name="Field study of calibration methods").check()
-            page.get_by_label("Allow Gemini to process selected excerpts").check()
+            page.locator(".consent-toggle input").check()
             question = page.get_by_role("textbox", name="Ask a research question")
             question.fill("Which condition increased calibration error?")
-            page.get_by_role("button", name="Send research question").click()
+            page.get_by_role("button", name="Ask Gemini").click()
             answer_locator = page.get_by_text("Fixture answer: the first study reports calibration drift under the stated conditions.")
             expect(answer_locator.first).to_be_visible()
             expect(answer_locator).to_have_count(1)
+            expect(page.get_by_text("Which condition increased calibration error?", exact=True)).to_have_count(1)
+            expect(page.locator(".evidence-state")).to_have_count(1)
             expect(page.locator(".evidence-results").get_by_text("The calibration error increased by 4.2% under the high-humidity condition.")).to_be_visible()
             if width == 1440:
                 page.screenshot(path=str(screenshots / "fixture-assistant-desktop.png"), full_page=True)
             if width == 390:
                 page.screenshot(path=str(screenshots / "fixture-assistant-mobile.png"), full_page=True)
             if width == 1440:
-                page.get_by_label("Allow Gemini to process selected excerpts").check()
+                page.locator(".consent-toggle input").check()
                 page.get_by_role("button", name="Add to semantic index").click()
                 expect(page.get_by_text("Verified passage added to the workspace semantic index.")).to_be_visible()
             if width == 390:

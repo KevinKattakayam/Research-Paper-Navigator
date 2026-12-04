@@ -2,6 +2,8 @@
 
 The table tracks the new application. Legacy behavior is documented in the audit. A feature marked partial has a working subset with listed gaps. See `VALIDATION_LOG.md` for commands and observed results.
 
+Latest release addendum: these fixes are deployed on staging image `sha256:8001a441…`; hosted JS/CSS hashes match the committed bundle, and anonymous capabilities report the safe `sign_in_required` Gemini status. Candidate route suite: 30 passed, 1 production-image-incompatible synthetic guest seeder test deselected. Authenticated account eligibility, live Gemini and hosted PDF journeys remain unverified.
+
 | Capability | Status | Acceptance criteria | Dependencies | Test evidence and known limitations |
 | --- | --- | --- | --- | --- |
 | Startup, migrations, CPU profile | Verified locally | Start clean, migrate and answer readiness checks | Python 3.12, FastAPI, SQLite | Fresh lock install, schema initialization/version rejection, Chromium startup and Compose readiness passed. Zero local inference is a deployment requirement. |
