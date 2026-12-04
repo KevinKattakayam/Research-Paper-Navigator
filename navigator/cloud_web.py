@@ -185,6 +185,7 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
     app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None, lifespan=lifespan)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=[address.hostname])
     app.mount("/cloud-assets", StaticFiles(directory=STATIC / "cloud_assets"), name="cloud-assets")
+    app.mount("/cloud-app-assets", StaticFiles(directory=STATIC / "cloud_app"), name="cloud-app-assets")
     if guest_app is not None:
         @app.get("/guest/data.js", include_in_schema=False)
         async def guest_script():
@@ -259,7 +260,7 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
     async def workspace_page(request: Request):
         if account_entry and current(request) is None:
             return RedirectResponse("/sign-in", status_code=303)
-        return FileResponse(STATIC / "cloud.html")
+        return FileResponse(STATIC / "cloud_app" / "index.html", headers={"Cache-Control": "no-store"})
 
     @app.get("/sign-in")
     async def sign_in_page(request: Request):

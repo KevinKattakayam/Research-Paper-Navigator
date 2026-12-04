@@ -82,3 +82,11 @@ Proposed targets remain 90% citation precision, 85% Recall@10, 80% contradiction
 | 7. Authorized live API validation | Open. Provider validation in this milestone used mocked responses. |
 | 8. Representative scientific evaluation | Unmeasured. Fixture results cover behavior and citation resolution. |
 | 9. Documentation and demonstration | Developer and browser instructions updated. Release screenshots and the complete demonstration remain pending. |
+
+
+### Authenticated cloud interface reconstruction (candidate, 2026-12-04)
+
+- **Implemented locally:** React/TypeScript/Vite application shell, responsive dashboard/library/assistant/discovery/comparison/numerical inspection/reports/history/settings, multi-file upload UI with byte progress and polling, source selection on narrow screens, exact-page preview, and JSON/Markdown evidence exports.
+- **Verified locally:** TypeScript production build and Chromium interaction checks against explicitly synthetic API fixtures (desktop/tablet/mobile). This is fixture verification, not hosted acceptance.
+- **Not yet deployed:** the currently running staging image still serves the previous interface until a new image is built and deployed. No authenticated hosted screenshot or live feature claim is made by this candidate.
+- **Still missing hosted operations:** claims/review graph, contradiction assessments, gap and counterexample review, full reproducibility workflow, typed numerical calculation, synthesis, stress tests, experiment planning, dependency registry, systematic literature review, durable research workflows, and versioned comprehensive reports. See `docs/HOSTED_RESEARCH_IMPLEMENTATION_MAP.md`.

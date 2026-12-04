@@ -1,0 +1,303 @@
+"""Local visual/interaction fixture for the React cloud research desk.
+
+The API responses in this harness are synthetic and must never be cited as hosted
+authentication, Gemini, document-processing, or scientific-quality acceptance.
+"""
+
+import argparse
+import json
+import mimetypes
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from threading import Thread
+from urllib.parse import urlsplit
+
+from playwright.sync_api import expect, sync_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
+WEB = ROOT / "navigator" / "web" / "cloud_app"
+WORKSPACE = "00000000-0000-0000-0000-000000000009"
+WORKSPACE_B = "00000000-0000-0000-0000-000000000019"
+DOCS = [
+    "00000000-0000-0000-0000-00000000000a",
+    "00000000-0000-0000-0000-00000000000b",
+]
+PNG = bytes.fromhex(
+    "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c489"
+    "0000000d49444154789c63606060f80f00010401005fe5c34b0000000049454e44ae426082"
+)
+
+
+class StaticHandler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        path = urlsplit(self.path).path
+        if path == "/workspace":
+            target = WEB / "index.html"
+        elif path.startswith("/cloud-app-assets/"):
+            target = WEB / path.removeprefix("/cloud-app-assets/")
+        else:
+            self.send_error(404)
+            return
+        try:
+            body = target.read_bytes()
+        except OSError:
+            self.send_error(404)
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", mimetypes.guess_type(target.name)[0] or "application/octet-stream")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Content-Security-Policy", "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, _format, *_args):
+        pass
+
+
+def run(screenshots: Path):
+    screenshots.mkdir(parents=True, exist_ok=True)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), StaticHandler)
+    Thread(target=server.serve_forever, daemon=True).start()
+    origin = f"http://127.0.0.1:{server.server_port}"
+    uploaded = []
+    history = [{"id": "00000000-0000-0000-0000-000000000020", "thread_id": "00000000-0000-0000-0000-000000000021", "question": "Which studies reported calibration drift?", "answer": "The selected papers report different forms of calibration drift. This interpretation needs human review.", "citation_ids": ["a" * 64 + ".1.1"], "created_at": "2026-12-03T12:00:00Z"}]
+    browser_errors = []
+    citation_id = "a" * 64 + ".1.1"
+    papers = [
+        {"id": "a" * 64, "document_id": DOCS[0], "filename": "field-study.pdf", "title": "Field study of calibration methods", "authors": "Rivera and Singh", "doi": "10.1000/example.1", "page_count": 12, "provenance": "server_verified", "created_at": "2026-12-02T12:00:00Z"},
+        {"id": "b" * 64, "document_id": DOCS[1], "filename": "replication.pdf", "title": "Independent replication across sites", "authors": "Moretti and Tan", "doi": None, "page_count": 8, "provenance": "server_verified", "created_at": "2026-12-01T12:00:00Z"},
+    ]
+    papers_b = [{"id": "e" * 64, "document_id": "00000000-0000-0000-0000-00000000000c", "filename": "different-workspace.pdf", "title": "Workspace-specific study", "authors": "Private researcher", "doi": None, "page_count": 4, "provenance": "server_verified", "created_at": "2026-12-02T12:00:00Z"}]
+
+    def response(route, payload, status=200, content_type="application/json"):
+        body = payload if isinstance(payload, bytes) else json.dumps(payload).encode()
+        route.fulfill(status=status, body=body, content_type=content_type, headers={"Cache-Control": "no-store"})
+
+    def api(route):
+        request = route.request
+        path = urlsplit(request.url).path
+        method = request.method
+        try:
+            data = request.post_data_json if request.post_data else {}
+        except Exception:
+            data = {}
+        if path == "/api/cloud/session":
+            return response(route, {"csrf": "fixture-csrf"})
+        if path == "/api/cloud/capabilities":
+            return response(route, {"discovery": True, "lexical": True, "ingestion": True, "pdf_upload": {"max_bytes": 10485760, "max_pages": 24, "approved_files_only": False}, "citation_preview": True, "gemini": True, "pdf_reader": True, "research_desk": True, "saved_reports": True, "research_conversations": True, "paper_library": True, "account_entry": True})
+        if path == "/api/cloud/workspaces":
+            return response(route, [{"id": WORKSPACE, "title": "Reproducibility project", "theme": "light", "created_at": "2026-12-01T12:00:00Z"}, {"id": WORKSPACE_B, "title": "Private field project", "theme": "light", "created_at": "2026-12-01T12:01:00Z"}])
+        alt_workspace = WORKSPACE_B in path
+        scoped_papers = papers_b if alt_workspace else papers
+        if path.endswith("/research-papers") and method == "GET":
+            return response(route, scoped_papers)
+        if path.endswith("/pdfs") and method == "GET":
+            return response(route, {"documents": [item["document_id"] for item in scoped_papers] + ([] if alt_workspace else [item["id"] for item in uploaded])})
+        if path.endswith("/pdfs/ingestion"):
+            jobs = [{"document": paper["document_id"], "state": "ready", "attempts": 1} for paper in scoped_papers]
+            if not alt_workspace:
+                jobs.extend({"document": item["id"], "state": "ready", "attempts": 1} for item in uploaded)
+            return response(route, {"jobs": jobs})
+        if path.endswith("/pdfs") and method == "POST":
+            name = request.headers.get("x-fixture-filename", f"Research upload {len(uploaded) + 1}.pdf")
+            doc_id = f"00000000-0000-0000-0000-{(100 + len(uploaded)):012d}"
+            paper_id = ("c" if not uploaded else "d") * 64
+            uploaded.append({"id": doc_id, "title": name.removesuffix(".pdf"), "document_id": doc_id, "filename": name, "authors": None, "doi": None, "page_count": 2, "provenance": "server_verified", "created_at": "2026-12-04T12:00:00Z"})
+            return response(route, {"id": doc_id}, status=202)
+        if path.endswith("/research-history") and method == "GET":
+            return response(route, history)
+        if path.endswith("/research-assistant") and method == "POST":
+            assert data.get("query")
+            answer = "Fixture answer: the first study reports calibration drift under the stated conditions."
+            history.append({"id": "00000000-0000-0000-0000-000000000023", "thread_id": "00000000-0000-0000-0000-000000000021", "question": data["query"], "answer": answer, "citation_ids": [citation_id], "created_at": "2026-12-04T12:00:00Z"})
+            return response(route, {"mode": "external" if data.get("allow_external") else "evidence", "answer": answer, "evidence_state": "support_unverified", "retrieval": data.get("retrieval"), "thread_id": "00000000-0000-0000-0000-000000000021", "evidence": [{"id": citation_id, "paper_id": papers[0]["id"], "document_id": DOCS[0], "page": 1, "bbox": [10, 10, 120, 40], "section": "Results", "kind": "text", "quote": "The calibration error increased by 4.2% under the high-humidity condition.", "provenance": "server_verified"}]})
+        if path.endswith("/embeddings"):
+            assert data.get("allow_external") is True
+            return response(route, {}, 204)
+        if path.endswith("/discovery"):
+            assert data.get("allow_external") is True
+            return response(route, {"records": [{"provider": "crossref", "identifier": "10.1000/example.2", "doi": "10.1000/example.2", "title": "A second study of calibration drift", "authors": ["A. Rivera"], "publication_year": 2024, "abstract": "Generated browser fixture record only.", "landing_url": "https://doi.org/10.1000/example.2", "access": "abstract_available"}], "providers": [{"provider": "crossref", "status": "ok"}], "cached": False})
+        if path.endswith("/reporting-comparison"):
+            selected = [paper for paper in papers if paper["id"] in data.get("paper_ids", [])]
+            item = {"key": "methods", "label": "Study methods", "state": "partially_reported", "evidence": {"page": 1, "quote": "Methods were documented in the study protocol."}}
+            return response(route, {"rubric_version": 1, "comparisons": [{"paper": paper, "coverage": {"passages_examined": 12}, "items": [item]} for paper in selected]})
+        if path.endswith("/evidence-search"):
+            return response(route, [{"id": citation_id, "paper_id": papers[0]["id"], "document_id": DOCS[0], "page": 1, "bbox": [10, 10, 120, 40], "section": "Results", "kind": "text", "quote": "The calibration error increased by 4.2% under the high-humidity condition.", "provenance": "server_verified"}])
+        if path.endswith("/evidence-reports") and method == "GET":
+            return response(route, [{"id": "00000000-0000-0000-0000-000000000030", "title": "Calibration evidence", "query": "Which studies reported calibration drift?", "source_count": 1, "created_at": "2026-12-03T12:00:00Z"}])
+        if path.endswith("/evidence-reports") and method == "POST":
+            return response(route, {"id": "00000000-0000-0000-0000-000000000031"}, 201)
+        if "/evidence-reports/" in path:
+            return response(route, {"id": path.rsplit("/", 1)[-1], "title": "Calibration evidence", "query": "Question", "source_count": 1, "created_at": "2026-12-03T12:00:00Z", "evidence": [{"id": citation_id, "paper_id": papers[0]["id"], "document_id": DOCS[0], "page": 1, "bbox": [10, 10, 120, 40], "section": "Results", "kind": "text", "quote": "The calibration error increased by 4.2% under the high-humidity condition.", "provenance": "server_verified"}]})
+        if path.endswith("/numbers"):
+            return response(route, {"citation_id": citation_id, "page": 1, "tokens": ["4.2%"], "truncated": False})
+        if path.endswith("/sign-out"):
+            return response(route, {}, 204)
+        if method == "DELETE":
+            return response(route, {}, 204)
+        if "/preview" in path:
+            return response(route, PNG, content_type="image/png")
+        if method == "PATCH":
+            return response(route, {"id": WORKSPACE, "title": data.get("title", "Reproducibility project"), "theme": data.get("theme", "light"), "created_at": "2026-12-01T12:00:00Z"})
+        return response(route, {"error": f"Unmapped fixture API: {method} {path}"}, 404)
+
+    with sync_playwright() as playwright:
+        import os
+        executable = os.environ.get("RPN_CHROMIUM_EXECUTABLE")
+        browser = playwright.chromium.launch(executable_path=executable, headless=True) if executable else playwright.chromium.launch(headless=True)
+        for width, height in ((1440, 960), (768, 1024), (390, 844)):
+            history[:] = [{"id": "00000000-0000-0000-0000-000000000020", "thread_id": "00000000-0000-0000-0000-000000000021", "question": "Which studies reported calibration drift?", "answer": "The selected papers report different forms of calibration drift. This interpretation needs human review.", "citation_ids": [citation_id], "created_at": "2026-12-03T12:00:00Z"}]
+            context = browser.new_context(viewport={"width": width, "height": height}, accept_downloads=True)
+            page = context.new_page()
+            page.on("pageerror", lambda error: browser_errors.append(str(error)))
+            page.route("**/api/cloud/**", api)
+            page.route("**/api/cloud/workspaces/**", api)
+            page.goto(origin + "/workspace", wait_until="networkidle")
+            expect(page.get_by_role("heading", name="Good research starts with a better question.")).to_be_visible()
+            assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+            if width == 1440:
+                page.get_by_role("button", name="Switch workspace").click()
+                page.get_by_role("menuitem", name="Private field project").click()
+                expect(page.get_by_text("Workspace-specific study", exact=True)).to_be_visible()
+                expect(page.get_by_text("Field study of calibration methods", exact=True)).to_have_count(0)
+                page.get_by_role("button", name="Switch workspace").click()
+                page.get_by_role("menuitem", name="Reproducibility project").click()
+                expect(page.get_by_text("Field study of calibration methods", exact=True)).to_be_visible()
+            if width == 1440:
+                page.screenshot(path=str(screenshots / "fixture-dashboard-desktop.png"), full_page=True)
+            if width == 390:
+                page.get_by_role("button", name="Open navigation").click()
+            page.get_by_role("button", name="Paper library").click()
+            expect(page.get_by_role("heading", name="Paper library")).to_be_visible()
+            expect(page.get_by_role("heading", name="Field study of calibration methods")).to_be_visible()
+            if width == 390:
+                page.screenshot(path=str(screenshots / "fixture-library-mobile.png"), full_page=True)
+            if width == 1440:
+                page.screenshot(path=str(screenshots / "fixture-library-populated.png"), full_page=True)
+                page.get_by_role("button", name="Search workspace").click()
+                page.get_by_placeholder("Jump to a workspace or tool…").fill("field study")
+                page.locator(".command-options button").filter(has_text="Field study of calibration methods").first.click()
+                expect(page.get_by_role("heading", name="Paper library")).to_be_visible()
+                page.get_by_role("button", name="Close PDF reader").click()
+            if width == 1440:
+                page.get_by_role("button", name="Upload papers").click()
+                expect(page.get_by_role("dialog", name="Upload research papers")).to_be_visible()
+                page.screenshot(path=str(screenshots / "fixture-upload-dialog.png"), full_page=True)
+                page.locator(".upload-dialog input[type=file]").set_input_files({"name": "new-paper.pdf", "mimeType": "application/pdf", "buffer": b"%PDF-1.7\nfixture"})
+                expect(page.get_by_role("dialog").get_by_text("Ready for research")).to_be_visible()
+                page.get_by_role("button", name="Close upload dialog").click()
+            if width == 390:
+                page.get_by_role("button", name="Open navigation").click()
+            page.get_by_role("button", name="Research assistant").click()
+            expect(page.get_by_role("heading", name="Research assistant")).to_be_visible()
+            if width == 390:
+                page.locator(".mobile-source-picker").locator("summary").click()
+                page.locator(".mobile-source-options").get_by_role("checkbox", name="Field study of calibration methods").check()
+            else:
+                page.get_by_role("checkbox", name="Field study of calibration methods").check()
+            page.get_by_label("Allow Gemini to process selected excerpts").check()
+            question = page.get_by_role("textbox", name="Ask a research question")
+            question.fill("Which condition increased calibration error?")
+            page.get_by_role("button", name="Send research question").click()
+            answer_locator = page.get_by_text("Fixture answer: the first study reports calibration drift under the stated conditions.")
+            expect(answer_locator.first).to_be_visible()
+            expect(answer_locator).to_have_count(1)
+            expect(page.locator(".evidence-results").get_by_text("The calibration error increased by 4.2% under the high-humidity condition.")).to_be_visible()
+            if width == 1440:
+                page.screenshot(path=str(screenshots / "fixture-assistant-desktop.png"), full_page=True)
+            if width == 390:
+                page.screenshot(path=str(screenshots / "fixture-assistant-mobile.png"), full_page=True)
+            if width == 1440:
+                page.get_by_label("Allow Gemini to process selected excerpts").check()
+                page.get_by_role("button", name="Add to semantic index").click()
+                expect(page.get_by_text("Verified passage added to the workspace semantic index.")).to_be_visible()
+            if width == 390:
+                page.get_by_role("button", name="Open navigation").click()
+            page.get_by_role("button", name="Study comparison").click()
+            page.locator(".selection-row input").nth(0).check()
+            page.locator(".selection-row input").nth(1).check()
+            page.get_by_role("button", name="Compare 2 papers").click()
+            expect(page.get_by_role("heading", name="Reporting signals")).to_be_visible()
+            if width == 1440:
+                page.screenshot(path=str(screenshots / "fixture-study-comparison.png"), full_page=True)
+            if width == 390:
+                page.get_by_role("button", name="Open navigation").click()
+            page.get_by_role("button", name="Literature discovery").click()
+            page.get_by_role("textbox", name="Search workspace").count()
+            discovery_input = page.get_by_placeholder("Topic, paper title, or DOI")
+            discovery_input.fill("calibration drift")
+            page.get_by_label("Send search terms to Crossref.").check()
+            page.get_by_role("button", name="Search", exact=True).click()
+            expect(page.get_by_role("heading", name="A second study of calibration drift")).to_be_visible()
+            if width == 1440:
+                page.screenshot(path=str(screenshots / "fixture-discovery.png"), full_page=True)
+            if width == 390:
+                page.get_by_role("button", name="Open navigation").click()
+            page.get_by_role("button", name="Evidence reports").click()
+            expect(page.get_by_role("heading", name="Calibration evidence")).to_be_visible()
+            if width == 1440:
+                page.screenshot(path=str(screenshots / "fixture-reports.png"), full_page=True)
+                with page.expect_download() as download_info:
+                    page.get_by_role("button", name="Markdown").click()
+                assert download_info.value.suggested_filename.endswith(".md")
+                with page.expect_download() as download_info:
+                    page.get_by_role("button", name="JSON").click()
+                assert download_info.value.suggested_filename.endswith(".json")
+            if width == 390:
+                page.get_by_role("button", name="Open navigation").click()
+            page.get_by_role("button", name="Research history").click()
+            expect(page.get_by_role("heading", name="Research history")).to_be_visible()
+            if width == 1440:
+                page.screenshot(path=str(screenshots / "fixture-history.png"), full_page=True)
+                page.get_by_role("button", name="Scientific engine").click()
+                expect(page.get_by_role("heading", name="Scientific engine")).to_be_visible()
+                page.screenshot(path=str(screenshots / "fixture-engine-status.png"), full_page=True)
+                page.get_by_role("button", name="Research history").click()
+            page.get_by_role("button", name="Open conversation").click()
+            expect(page.get_by_text("Which studies reported calibration drift?")).to_be_visible()
+            if width == 390:
+                page.get_by_role("button", name="Open navigation").click()
+            page.get_by_role("button", name="Numerical inspection").click()
+            if width == 1440:
+                page.get_by_role("button", name="Account menu").click()
+                page.get_by_role("button", name="Account & workspace").click()
+                expect(page.get_by_role("heading", name="Workspace settings")).to_be_visible()
+                page.locator(".theme-button").click()
+                page.wait_for_timeout(120)
+                button_style = page.locator(".settings-panel .button.secondary").first.evaluate("el => ({ disabled: el.disabled, color: getComputedStyle(el).color, background: getComputedStyle(el).backgroundColor, opacity: getComputedStyle(el).opacity })")
+                assert button_style["disabled"] is False and button_style["opacity"] == "1", button_style
+                page.screenshot(path=str(screenshots / "fixture-dark-theme.png"), full_page=True)
+            if width == 390:
+                assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+                page.get_by_role("button", name="Open navigation").click()
+                expect(page.locator("aside.sidebar")).to_be_visible()
+                page.wait_for_timeout(250)
+                assert page.locator("aside.sidebar").bounding_box()["x"] == 0
+                page.screenshot(path=str(screenshots / "fixture-mobile-navigation.png"), full_page=True)
+                page.get_by_role("button", name="Close mobile navigation").click()
+            context.close()
+        saved_papers = list(papers)
+        papers.clear()
+        empty_context = browser.new_context(viewport={"width": 1440, "height": 960})
+        empty_page = empty_context.new_page()
+        empty_page.route("**/api/cloud/**", api)
+        empty_page.route("**/api/cloud/workspaces/**", api)
+        empty_page.goto(origin + "/workspace", wait_until="networkidle")
+        expect(empty_page.get_by_role("heading", name="Your library is ready for its first paper.")).to_be_visible()
+        empty_page.screenshot(path=str(screenshots / "fixture-dashboard-empty.png"), full_page=True)
+        empty_page.get_by_role("button", name="Paper library").click()
+        expect(empty_page.get_by_role("heading", name="Your research library starts here")).to_be_visible()
+        empty_page.screenshot(path=str(screenshots / "fixture-library-empty.png"), full_page=True)
+        papers.extend(saved_papers)
+        empty_context.close()
+        browser.close()
+    server.shutdown()
+    if browser_errors:
+        raise AssertionError("Browser exceptions: " + "; ".join(browser_errors))
+    print(f"React cloud UI synthetic API fixture passed at desktop, tablet and mobile. Screenshots: {screenshots}")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("screenshots", type=Path)
+    run(parser.parse_args().screenshots)
