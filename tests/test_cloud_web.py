@@ -173,7 +173,15 @@ def test_workspace_only_release_uses_user_session_without_pdf_routes():
                 assert client.post("/api/cloud/oauth/start", json={"provider": "google"},
                                    headers={"Origin": ORIGIN}).status_code == 200
                 assert client.get(f"/auth/callback?code={code}").headers["location"] == "/workspace"
-                assert client.get("/workspace").status_code == 200
+                workspace_page = client.get("/workspace")
+                assert workspace_page.status_code == 200
+                assert "cloud-app-assets/app-" in workspace_page.text
+                assert "Cache-Control" in workspace_page.headers
+                import re
+                assets = re.findall(r"/cloud-app-assets/(app-[A-Za-z0-9]+\.(?:js|css))", workspace_page.text)
+                assert len(assets) == 2
+                for asset in assets:
+                    assert client.get(f"/cloud-app-assets/{asset}").status_code == 200
                 assert client.get("/sign-in").headers["location"] == "/workspace"
             assert first.get("/api/cloud/workspaces").json()[0]["title"] == "Personal research"
             assert first.get(f"/api/cloud/workspaces/{WORKSPACE}/pdfs").status_code == 404
@@ -243,7 +251,8 @@ def test_workspace_routes_require_cookie_origin_and_csrf_and_do_not_return_token
         assert client.get("/sign-in", follow_redirects=False).headers["location"] == "/workspace"
         assert 'id="sign-in-form"' not in landing.text
         workspace = client.get("/workspace")
-        assert workspace.status_code == 200 and 'id="sign-in-form" method="post"' in workspace.text
+        assert workspace.status_code == 200 and "cloud-app-assets/app-" in workspace.text
+        assert "no-store" in workspace.headers.get("Cache-Control", "")
         assert client.get("/api/cloud/workspaces").status_code == 401
         login = sign_in(client)
         assert set(login.json()) == {"csrf"}
