@@ -34,7 +34,7 @@ The landing and account images are hosted Chromium captures. The workspace scree
 
 ![Three-panel research workspace with source selection, a quotation, and its exact highlight](docs/screenshots/fixture-evidence-and-citation.webp)
 
-[Production landing](docs/screenshots/production-landing.webp) · [Staging Google account entry](docs/screenshots/staging-create-account.webp) · [Dashboard](docs/screenshots/fixture-desktop-dashboard.webp) · [Paper library](docs/screenshots/fixture-paper-library.webp) · [Academic discovery](docs/screenshots/fixture-academic-discovery.webp) · [Reporting comparison](docs/screenshots/fixture-comparison.webp) · [Mobile dashboard](docs/screenshots/fixture-mobile-dashboard.webp)
+[Production landing](docs/screenshots/production-landing.webp) · [Production Google sign-up](docs/screenshots/production-google-signup.webp) · [Dashboard](docs/screenshots/fixture-desktop-dashboard.webp) · [Paper library](docs/screenshots/fixture-paper-library.webp) · [Academic discovery](docs/screenshots/fixture-academic-discovery.webp) · [Reporting comparison](docs/screenshots/fixture-comparison.webp) · [Mobile dashboard](docs/screenshots/fixture-mobile-dashboard.webp)
 
 ## Architecture
 
