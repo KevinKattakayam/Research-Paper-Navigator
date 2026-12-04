@@ -3,6 +3,18 @@
 const byId = (id) => document.getElementById(id);
 const workspacePrefix = location.pathname.match(/^\/w\/[a-f0-9]{32}(?=\/|$)/)?.[0] ?? "";
 let workspaceSession;
+const hostedWorkspace = document.body.hasAttribute("data-hosted-workspace");
+
+if (hostedWorkspace) {
+  byId("hosted-mode-warning").hidden = false;
+  byId("workspace-sign-out").textContent = "End workspace";
+  for (const id of ["upload-form", "ingestion", "claim-extraction-form", "answer-consent-label", "comparison-semantic-label"]) {
+    byId(id).hidden = true;
+  }
+  const notice = document.createElement("p");
+  notice.textContent = "These authored claim candidates support real evidence inspection and review. Provider extraction is disabled.";
+  byId("claim-extraction-form").after(notice);
+}
 
 function workspaceURL(path) {
   return path.startsWith("/api/") ? workspacePrefix + path : path;
@@ -50,7 +62,8 @@ if (workspacePrefix) {
   byId("workspace-sign-out").addEventListener("click", async () => {
     try {
       const session = await accountSession();
-      const response = await fetch("/api/account/logout", {method: "POST", headers: {"X-RPN-CSRF": session.csrf}});
+      const response = await fetch("/api/account/logout", {method: "POST",
+        headers: {"X-RPN-CSRF": session.csrf, "Content-Type": "application/json"}, body: "{}"});
       if (!response.ok && response.status !== 401) throw new Error("Sign-out could not be completed.");
       location.replace("/");
     } catch (error) {
@@ -290,7 +303,8 @@ function makePaper(paper) {
   inspect.addEventListener("click", () => openStructure(paper.id));
   const actions = node("div");
   actions.className = "paper-actions";
-  actions.append(inspect, remove);
+  actions.append(inspect);
+  if (!hostedWorkspace) actions.append(remove);
   row.append(label, metadata, actions);
   return row;
 }
@@ -767,5 +781,5 @@ async function loadProviderSettings() {
 }
 
 byId("settings-refresh").addEventListener("click", loadProviderSettings);
-byId("workspace-picker").hidden = !workspacePrefix;
+byId("workspace-picker").hidden = !workspacePrefix || hostedWorkspace;
 syncResearchStage();

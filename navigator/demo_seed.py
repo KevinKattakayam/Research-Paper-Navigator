@@ -2,6 +2,8 @@
 
 import argparse
 import json
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -9,7 +11,7 @@ import pymupdf
 
 from navigator import claims, comparisons, experiment, gaps, literature, numerical, reports, reproducibility, stress
 from navigator.pdf import parse_pdf, render_passage
-from navigator.store import Corpus, fingerprint
+from navigator.store import Corpus, fingerprint, preview_key
 from navigator.workflows import Action, Definition, WorkflowQueue
 
 CONTEXT = {
@@ -25,10 +27,11 @@ CONTEXT = {
 LIMITATION = "The study lacked independent validation."
 
 
-def add_paper(corpus, label, statement, point):
-    title = f"Optical calibration study {label}"
+def add_paper(corpus, label, statement, point, *, scenario="Optical calibration", context=None, limitation=LIMITATION):
+    title = f"{scenario} study {label}"
+    context = CONTEXT if context is None else context
     methods_text = "\n".join(". ".join(group) + "." for group in (
-        list(CONTEXT.values())[:3], list(CONTEXT.values())[3:6], list(CONTEXT.values())[6:],
+        list(context.values())[:3], list(context.values())[3:6], list(context.values())[6:],
     ))
     with pymupdf.open() as document:
         document.set_metadata({"title": title, "author": "Research Paper Navigator synthetic fixture"})
@@ -37,19 +40,30 @@ def add_paper(corpus, label, statement, point):
         for top, heading, paragraph in (
             (110, "Methods", methods_text),
             (210, "Results", statement),
-            (310, "Limitations", LIMITATION),
+            (310, "Limitations", limitation),
         ):
             page.insert_text((45, top), heading, fontsize=14)
             if page.insert_textbox((45, top + 18, 535, top + 73), paragraph, fontsize=12) < 0:
                 raise RuntimeError("Synthetic paragraph did not fit.")
+        if scenario != "Optical calibration":
+            table = document.new_page(width=580, height=430)
+            table.insert_text((45, 60), "Table 1. Reported outcome", fontsize=16)
+            for x in (45, 225, 390):
+                table.draw_line((x, 90), (x, 154))
+            for y in (90, 122, 154):
+                table.draw_line((45, y), (390, y))
+            for x, y, value in ((55, 111, "Measure"), (235, 111, "Reported value"),
+                                (55, 143, "Change from baseline"), (235, 143, point)):
+                table.insert_text((x, y), value, fontsize=11)
         pdf = document.tobytes(no_new_id=True)
 
     paper_id = fingerprint(pdf)
-    corpus.save(paper_id, f"optical-calibration-{label.lower()}.pdf", pdf, parse_pdf(pdf, structured=True))
-    passages = corpus.search(" ".join([title, statement, LIMITATION, *CONTEXT.values()]), [paper_id], None, 16)
+    filename = scenario.lower().replace(" ", "-") + f"-{label.lower()}.pdf"
+    corpus.save(paper_id, filename, pdf, parse_pdf(pdf, structured=True))
+    passages = corpus.search(" ".join([title, statement, limitation, *context.values()]), [paper_id], None, 16)
     result = next(row for row in passages if row["quote"] == statement)
-    methods = next(row for row in passages if all(value in row["quote"] for value in CONTEXT.values()))
-    limitation = next(row for row in passages if row["quote"] == LIMITATION)
+    methods = next(row for row in passages if all(value in row["quote"] for value in context.values()))
+    limitation_row = next(row for row in passages if row["quote"] == limitation)
     claim_id = fingerprint(f"authored-demo-claim:{paper_id}".encode())
     with corpus.connect() as db:
         db.execute(
@@ -59,9 +73,9 @@ def add_paper(corpus, label, statement, point):
             (claim_id, paper_id, statement, statement),
         )
         db.executemany("INSERT INTO claim_evidence VALUES (?,?,'supporting_candidate',?)",
-                       [(claim_id, row["id"], row["quote"]) for row in (result, methods, limitation)])
-        context = [(claim_id, methods["id"], key, value) for key, value in CONTEXT.items()]
-        context.extend(((claim_id, limitation["id"], "limitation", LIMITATION),
+                       [(claim_id, row["id"], row["quote"]) for row in (result, methods, limitation_row)])
+        context = [(claim_id, methods["id"], key, value) for key, value in context.items()]
+        context.extend(((claim_id, limitation_row["id"], "limitation", limitation),
                         (claim_id, result["id"], "numerical_result", point)))
         db.executemany("INSERT INTO claim_context VALUES (?,?,?,?)", context)
     _, preview_passages, _ = corpus.structure_inputs(paper_id)
@@ -162,7 +176,57 @@ def build_snapshot(destination):
         (destination / f"{identity}.png").write_bytes(png)
 
 
+def build_workspace_snapshot(destination):
+    """Build the complete artifact corpus and region previews from authored papers only."""
+    destination.mkdir()
+    with TemporaryDirectory(prefix="rpn-workspace-build-") as directory:
+        source_path = Path(directory) / "fixture.sqlite3"
+        seed(source_path)
+        corpus = Corpus(source_path)
+        scenarios = (
+            ("Urban cooling", "changes in pavement temperature", "Synthetic Street Benchmark", "test blocks",
+             "paired surface measurement", "afternoon measurement", "surface temperature",
+             "Shade reduced peak pavement temperature by 14%.", "14%",
+             "Shade reduced peak pavement temperature by 6%.", "6%",
+             "Only one summer season was observed."),
+            ("Data deduplication", "changes in storage demand", "Synthetic Archive Benchmark", "document batches",
+             "paired storage trial", "fixed corpus measurement", "storage demand",
+             "Deduplication reduced storage demand by 33%.", "33%",
+             "Deduplication reduced storage demand by 21%.", "21%",
+             "Recovery time under network failure was excluded."),
+        )
+        for title, question, dataset, population, method, protocol, metric, left, lv, right, rv, limitation in scenarios:
+            context = CONTEXT | dict(zip(("research_question", "dataset", "population", "method", "protocol", "metric"),
+                                         (question, dataset, population, method, protocol, metric), strict=True))
+            a = add_paper(corpus, "A", left, lv, scenario=title, context=context, limitation=limitation)
+            b = add_paper(corpus, "B", right, rv, scenario=title, context=context, limitation=limitation)
+            scope = [a[0], b[0]]
+            claims.relate_claims(corpus, a[1], b[1], scope, "qualifies", "The synthetic studies report different magnitudes.")
+            gaps.generate(corpus, scope)
+        with corpus.connect() as db:
+            rows = db.execute("SELECT id,pdf FROM papers").fetchall()
+        for paper_id, pdf in rows:
+            _, passages, stored = corpus.structure_inputs(paper_id)
+            regions = [(row["page"], row["bbox"]) for row in passages]
+            for grid in json.loads(stored)["grids"]:
+                regions.append((grid["page"], grid["bbox"]))
+                regions.extend((grid["page"], cell["bbox"]) for cell in grid["cells"] if cell["bbox"])
+            for page, bbox in regions:
+                key = preview_key(paper_id, page, bbox)
+                (destination / f"{key}.png").write_bytes(render_passage(pdf, page, bbox))
+
+        # secure_delete plus VACUUM ensures original PDF blobs are absent even from free pages.
+        with closing(sqlite3.connect(source_path)) as db, closing(sqlite3.connect(destination / "evidence.sqlite3")) as snapshot:
+            db.execute("PRAGMA secure_delete = ON")
+            with db:
+                db.execute("UPDATE papers SET pdf=CAST(id AS BLOB)")
+            db.execute("VACUUM")
+            db.backup(snapshot)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("snapshot", type=Path)
-    build_snapshot(parser.parse_args().snapshot)
+    parser.add_argument("--workspace", action="store_true")
+    args = parser.parse_args()
+    (build_workspace_snapshot if args.workspace else build_snapshot)(args.snapshot)

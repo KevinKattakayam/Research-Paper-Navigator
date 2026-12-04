@@ -197,3 +197,38 @@ request("/api/discovery/status").then((info) => {
   discoveryStatus.textContent = info.enabled ? "Search Crossref and arXiv metadata." :
     info.detail || "Academic discovery is disabled in server configuration.";
 }).catch((error) => { discoveryStatus.textContent = error.message; });
+
+
+if (hostedWorkspace) {
+  byId("sample-catalog").hidden = false;
+  byId("literature-discovery").open = true;
+  byId("sample-catalog-search").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const status = byId("sample-catalog-status");
+    const list = byId("sample-catalog-results");
+    const button = event.currentTarget.querySelector("button");
+    button.disabled = true;
+    status.textContent = "Searching the sample corpus…";
+    list.replaceChildren();
+    try {
+      const result = await discoveryPost("/api/evidence/search", {
+        query: byId("sample-catalog-query").value,
+        limit: 25
+      });
+      const papers = new Map();
+      for (const match of result.matches) {
+        if (!papers.has(match.paper_id)) papers.set(match.paper_id, match);
+      }
+      for (const match of papers.values()) {
+        const item = node("li");
+        item.append(sourceLink(match.filename, match), node("p", match.quote));
+        list.append(item);
+      }
+      status.textContent = papers.size ? `${papers.size} sample papers match.` : "No sample papers match.";
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      button.disabled = false;
+    }
+  });
+}

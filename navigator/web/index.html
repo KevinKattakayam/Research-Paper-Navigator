@@ -32,6 +32,7 @@
       <h1>Evidence workspace</h1>
       <p>Build a paper library and find passages you can trace to the source.</p>
       <p id="local-mode-warning">Trusted local mode is for one researcher on a private loopback connection.</p>
+      <p id="hosted-mode-warning" hidden>Temporary workspace with six synthetic papers. Export your work before this 45-minute session expires or the service restarts. PDF uploads and external providers are disabled.</p>
       <p id="workspace-account-error" role="status" hidden></p>
     </div>
     <nav class="stage-nav" aria-label="Research stages">
@@ -79,6 +80,16 @@
         </section>
         <section id="discovery-panel" data-research-stage="literature" aria-labelledby="discovery-panel-title" hidden>
           <h3 id="discovery-panel-title">Discover literature</h3>
+          <section id="sample-catalog" hidden aria-labelledby="sample-catalog-title">
+            <h4 id="sample-catalog-title">Search the sample catalog</h4>
+            <form id="sample-catalog-search">
+              <label for="sample-catalog-query">Topic or keyword</label>
+              <input id="sample-catalog-query" type="search" maxlength="160" required>
+              <button type="submit">Find sample papers</button>
+            </form>
+            <p id="sample-catalog-status" role="status"></p>
+            <ul id="sample-catalog-results" class="matches"></ul>
+          </section>
           <details id="literature-discovery">
             <summary>Academic literature discovery</summary>
             <p id="discovery-status" role="status"></p>
@@ -164,7 +175,7 @@
           <form id="answer-form">
             <label for="research-question">Question</label>
             <input id="research-question" type="text" maxlength="500" required>
-            <label><input id="answer-consent" type="checkbox"> Allow sending the question and excerpts from selected papers for drafting and configured verification</label>
+            <label id="answer-consent-label"><input id="answer-consent" type="checkbox"> Allow sending the question and excerpts from selected papers for drafting and configured verification</label>
             <button type="submit">Check evidence</button>
           </form>
           <p id="answer-status" role="status"></p>
@@ -188,7 +199,7 @@
         <section id="claim-comparison" data-research-stage="analysis" hidden aria-labelledby="comparison-title">
           <h3 id="comparison-title">Scientific contradiction explorer</h3>
           <div id="comparison-choices"></div>
-          <label><input id="comparison-semantic" type="checkbox"> Allow a semantic check with cited excerpts after the context checks</label>
+          <label id="comparison-semantic-label"><input id="comparison-semantic" type="checkbox"> Allow a semantic check with cited excerpts after the context checks</label>
           <div class="paper-actions">
             <button type="button" id="suggest-comparison">Find candidate pairs</button>
             <button type="button" id="comparison-history">Load comparison history</button>

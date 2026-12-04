@@ -56,7 +56,7 @@ async function browseGaps(create) {
 
 async function gapAction(id, action, scope, fields = {}) {
   const version = ++gapVersion;
-  gapStatus.textContent = action === "/challenge" ? "Searching for counterexamples…" : "Loading hypothesis evidence…";
+  gapStatus.textContent = action.endsWith("challenge") ? "Searching for counterexamples…" : "Loading hypothesis evidence…";
   try {
     const data = await gapPost(`/${id}${action}`, { paper_ids: scope, ...fields });
     if (version === gapVersion) showGap(data, scope);
@@ -105,7 +105,10 @@ function screenCandidate(hypothesis, candidate, scope) {
   const proof = node("select");
   proof.setAttribute("aria-label", `Full-text evidence ${candidate.id}`);
   proof.append(graphOption("", "Select a passage from the last evidence search"));
-  for (const passage of graphSources.filter((source) => scope.includes(source.paper_id))) {
+  const sample = candidate.discovery_record.primary.sample_evidence;
+  const available = sample ? [sample, ...graphSources.filter((source) => source.paper_id === sample.paper_id && source.id !== sample.id)]
+    : graphSources.filter((source) => scope.includes(source.paper_id));
+  for (const passage of available) {
     proof.append(graphOption(passage.id, `${passage.filename} · Page ${passage.page} · ${passage.quote.slice(0, 70)}`));
   }
   function updateProof() {
@@ -132,12 +135,16 @@ function screenCandidate(hypothesis, candidate, scope) {
 function candidateCard(hypothesis, candidate, scope) {
   const paper = candidate.discovery_record.primary;
   const item = node("li");
-  const title = node("a", paper.title);
-  title.href = paper.landing_url;
-  title.rel = "noopener noreferrer";
-  title.target = "_blank";
+  const title = paper.sample_evidence
+    ? sourceLink(paper.title, paper.sample_evidence)
+    : node("a", paper.title);
+  if (!paper.sample_evidence) {
+    title.href = paper.landing_url;
+    title.rel = "noopener noreferrer";
+    title.target = "_blank";
+  }
   const reviewed = candidate.latest_screening;
-  item.append(title, node("p", `${paper.provider} · ${paper.access === "metadata_only" ? "Metadata only" : "Abstract available"}`));
+  item.append(title, node("p", `${paper.provider} · ${paper.sample_evidence ? "Sample full text" : paper.access === "metadata_only" ? "Metadata only" : "Abstract available"}`));
   if (paper.abstract) {
     const abstract = node("details");
     abstract.append(node("summary", "Abstract for screening"), node("p", paper.abstract));
@@ -180,15 +187,20 @@ function showGap(data, scope) {
   }
   gapResult.append(details, node("h4", "Counterexample search plan"));
   const plan = node("ol");
-  plan.append(...hypothesis.search_plan.map((item) => node("li", `${item.provider} · ${item.query}`)));
+  if (hostedWorkspace) {
+    plan.append(node("li", "Search the other selected sample papers for candidate full-text passages. This does not search external indexes."));
+  } else {
+    plan.append(...hypothesis.search_plan.map((item) => node("li", `${item.provider} · ${item.query}`)));
+  }
   gapResult.append(plan);
-  const run = node("button", "Authorize and run this search");
+  const run = node("button", hostedWorkspace ? "Search selected samples" : "Authorize and run this search");
   run.type = "button";
   run.disabled = data.source_claim_review === "rejected";
   run.addEventListener("click", async () => {
     run.disabled = true;
     try {
-      await gapAction(data.id, "/challenge", scope, { allow_external: true });
+      await gapAction(data.id, hostedWorkspace ? "/sample-challenge" : "/challenge", scope,
+        hostedWorkspace ? {} : { allow_external: true });
     } finally {
       run.disabled = false;
     }

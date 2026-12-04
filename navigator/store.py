@@ -363,6 +363,10 @@ def fingerprint(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def preview_key(paper_id, page, bbox):
+    return fingerprint(json.dumps([paper_id, page, tuple(map(float, bbox))], separators=(",", ":")).encode())
+
+
 def _paper(row: sqlite3.Row) -> dict:
     return dict(row) | {"pages_without_text": json.loads(row["pages_without_text"]),
                         "ocr": json.loads(row["ocr"])}
@@ -373,8 +377,9 @@ def _passage(row: sqlite3.Row) -> dict:
 
 
 class Corpus:
-    def __init__(self, path: Path):
+    def __init__(self, path: Path, *, max_pages=None):
         self.path = path
+        self.max_pages = max_pages
 
     @contextmanager
     def connect(self):
@@ -382,6 +387,8 @@ class Corpus:
             connection.row_factory = sqlite3.Row
             connection.execute("PRAGMA foreign_keys = ON")
             connection.execute("PRAGMA secure_delete = ON")
+            if self.max_pages is not None:
+                connection.execute(f"PRAGMA max_page_count={int(self.max_pages)}")
             with connection:
                 yield connection
 

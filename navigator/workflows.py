@@ -155,7 +155,7 @@ def _valid_dependency(db, definition, identity):
 
 def _profile(provider):
     config = provider.settings
-    return fingerprint(json.dumps([config.model, config.input_rate, config.output_rate]).encode())
+    return fingerprint(json.dumps([config.provider, config.model, config.input_rate, config.output_rate]).encode())
 
 
 def _approval(db, identity):
@@ -228,7 +228,7 @@ class WorkflowQueue:
         return {"templates": [{"id": key, "label": label, "input_kind": kind,
                                "operations": [{"id": op, "label": STEPS[op]} for op in operations]}
                               for key, (label, operations, kind) in TEMPLATES.items()],
-                "provider": {"model": self.provider.settings.model, "name": "openai-research"}
+                "provider": {"model": self.provider.settings.model, "name": self.provider.settings.provider}
                 if self.provider and can_approve else None, "can_approve_external": can_approve}
 
     def create(self, request):
@@ -583,18 +583,24 @@ class WorkflowQueue:
             self._failure(job, "operation_failed")
         return True
 
-    def _work(self, stopping):
+    def _work(self, stopping, wait_for_submission):
         while not stopping.is_set():
+            if wait_for_submission:
+                self.wake.wait()
+                self.wake.clear()
+                if stopping.is_set():
+                    break
             try:
-                if self.run_one():
-                    continue
+                while not stopping.is_set() and self.run_one():
+                    pass
             except sqlite3.Error:
                 LOG.warning("The research workflow queue is temporarily unavailable.")
-            self.wake.wait(0.35)
-            self.wake.clear()
+            if not wait_for_submission:
+                self.wake.wait(0.35)
+                self.wake.clear()
 
     @contextmanager
-    def running(self, provider):
+    def running(self, provider, *, wait_for_submission=False):
         self.provider = provider
         lock_path = self.corpus.path.with_suffix(self.corpus.path.suffix + ".workflows.lock")
         lock_path.touch(mode=0o600, exist_ok=True)
@@ -602,7 +608,7 @@ class WorkflowQueue:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             self.recover()
             stopping = Event()
-            thread = Thread(target=self._work, args=(stopping,), name="rpn-workflows", daemon=True)
+            thread = Thread(target=self._work, args=(stopping, wait_for_submission), name="rpn-workflows", daemon=True)
             thread.start()
             try:
                 yield

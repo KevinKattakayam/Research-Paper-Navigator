@@ -5,10 +5,10 @@ import sqlite3
 from contextlib import asynccontextmanager
 from ipaddress import ip_address
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import TYPE_CHECKING, Annotated, Literal
 
 from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, StringConstraints
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -19,24 +19,22 @@ from navigator.claims import Relationship, ReviewDecision, extract_claims, get_g
 from navigator.comparisons import Classification, ComparisonDecision, PairMissing, candidates, compare, get_comparison, history, review
 from navigator.discovery import SearchFilters
 from navigator.discovery_http import DiscoveryError
-from navigator.discovery_service import DiscoveryService
-from navigator.gaps import GapConflict, GapMissing, GapReview, Verdict, challenge, generate, get_gap, list_gaps, review_candidate, review_gap
-from navigator.jobs import IngestionQueue, QueueFull
+from navigator.gaps import GapConflict, GapMissing, GapReview, Verdict, challenge, challenge_samples, generate, get_gap, list_gaps, review_candidate, review_gap
 from navigator.literature_api import domain_error, router as literature_router
-from navigator.pdf import (
-    MAX_PDF_BYTES, BBox, ElementKind, ExtractionMethod, InvalidPDF, OCRConfig, OCRIssue, has_pdf_header,
-)
-from navigator.pdf_process import WorkerFailure, check_worker_confinement, extract_in_worker, render_in_worker
+from navigator.pdf_types import BBox, ElementKind, ExtractionMethod, MAX_PDF_BYTES, OCRIssue
 from navigator.providers import EmbeddingSettings, OpenAIEmbeddings, ProviderBudgetExceeded, ProviderFailure, openai_transport
 from navigator.retrieval import RetrievalEngine
 from navigator.orchestration import RetrievalOptions, orchestrate
 from navigator.research_provider import ResearchProvider, ResearchSettings, responses_transport
 from navigator import experiment, impact, literature, numerical, reports, reproducibility, stress, synthesis
 from navigator.reports_api import router as report_router
-from navigator.store import Corpus, fingerprint
+from navigator.store import Corpus, fingerprint, preview_key
 from navigator.structure import build_structure
 from navigator.workflows import MissingWorkflow, WorkflowConflict, WorkflowQueue
 from navigator.workflows_api import router as workflow_router
+
+if TYPE_CHECKING:
+    from navigator.pdf import OCRConfig
 
 WEB = Path(__file__).with_name("web")
 MAX_BATCH_BYTES = 32 * 1024 * 1024
@@ -303,6 +301,8 @@ class ReproducibilityReviewRequest(ReproducibilityScope):
 
 
 def page_image(source: tuple | None) -> Response:
+    from navigator.pdf_process import render_in_worker
+
     if source is None:
         raise HTTPException(404, "Source region not found.")
     try:
@@ -317,6 +317,8 @@ def upload_name(upload: UploadFile) -> str:
 
 
 def read_pdf(upload: UploadFile) -> bytes:
+    from navigator.pdf import InvalidPDF, has_pdf_header
+
     data = upload.file.read(MAX_PDF_BYTES + 1)
     if len(data) > MAX_PDF_BYTES:
         raise InvalidPDF("The PDF exceeds the 12 MiB limit.")
@@ -346,18 +348,40 @@ def provider_limits(settings):
             "workflow_microusd": settings.workflow_microusd}
 
 
-def create_app(database_path: Path | None = None, ocr: OCRConfig | None = None, *,
+def create_app(database_path: Path | None = None, ocr: "OCRConfig | None" = None, *,
                embedding_settings: EmbeddingSettings | None = None, embedding_transport=openai_transport,
                research_settings: ResearchSettings | None = None, research_transport=responses_transport,
-               discovery_transport=None, workspace=None, allowed_hosts=None) -> FastAPI:
-    corpus = Corpus(database_path or Path(os.environ.get("RPN_DATABASE_PATH", ".rpn-data/corpus.sqlite3")))
-    queue = IngestionQueue(corpus, workspace)
+               discovery_transport=None, workspace=None, allowed_hosts=None,
+               hosted_previews=None, hosted_origin=None) -> FastAPI:
+    corpus = Corpus(database_path or Path(os.environ.get("RPN_DATABASE_PATH", ".rpn-data/corpus.sqlite3")),
+                    max_pages=2048 if hosted_previews is not None else None)
+    hosted = hosted_previews is not None
+    if not hosted:
+        from navigator.discovery_service import DiscoveryService
+        from navigator.jobs import IngestionQueue, QueueFull
+        from navigator.pdf import InvalidPDF, OCRConfig
+        from navigator.pdf_process import WorkerFailure, check_worker_confinement, extract_in_worker
+
+        queue = IngestionQueue(corpus, workspace)
     workflows = WorkflowQueue(corpus, workspace)
     prefix = f"RPN_WORKSPACE_{workspace.workspace_id.upper()}_" if workspace else "RPN_"
     authorize = workspace.require_owner if workspace else None
 
     def external_permitted():
         return not workspace or workspace.allows(ACTOR.get(), owner=True)
+
+    def sample_preview(source):
+        if source is None:
+            raise HTTPException(404, "Source region not found.")
+        if not hosted:
+            return page_image(source)
+        # The hosted snapshot stores the paper ID in place of PDF bytes.
+        data, page, bbox = source
+        key = preview_key(data.decode("ascii"), page, bbox)
+        png = hosted_previews.get(key)
+        if png is None:
+            raise HTTPException(404, "An image for this sample region is unavailable.")
+        return Response(png, media_type="image/png")
 
     def discovery_service():
         if app.state.discovery is None:
@@ -366,6 +390,15 @@ def create_app(database_path: Path | None = None, ocr: OCRConfig | None = None, 
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        if hosted:
+            corpus.ready()
+            app.state.retrieval = app.state.research = app.state.discovery = None
+            app.state.retrieval_error = "Hosted workspace: adaptive lexical search is available. External embeddings are off."
+            app.state.research_error = "Hosted workspace: evidence-only answers. External models are off."
+            app.state.discovery_error = "External discovery is off. Add sample papers to a systematic review."
+            with workflows.running(None, wait_for_submission=True):
+                yield
+            return
         check_worker_confinement()
         config = ocr
         if config is None and (language := os.environ.get(prefix + "OCR_LANGUAGE")):
@@ -408,13 +441,13 @@ def create_app(database_path: Path | None = None, ocr: OCRConfig | None = None, 
             yield
 
     app = FastAPI(title="Research Paper Navigator", version="0.1.0", lifespan=lifespan,
-                  docs_url=None, redoc_url=None)
+                  docs_url=None, redoc_url=None, openapi_url=None if hosted else "/openapi.json")
     app.add_exception_handler(literature.MissingReview, domain_error(404))
     app.add_exception_handler(literature.ReviewConflict, domain_error(409))
     app.include_router(literature_router(corpus, discovery_service))
     app.add_exception_handler(MissingWorkflow, domain_error(404))
     app.add_exception_handler(WorkflowConflict, domain_error(409))
-    app.include_router(workflow_router(workflows))
+    app.include_router(workflow_router(workflows, offline_only=hosted))
     app.add_exception_handler(reports.MissingReport, domain_error(404))
     app.add_exception_handler(reports.ReportConflict, domain_error(409))
     app.add_exception_handler(WorkspacePermission, domain_error(403))
@@ -425,14 +458,23 @@ def create_app(database_path: Path | None = None, ocr: OCRConfig | None = None, 
         response = discovery_failure(exc)
         return JSONResponse({"detail": response.detail}, status_code=response.status_code)
 
-    @app.exception_handler(QueueFull)
-    async def queue_exception(_request, _exc):
-        return JSONResponse({"detail": "The ingestion queue is full."}, status_code=429)
+    if not hosted:
+        @app.exception_handler(QueueFull)
+        async def queue_exception(_request, _exc):
+            return JSONResponse({"detail": "The ingestion queue is full."}, status_code=429)
+
+    if hosted:
+        @app.exception_handler(sqlite3.OperationalError)
+        async def hosted_storage_error(_request, exc):
+            if exc.sqlite_errorcode == sqlite3.SQLITE_FULL:
+                return JSONResponse({"detail": "Temporary workspace storage is full. Export your work and start a new workspace."},
+                                    status_code=507)
+            raise exc
 
     @app.middleware("http")
     async def local_request_policy(request: Request, call_next):
         origin = request.headers.get("origin")
-        if request.method in {"POST", "DELETE"} and origin and origin != f"{request.url.scheme}://{request.url.netloc}":
+        if request.method in {"POST", "DELETE"} and origin and origin != (hosted_origin or f"{request.url.scheme}://{request.url.netloc}"):
             return JSONResponse({"detail": "Request origin is not allowed."}, status_code=403)
         if request.method == "POST":
             length = request.headers.get("content-length")
@@ -454,6 +496,9 @@ def create_app(database_path: Path | None = None, ocr: OCRConfig | None = None, 
 
     @app.get("/", include_in_schema=False)
     def index():
+        if hosted:
+            return HTMLResponse((WEB / "index.html").read_text(encoding="utf-8").replace(
+                '<body>', '<body data-hosted-workspace>'))
         return FileResponse(WEB / "index.html")
 
     app.mount("/assets", StaticFiles(directory=WEB / "assets"), name="assets")
@@ -475,65 +520,67 @@ def create_app(database_path: Path | None = None, ocr: OCRConfig | None = None, 
                offset: Annotated[int, Query(ge=0, le=1_000_000)] = 0):
         return corpus.list_papers(limit, offset)
 
-    @app.post("/api/papers", response_model=list[ImportResult])
-    def import_papers(files: Annotated[list[UploadFile], File()]):
-        if not 1 <= len(files) <= MAX_BATCH_FILES:
-            raise HTTPException(422, f"Upload between 1 and {MAX_BATCH_FILES} PDFs per batch.")
-        results = []
-        for upload in files:
-            filename = upload_name(upload)
-            try:
-                data = read_pdf(upload)
-                paper_id = fingerprint(data)
-                existing = corpus.get_paper(paper_id)
-                if existing is not None:
-                    results.append(ImportResult(filename=filename, status="duplicate", paper=existing))
-                    continue
-                inserted = corpus.save(paper_id, filename, data, extract_in_worker(data, app.state.ocr))
-                stored = corpus.get_paper(paper_id)
-                if stored is None:
-                    results.append(ImportResult(filename=filename, status="rejected",
-                                                error="Paper was removed during import. Retry the upload."))
-                    continue
-                results.append(ImportResult(filename=filename, status="imported" if inserted else "duplicate",
-                                            paper=stored))
-            except (InvalidPDF, WorkerFailure) as exc:
-                results.append(ImportResult(filename=filename, status="rejected", error=str(exc)))
-        return results
+    if not hosted:
+        @app.post("/api/papers", response_model=list[ImportResult])
+        def import_papers(files: Annotated[list[UploadFile], File()]):
+            if not 1 <= len(files) <= MAX_BATCH_FILES:
+                raise HTTPException(422, f"Upload between 1 and {MAX_BATCH_FILES} PDFs per batch.")
+            results = []
+            for upload in files:
+                filename = upload_name(upload)
+                try:
+                    data = read_pdf(upload)
+                    paper_id = fingerprint(data)
+                    existing = corpus.get_paper(paper_id)
+                    if existing is not None:
+                        results.append(ImportResult(filename=filename, status="duplicate", paper=existing))
+                        continue
+                    inserted = corpus.save(paper_id, filename, data, extract_in_worker(data, app.state.ocr))
+                    stored = corpus.get_paper(paper_id)
+                    if stored is None:
+                        results.append(ImportResult(filename=filename, status="rejected",
+                                                    error="Paper was removed during import. Retry the upload."))
+                        continue
+                    results.append(ImportResult(filename=filename, status="imported" if inserted else "duplicate",
+                                                paper=stored))
+                except (InvalidPDF, WorkerFailure) as exc:
+                    results.append(ImportResult(filename=filename, status="rejected", error=str(exc)))
+            return results
 
-    @app.post("/api/ingestion/jobs", response_model=list[JobSubmission], status_code=202)
-    def submit_jobs(files: Annotated[list[UploadFile], File()]):
-        if not 1 <= len(files) <= MAX_BATCH_FILES:
-            raise HTTPException(422, f"Upload between 1 and {MAX_BATCH_FILES} PDFs per batch.")
-        results = []
-        for upload in files:
-            filename = upload_name(upload)
-            try:
-                results.append(JobSubmission(filename=filename, job=queue.submit(filename, read_pdf(upload))))
-            except (InvalidPDF, QueueFull) as exc:
-                results.append(JobSubmission(filename=filename, error=str(exc)))
-        return results
+        @app.post("/api/ingestion/jobs", response_model=list[JobSubmission], status_code=202)
+        def submit_jobs(files: Annotated[list[UploadFile], File()]):
+            if not 1 <= len(files) <= MAX_BATCH_FILES:
+                raise HTTPException(422, f"Upload between 1 and {MAX_BATCH_FILES} PDFs per batch.")
+            results = []
+            for upload in files:
+                filename = upload_name(upload)
+                try:
+                    results.append(JobSubmission(filename=filename, job=queue.submit(filename, read_pdf(upload))))
+                except (InvalidPDF, QueueFull) as exc:
+                    results.append(JobSubmission(filename=filename, error=str(exc)))
+            return results
 
     @app.get("/api/ingestion/jobs", response_model=list[JobStatus])
     def list_jobs(limit: Annotated[int, Query(ge=1, le=100)] = 20,
                   offset: Annotated[int, Query(ge=0, le=1_000_000)] = 0):
-        return queue.list(limit, offset)
+        return [] if hosted else queue.list(limit, offset)
 
-    @app.get("/api/ingestion/jobs/{job_id}", response_model=JobStatus)
-    def job_status(job_id: JobID):
-        job = queue.get(job_id)
-        if job is None:
-            raise HTTPException(404, "Ingestion job not found.")
-        return job
+    if not hosted:
+        @app.get("/api/ingestion/jobs/{job_id}", response_model=JobStatus)
+        def job_status(job_id: JobID):
+            job = queue.get(job_id)
+            if job is None:
+                raise HTTPException(404, "Ingestion job not found.")
+            return job
 
-    @app.delete("/api/ingestion/jobs/{job_id}", response_model=JobStatus)
-    def cancel_job(job_id: JobID):
-        job = queue.cancel(job_id)
-        if job is None:
-            raise HTTPException(404, "Ingestion job not found.")
-        if job["status"] != "cancelled":
-            raise HTTPException(409, "This ingestion job has already finished.")
-        return job
+        @app.delete("/api/ingestion/jobs/{job_id}", response_model=JobStatus)
+        def cancel_job(job_id: JobID):
+            job = queue.cancel(job_id)
+            if job is None:
+                raise HTTPException(404, "Ingestion job not found.")
+            if job["status"] != "cancelled":
+                raise HTTPException(409, "This ingestion job has already finished.")
+            return job
 
     @app.get("/api/papers/{paper_id}/structure")
     def paper_structure(paper_id: PaperID):
@@ -545,18 +592,19 @@ def create_app(database_path: Path | None = None, ocr: OCRConfig | None = None, 
     @app.get("/api/papers/{paper_id}/tables/{index}/page.png", response_class=Response,
              responses={200: {"content": {"image/png": {}}}})
     def table_preview(paper_id: PaperID, index: Annotated[int, Field(ge=1, le=4000)]):
-        return page_image(corpus.table_source(paper_id, index))
+        return sample_preview(corpus.table_source(paper_id, index))
 
     @app.get("/api/papers/{paper_id}/images/{page}/{index}/page.png", response_class=Response,
              responses={200: {"content": {"image/png": {}}}})
     def image_preview(paper_id: PaperID, page: Annotated[int, Field(ge=1, le=250)],
                       index: Annotated[int, Field(ge=1, le=500)]):
-        return page_image(corpus.image_source(paper_id, page, index))
+        return sample_preview(corpus.image_source(paper_id, page, index))
 
-    @app.delete("/api/papers/{paper_id}", status_code=204)
-    def delete_paper(paper_id: PaperID):
-        if not corpus.delete(paper_id):
-            raise HTTPException(404, "Paper not found.")
+    if not hosted:
+        @app.delete("/api/papers/{paper_id}", status_code=204)
+        def delete_paper(paper_id: PaperID):
+            if not corpus.delete(paper_id):
+                raise HTTPException(404, "Paper not found.")
 
     @app.post("/api/evidence/search", response_model=EvidenceResponse)
     def search(query: EvidenceQuery):
@@ -627,7 +675,7 @@ def create_app(database_path: Path | None = None, ocr: OCRConfig | None = None, 
         provider = app.state.research
         if provider is None:
             return {"status": "configuration_required", "detail": app.state.research_error}
-        return {"status": "configured", "model": provider.settings.model, "daily_usage": provider.usage(),
+        return {"status": "configured", "provider": provider.settings.provider, "model": provider.settings.model, "daily_usage": provider.usage(),
                 "limits": provider_limits(provider.settings)}
 
     @app.post("/api/retrieval/orchestrate", response_model=OrchestrationResponse)
@@ -748,37 +796,46 @@ def create_app(database_path: Path | None = None, ocr: OCRConfig | None = None, 
         except DiscoveryError as exc:
             raise discovery_failure(exc) from exc
 
-    @app.post("/api/discovery/import", status_code=202, response_model=JobStatus)
-    def discovery_import(request: PreprintImportRequest):
-        try:
-            return discovery_service().queue_preprint(request.arxiv_id)
-        except QueueFull as exc:
-            raise HTTPException(429, "The ingestion queue is full.") from exc
-        except DiscoveryError as exc:
-            raise discovery_failure(exc) from exc
+    if not hosted:
+        @app.post("/api/discovery/import", status_code=202, response_model=JobStatus)
+        def discovery_import(request: PreprintImportRequest):
+            try:
+                return discovery_service().queue_preprint(request.arxiv_id)
+            except QueueFull as exc:
+                raise HTTPException(429, "The ingestion queue is full.") from exc
+            except DiscoveryError as exc:
+                raise discovery_failure(exc) from exc
 
-    @app.get("/api/discovery/history")
-    def discovery_history(limit: Annotated[int, Query(ge=1, le=30)] = 10, saved: bool = False):
-        return DiscoveryService(corpus, queue).history(limit, saved)
+        @app.get("/api/discovery/history")
+        def discovery_history(limit: Annotated[int, Query(ge=1, le=30)] = 10, saved: bool = False):
+            return DiscoveryService(corpus, queue).history(limit, saved)
 
-    @app.get("/api/discovery/history/{history_id}")
-    def discovery_history_entry(history_id: int):
-        rows = DiscoveryService(corpus, queue).history(1, history_id=history_id)
-        if not rows:
-            raise HTTPException(404, "Discovery run not found.")
-        return rows[0]
+        @app.get("/api/discovery/history/{history_id}")
+        def discovery_history_entry(history_id: int):
+            rows = DiscoveryService(corpus, queue).history(1, history_id=history_id)
+            if not rows:
+                raise HTTPException(404, "Discovery run not found.")
+            return rows[0]
 
-    @app.post("/api/discovery/history/{history_id}/save")
-    def discovery_save(history_id: int, request: SaveStrategyRequest):
-        if not request.name.strip():
-            raise HTTPException(422, "Give the strategy a name.")
-        try:
-            saved = DiscoveryService(corpus, queue).save_strategy(history_id, request.name.strip())
-        except DiscoveryError as exc:
-            raise discovery_failure(exc) from exc
-        if not saved:
-            raise HTTPException(404, "Search run not found.")
-        return {"history_id": history_id, "strategy": request.name.strip()}
+        @app.post("/api/discovery/history/{history_id}/save")
+        def discovery_save(history_id: int, request: SaveStrategyRequest):
+            if not request.name.strip():
+                raise HTTPException(422, "Give the strategy a name.")
+            try:
+                saved = DiscoveryService(corpus, queue).save_strategy(history_id, request.name.strip())
+            except DiscoveryError as exc:
+                raise discovery_failure(exc) from exc
+            if not saved:
+                raise HTTPException(404, "Search run not found.")
+            return {"history_id": history_id, "strategy": request.name.strip()}
+
+    if hosted:
+        @app.post("/api/research/gaps/{gap_id}/sample-challenge", status_code=201)
+        def sample_challenge(gap_id: PaperID, request: GraphScope):
+            try:
+                return challenge_samples(corpus, gap_id, request.paper_ids)
+            except (GapMissing, GapConflict) as exc:
+                raise gap_failure(exc) from exc
 
     @app.post("/api/research/gaps/generate", status_code=201)
     def generate_gap_proposals(request: GraphScope):
@@ -876,7 +933,7 @@ def create_app(database_path: Path | None = None, ocr: OCRConfig | None = None, 
              responses={200: {"content": {"image/png": {}}}})
     def calculation_cell_preview(cell_id: Annotated[str, StringConstraints(max_length=96)]):
         try:
-            return page_image(numerical.cell_preview(corpus, cell_id))
+            return sample_preview(numerical.cell_preview(corpus, cell_id))
         except numerical.MissingNumberSource as exc:
             raise HTTPException(404, str(exc)) from exc
 
@@ -989,7 +1046,7 @@ def create_app(database_path: Path | None = None, ocr: OCRConfig | None = None, 
     @app.get("/api/evidence/{passage_id}/page.png", response_class=Response,
              responses={200: {"content": {"image/png": {}}}})
     def source_preview(passage_id: PassageID):
-        return page_image(corpus.source_for_passage(passage_id))
+        return sample_preview(corpus.source_for_passage(passage_id))
 
     return app
 
@@ -1012,4 +1069,9 @@ def deployment_app():
     raise RuntimeError("Set RPN_MODE to local or configure authenticated mode explicitly.")
 
 
-app = deployment_app()
+def __getattr__(name):
+    if name == "app":
+        application = deployment_app()
+        globals()[name] = application
+        return application
+    raise AttributeError(name)

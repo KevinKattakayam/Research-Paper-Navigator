@@ -6,10 +6,10 @@ WORKDIR /app
 COPY --chmod=644 requirements.lock ./
 RUN python -m pip install --no-cache-dir --only-binary=:all: -r requirements.lock
 COPY navigator/ navigator/
-RUN python -m navigator.demo_seed /snapshot \
+RUN python -m navigator.demo_seed --workspace /snapshot \
     && sed '/^pymupdf==/d' requirements.lock > /render-requirements.lock \
-    && rm navigator/api.py navigator/demo_seed.py navigator/discovery_http.py navigator/discovery_service.py \
-          navigator/jobs.py navigator/layout.py navigator/pdf.py navigator/pdf_confinement.py \
+    && rm navigator/demo_seed.py navigator/discovery_service.py \
+          navigator/jobs.py navigator/pdf.py navigator/pdf_confinement.py \
           navigator/pdf_process.py navigator/pdf_worker.py \
     && chmod -R a+rX /snapshot navigator
 
@@ -25,4 +25,4 @@ COPY --from=fixture /app/navigator navigator/
 COPY --from=fixture /snapshot /snapshot/
 USER navigator
 EXPOSE 10000
-CMD ["python", "-m", "navigator.render_demo", "--snapshot", "/snapshot"]
+CMD ["python", "-m", "navigator.render_workspace", "--snapshot", "/snapshot"]

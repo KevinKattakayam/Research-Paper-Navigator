@@ -2,12 +2,12 @@
 
 from typing import Literal
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, HTTPException, Query
 
 from navigator.workflows import Action, Definition, RunID, Scope
 
 
-def router(queue):
+def router(queue, *, offline_only=False):
     api = APIRouter(prefix="/api/workflows")
 
     @api.get("/templates")
@@ -20,6 +20,8 @@ def router(queue):
 
     @api.post("", status_code=201)
     def create(request: Definition):
+        if offline_only and request.refine_with_api:
+            raise HTTPException(422, "External refinement is disabled in hosted workspaces.")
         return queue.create(request)
 
     @api.post("/{identity}/inspect")

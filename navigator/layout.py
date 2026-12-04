@@ -1,9 +1,13 @@
 """Bounded native PDF layout extraction. Geometry uses unrotated PyMuPDF points."""
 
-import math
+from __future__ import annotations
 
-import pymupdf
+import math
+from typing import TYPE_CHECKING
 from pydantic import BaseModel, Field
+
+if TYPE_CHECKING:
+    import pymupdf
 
 Box = tuple[float, float, float, float]
 MAX_GRID_PAGES = 40

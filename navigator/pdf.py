@@ -5,13 +5,12 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 from threading import Lock
-from typing import Literal
 
 import pymupdf
 
 from navigator.layout import Layout, extract_layout
+from navigator.pdf_types import BBox, ElementKind, ExtractionMethod, MAX_PDF_BYTES, OCRIssue
 
-MAX_PDF_BYTES = 12 * 1024 * 1024
 MAX_PAGES = 250
 MAX_TEXT_CHARS = 2_000_000
 MAX_PASSAGES = 10_000
@@ -22,10 +21,6 @@ MAX_OCR_EDGE = 4096
 PARSER_VERSION = "1"
 OCR_PARSER_VERSION = "2"
 PDF_LOCK = Lock()  # PyMuPDF does not support concurrent threads.
-BBox = tuple[float, float, float, float]
-ElementKind = Literal["text", "heading", "figure_caption", "table_caption"]
-ExtractionMethod = Literal["native", "ocr"]
-OCRIssue = Literal["page_budget", "page_dimensions", "recognition_failed"]
 
 HEADINGS = re.compile(
     r"(?:\d+(?:\.\d+)*\.?\s+)?(?:abstract|introduction|background|related work|"

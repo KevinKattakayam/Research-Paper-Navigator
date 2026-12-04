@@ -257,6 +257,39 @@ def challenge(corpus, discovery, identity, scope):
     return get_gap(corpus, identity, scope)
 
 
+def challenge_samples(corpus, identity, scope):
+    """Search other selected full-text samples and record their exact candidate passages."""
+    with corpus.connect() as db:
+        db.execute("BEGIN IMMEDIATE")
+        gap = _gap(db, identity, scope)
+        if gap["source_claim_review"] == "rejected":
+            raise GapConflict("The source claim has been rejected.")
+        if db.execute("SELECT count(*) FROM gap_search_runs WHERE gap_id=?", (identity,)).fetchone()[0] >= MAX_RUNS:
+            raise GapConflict("The hypothesis reached its search-run budget.")
+        source_paper = gap["passage_id"].partition(".")[0]
+        proposal = json.loads(gap["hypothesis"])
+        query = " ".join(proposal["domain_terms"])
+        matches = corpus.search(query, sorted(set(scope) - {source_paper}), None, LIMIT, connection=db)
+        candidates = {}
+        for passage in matches:
+            paper_id = passage["paper_id"]
+            title, = db.execute("SELECT title FROM papers WHERE id=?", (paper_id,)).fetchone()
+            record = {"primary": {"title": title, "provider": "Selected sample corpus", "access": "local_full_text",
+                                  "sample_evidence": passage}, "sources": []}
+            overlap = sorted(set(_terms(passage["quote"])) & set(proposal["domain_terms"]))
+            candidates.setdefault(paper_id, (json.dumps(record), json.dumps(overlap)))
+        audit = [{"provider": "Selected sample corpus", "query": query, "provider_outcomes": [{"status": "ok"}],
+                  "returned_groups": len(candidates), "has_more": False}]
+        run_id = db.execute("INSERT INTO gap_search_runs(gap_id,status,searches,started_at) VALUES(?,'searched',?,?)",
+                            (identity, json.dumps(audit), int(time()))).lastrowid
+        db.executemany(
+            """INSERT INTO gap_counterexamples(run_id,discovery_record,matched_terms,screening_hint)
+               VALUES(?,?,?,'requires_full_text_review')""",
+            [(run_id, record, terms) for record, terms in candidates.values()],
+        )
+    return get_gap(corpus, identity, scope)
+
+
 def review_candidate(corpus, gap_id, scope, candidate_id, verdict, note, passage_id=None):
     requires_proof = verdict in {"direct_counterexample", "partial_counterexample"}
     with corpus.connect() as db:
@@ -269,14 +302,21 @@ def review_candidate(corpus, gap_id, scope, candidate_id, verdict, note, passage
         if not candidate:
             raise GapMissing("The candidate was not found in this hypothesis.")
         if requires_proof:
-            arxiv = {item["pdf_id"] for item in json.loads(candidate["discovery_record"])["sources"] if item["pdf_id"]}
-            evidence = db.execute(
-                """SELECT d.arxiv_id, p.paper_id FROM passages p JOIN ingestion_jobs j ON p.paper_id=j.paper_id
-                   JOIN discovery_imports d ON d.job_id=j.id WHERE p.id=?
-                   AND j.status IN ('completed','partially_completed')""", (passage_id,),
-            ).fetchall()
-            if not any(row["arxiv_id"] in arxiv and row["paper_id"] in scope for row in evidence):
-                raise ValueError("Direct and partial counterexamples require selected evidence from that candidate's verified preprint import.")
+            record = json.loads(candidate["discovery_record"])
+            sample = record["primary"].get("sample_evidence")
+            if sample:
+                evidence = db.execute("SELECT paper_id FROM passages WHERE id=?", (passage_id,)).fetchone()
+                if not evidence or evidence["paper_id"] != sample["paper_id"] or evidence["paper_id"] not in scope:
+                    raise ValueError("Select an exact passage from the candidate sample paper.")
+            else:
+                arxiv = {item["pdf_id"] for item in record["sources"] if item["pdf_id"]}
+                evidence = db.execute(
+                    """SELECT d.arxiv_id, p.paper_id FROM passages p JOIN ingestion_jobs j ON p.paper_id=j.paper_id
+                       JOIN discovery_imports d ON d.job_id=j.id WHERE p.id=?
+                       AND j.status IN ('completed','partially_completed')""", (passage_id,),
+                ).fetchall()
+                if not any(row["arxiv_id"] in arxiv and row["paper_id"] in scope for row in evidence):
+                    raise ValueError("Direct and partial counterexamples require selected evidence from that candidate's verified preprint import.")
         elif passage_id:
             raise ValueError("Set a full-text passage only for a direct or partial counterexample.")
         db.execute("INSERT INTO gap_screening_reviews(candidate_id,verdict,note,passage_id) VALUES(?,?,?,?)",

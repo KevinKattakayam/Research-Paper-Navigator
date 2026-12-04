@@ -26,6 +26,7 @@ function sourceButton(id, label) {
       byId("highlight").src = route(`evidence/${encodeURIComponent(id)}/page.png`);
       const figure = byId("citation");
       figure.hidden = false;
+      document.dispatchEvent(new Event("rpn-guest-citation"));
       figure.tabIndex = -1;
       figure.focus();
     } catch (error) {
