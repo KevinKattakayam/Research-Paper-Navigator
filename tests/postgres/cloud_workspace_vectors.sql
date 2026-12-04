@@ -45,6 +45,7 @@ declare
     first_doc uuid := current_setting('rpn.test.first_doc')::uuid;
     second_doc uuid := current_setting('rpn.test.second_doc')::uuid;
     foreign_doc uuid := current_setting('rpn.test.foreign_doc')::uuid;
+    thread uuid;
     first_citation text;
     second_citation text;
     vector real[] := array[1::real] || array_fill(0::real,array[767]);
@@ -77,8 +78,32 @@ begin
         or has_function_privilege('anon','public.rpn_store_workspace_vector(uuid,uuid,uuid,text,real[],boolean)','execute') then
         raise exception 'invalid session or anonymous direct call was accepted';
     end if;
+    thread := public.rpn_cloud_save_research_turn(actor,session,workspace,null,
+        'What was the result?','Cited first result.',array[first_citation]);
+    if thread is null or public.rpn_cloud_save_research_turn(actor,session,workspace,thread,
+        'Can you compare?','Cited second result.',array[second_citation]) is distinct from thread then
+        raise exception 'conversation follow-up was not stored';
+    end if;
+    if (select count(*) from public.rpn_cloud_research_history(actor,session,workspace)) <> 2
+        or exists (select from public.rpn_cloud_research_history(actor,gen_random_uuid(),workspace))
+        or public.rpn_cloud_save_research_turn(actor,session,'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',thread,
+           'Invalid source scope','',array[first_citation]) is not null
+        or has_function_privilege('authenticated',
+           'public.rpn_cloud_save_research_turn(uuid,uuid,uuid,uuid,text,text,text[])','execute') then
+        raise exception 'conversation storage or scope validation failed';
+    end if;
     if not public.rpn_private_pdf_delete(actor,session,workspace,first_doc) then
         raise exception 'verified source PDF did not delete';
+    end if;
+    if (select array_agg(t.answer) from public.rpn_cloud_research_history(actor,session,workspace) t)
+        is distinct from array['Cited second result.'] then
+        raise exception 'source deletion retained a cited answer';
+    end if;
+    if not public.rpn_cloud_delete_research_thread(actor,session,workspace,thread) then
+        raise exception 'conversation deletion failed';
+    end if;
+    if exists (select from public.rpn_cloud_research_history(actor,session,workspace)) then
+        raise exception 'conversation deletion retained answers';
     end if;
     if exists (select from public.rpn_search_workspace_vectors(actor,session,workspace,vector,array[first_doc])) then
         raise exception 'document deletion retained an external vector: paper rows %, vector rows %',

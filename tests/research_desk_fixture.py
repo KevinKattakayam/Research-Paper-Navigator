@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from runpy import run_path
 from types import SimpleNamespace
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from navigator.cloud_web import create_cloud_app
 from navigator.cloud_workspaces import ResearchPaper, SearchCitation
@@ -22,6 +22,21 @@ def create_app(origin, png=PNG_FIXTURE):
     first = fixture["PAPER"]
     second = UUID(int=11)
     workspaces = fixture["Workspaces"]()
+    history = []
+
+    def conversation(operation, actor, workspace, **fields):
+        assert actor.user == "owner-token" and workspace == root
+        if operation == "history":
+            return history
+        if operation == "delete":
+            history[:] = [row for row in history if row["thread_id"] != fields["target"]]
+            return True
+        thread = fields["parent_thread"] or str(uuid4())
+        history.insert(0, {"thread_id": thread, "question": fields["question_text"],
+                           "answer": fields["answer_text"], "citation_ids": fields["sources"]})
+        return thread
+
+    pdfs.research_conversation = conversation
     papers = [
         ResearchPaper(id=digest * 64, document_id=document, title=title, filename="document.pdf",
                       authors=authors, doi=None, page_count=2, provenance="server_verified",
@@ -62,4 +77,4 @@ def create_app(origin, png=PNG_FIXTURE):
 
     return create_cloud_app(fixture["Auth"](), workspaces, pdfs, origin=origin, lexical_enabled=True,
                             research_desk=True, preview_interpreter=Path("/fixture/python"),
-                            discovery=SimpleNamespace(search=discovery))
+                            discovery=SimpleNamespace(search=discovery), conversations_enabled=True)
