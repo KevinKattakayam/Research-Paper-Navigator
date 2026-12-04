@@ -1,0 +1,464 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Research Paper Navigator</title>
+  <link rel="stylesheet" href="/assets/workspace.css">
+  <script src="/assets/workspace.js" defer></script>
+  <script src="/assets/claim-graph.js" defer></script>
+  <script src="/assets/claim-comparison.js" defer></script>
+  <script src="/assets/discovery.js" defer></script>
+  <script src="/assets/research-gaps.js" defer></script>
+  <script src="/assets/reproducibility.js" defer></script>
+  <script src="/assets/numerical.js" defer></script>
+  <script src="/assets/synthesis.js" defer></script>
+  <script src="/assets/stress.js" defer></script>
+  <script src="/assets/experiment.js" defer></script>
+  <script src="/assets/impact.js" defer></script>
+  <script src="/assets/literature.js" defer></script>
+  <script src="/assets/workflows.js" defer></script>
+  <script src="/assets/reports.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <a href="/">Research Paper Navigator</a>
+    <span id="workspace-mode">Trusted local workspace</span>
+    <button id="workspace-sign-out" type="button" hidden>Sign out</button>
+  </header>
+  <a class="skip-link" href="#workspace-stage-title">Skip to research tools</a>
+  <main>
+    <div class="intro">
+      <h1>Evidence workspace</h1>
+      <p>Build a paper library and find passages you can trace to the source.</p>
+      <p id="local-mode-warning">Trusted local mode is for one researcher on a private loopback connection.</p>
+      <p id="hosted-mode-warning" hidden>Temporary workspace with six synthetic papers. Export your work before this 45-minute session expires or the service restarts. PDF uploads and external providers are disabled.</p>
+      <p id="workspace-account-error" role="status" hidden></p>
+    </div>
+    <nav class="stage-nav" aria-label="Research stages">
+      <a href="#stage-overview" data-stage-link="overview">Overview</a>
+      <a href="#stage-literature" data-stage-link="literature">Literature</a>
+      <a href="#stage-analysis" data-stage-link="analysis">Scientific analysis</a>
+      <a href="#stage-design" data-stage-link="design">Research design</a>
+      <a href="#stage-outputs" data-stage-link="outputs">Research outputs</a>
+      <a href="#stage-settings" data-stage-link="settings">Settings</a>
+    </nav>
+    <div class="workspace">
+      <aside class="panel" aria-labelledby="library-title">
+        <h2 id="library-title">Paper library</h2>
+        <form id="upload-form">
+          <label for="pdfs">PDF files</label>
+          <input id="pdfs" name="files" type="file" accept=".pdf,application/pdf" multiple required>
+          <small>Up to 4 files and 32 MiB per batch. Each PDF can be up to 12 MiB.</small>
+          <div class="paper-actions">
+            <button type="submit" value="synchronous">Import PDFs</button>
+            <button type="submit" value="background">Queue PDFs</button>
+          </div>
+        </form>
+        <p role="status" id="library-status"></p>
+        <ul id="library" class="library"></ul>
+        <nav id="pagination" aria-label="Paper library pages" hidden>
+          <button id="previous" type="button">Previous</button>
+          <button id="next" type="button">Next</button>
+        </nav>
+        <section id="ingestion" aria-labelledby="ingestion-title">
+          <h3 id="ingestion-title">Ingestion jobs</h3>
+          <button type="button" id="refresh-jobs">Refresh jobs</button>
+          <p role="status" id="job-status"></p>
+          <ul id="jobs" class="library"></ul>
+        </section>
+      </aside>
+      <section class="panel research-content" aria-labelledby="workspace-stage-title">
+        <h2 id="workspace-stage-title" tabindex="-1">Overview</h2>
+        <nav class="feature-nav" id="research-tools" aria-label="Tools in this stage" hidden></nav>
+        <section id="workspace-overview" data-research-stage="overview" aria-labelledby="overview-title">
+          <h3 id="overview-title">Workspace activity</h3>
+          <p id="overview-selection">No papers selected.</p>
+          <p id="overview-jobs" role="status">Loading ingestion activity…</p>
+          <h3>Recently added papers</h3>
+          <ul class="library" id="overview-papers"></ul>
+        </section>
+        <section id="discovery-panel" data-research-stage="literature" aria-labelledby="discovery-panel-title" hidden>
+          <h3 id="discovery-panel-title">Discover literature</h3>
+          <section id="sample-catalog" hidden aria-labelledby="sample-catalog-title">
+            <h4 id="sample-catalog-title">Search the sample catalog</h4>
+            <form id="sample-catalog-search">
+              <label for="sample-catalog-query">Topic or keyword</label>
+              <input id="sample-catalog-query" type="search" maxlength="160" required>
+              <button type="submit">Find sample papers</button>
+            </form>
+            <p id="sample-catalog-status" role="status"></p>
+            <ul id="sample-catalog-results" class="matches"></ul>
+          </section>
+          <details id="literature-discovery">
+            <summary>Academic literature discovery</summary>
+            <p id="discovery-status" role="status"></p>
+            <div id="discovery-actions" hidden>
+              <form id="discovery-search">
+                <label for="discovery-query">Academic keywords</label><input id="discovery-query" maxlength="300">
+                <label for="discovery-title">Publication title</label><input id="discovery-title" maxlength="160">
+                <label for="discovery-author">Publication author</label><input id="discovery-author" maxlength="120">
+                <label for="discovery-venue">Publication venue</label><input id="discovery-venue" maxlength="120">
+                <label for="discovery-topic">Topic or arXiv category</label><input id="discovery-topic" maxlength="120">
+                <label for="discovery-start">From year</label><input id="discovery-start" type="number" min="1600" max="2100">
+                <label for="discovery-end">To year</label><input id="discovery-end" type="number" min="1600" max="2100">
+                <label><input id="discovery-open" type="checkbox"> Public preprints only</label>
+                <fieldset id="discovery-providers"><legend>Metadata providers</legend>
+                  <label><input type="checkbox" value="crossref" checked> Crossref</label>
+                  <label><input type="checkbox" value="arxiv" checked> arXiv</label>
+                </fieldset>
+                <label><input id="discovery-consent" type="checkbox"> Allow sending my search or DOI to the selected metadata providers</label>
+                <button type="submit">Search literature</button>
+              </form>
+              <form id="discovery-resolve">
+                <label for="discovery-doi">Look up DOI</label><input id="discovery-doi" maxlength="500" required>
+                <button type="submit">Resolve DOI</button>
+              </form>
+              <div class="paper-actions">
+                <button type="button" id="discovery-history">Load search history</button>
+                <button type="button" id="discovery-saved">Load saved strategies</button>
+              </div>
+            </div>
+            <ol class="matches" id="discovery-results"></ol>
+            <div class="paper-actions" id="discovery-pagination" hidden>
+              <button type="button" id="discovery-prev">Previous literature page</button>
+              <button type="button" id="discovery-next">Next literature page</button>
+            </div>
+            <form id="discovery-save" hidden>
+              <label for="discovery-name">Search strategy name</label>
+              <input id="discovery-name" maxlength="100" required>
+              <button type="submit">Save strategy</button>
+            </form>
+          </details>
+        </section>
+        <section id="evidence-search" data-research-stage="analysis" aria-labelledby="search-title" hidden>
+          <h3 id="search-title">Find evidence</h3>
+          <form id="search-form">
+            <label for="query">Keywords</label>
+            <input id="query" name="query" type="search" maxlength="500" placeholder="e.g. evaluation benchmark" required>
+            <label for="scope">Search scope</label>
+            <select id="scope"><option value="all">All papers</option><option value="selected">Selected papers</option></select>
+            <label for="section-filter">Section title (optional)</label>
+            <input id="section-filter" type="text" maxlength="160">
+            <div id="semantic-controls" hidden>
+              <label for="retrieval-mode">Retrieval</label>
+              <select id="retrieval-mode">
+                <option value="lexical">Keyword search</option>
+                <option value="hybrid">Hybrid search</option>
+                <option value="dense">Semantic search</option>
+              </select>
+              <button type="button" id="index-selected">Send selected passages for indexing</button>
+            </div>
+            <label class="consent" id="external-consent-label" hidden><input id="external-consent" type="checkbox"> Allow sending selected passages or search queries to the configured provider</label>
+            <details>
+              <summary>Evidence settings</summary>
+              <label><input type="checkbox" id="adaptive"> Adapt search to the question</label>
+              <label><input type="checkbox" id="expand"> Include nearby passages from the same section</label>
+              <label><input type="checkbox" id="balance"> Balance results across papers</label>
+              <label for="title-filter">Paper title (optional)</label>
+              <input id="title-filter" type="text" maxlength="160">
+              <div id="research-controls" hidden>
+                <label><input type="checkbox" id="decompose"> Refine the query with the research API</label>
+                <label><input type="checkbox" id="rerank"> Rerank selected-paper evidence with the research API</label>
+              </div>
+              <p id="research-status" role="status"></p>
+            </details>
+            <p role="status" id="retrieval-status"></p>
+            <button type="submit">Search passages</button>
+          </form>
+          <p role="status" id="search-status">Search for keywords to see matching source passages.</p>
+          <ol class="matches" id="matches"></ol>
+          <details id="context-details" hidden><summary>Additional section context</summary><ol class="matches" id="context-matches"></ol></details>
+        </section>
+        <section id="research-answers" data-research-stage="analysis" hidden aria-labelledby="answers-title">
+          <h3 id="answers-title">Research question</h3>
+          <form id="answer-form">
+            <label for="research-question">Question</label>
+            <input id="research-question" type="text" maxlength="500" required>
+            <label id="answer-consent-label"><input id="answer-consent" type="checkbox"> Allow sending the question and excerpts from selected papers for drafting and configured verification</label>
+            <button type="submit">Check evidence</button>
+          </form>
+          <p id="answer-status" role="status"></p>
+          <div id="answer-result"></div>
+        </section>
+        <section id="claim-workspace" data-research-stage="analysis" hidden aria-labelledby="claims-title">
+          <h3 id="claims-title">Scientific claim graph</h3>
+          <form id="claim-extraction-form">
+            <fieldset id="claim-inputs"><legend>Candidate passages from the last search</legend></fieldset>
+            <label><input id="claim-consent" type="checkbox"> Allow sending the checked passages from one paper for claim extraction</label>
+            <button type="submit">Extract claim candidates</button>
+          </form>
+          <button type="button" id="load-graph">Load graph for selected papers</button>
+          <p id="graph-status" role="status"></p>
+          <div id="claim-graph"></div>
+          <div class="paper-actions" id="graph-pages" hidden>
+            <button type="button" id="graph-prev">Previous claims</button>
+            <button type="button" id="graph-next">Next claims</button>
+          </div>
+        </section>
+        <section id="claim-comparison" data-research-stage="analysis" hidden aria-labelledby="comparison-title">
+          <h3 id="comparison-title">Scientific contradiction explorer</h3>
+          <div id="comparison-choices"></div>
+          <label id="comparison-semantic-label"><input id="comparison-semantic" type="checkbox"> Allow a semantic check with cited excerpts after the context checks</label>
+          <div class="paper-actions">
+            <button type="button" id="suggest-comparison">Find candidate pairs</button>
+            <button type="button" id="comparison-history">Load comparison history</button>
+          </div>
+          <p id="comparison-status" role="status"></p>
+          <ol id="comparison-pairs" class="matches"></ol>
+          <div id="comparison-result"></div>
+        </section>
+        <section id="research-gaps" data-research-stage="design" hidden aria-labelledby="gaps-title">
+          <h3 id="gaps-title">Research gap explorer</h3>
+          <div class="paper-actions">
+            <button type="button" id="generate-gaps">Generate hypotheses from cited limitations</button>
+            <button type="button" id="load-gaps">Load hypotheses for selected papers</button>
+          </div>
+          <p id="gaps-status" role="status"></p>
+          <ol id="gap-list" class="matches"></ol>
+          <div id="gap-result"></div>
+        </section>
+        <section id="reproducibility" data-research-stage="analysis" hidden aria-labelledby="repro-title">
+          <h3 id="repro-title">Reproducibility</h3>
+          <p>Assess reporting for up to five selected papers using the text available locally.</p>
+          <details id="repro-config">
+            <summary>Configure reporting rubric</summary>
+            <label>Partial reporting credit (%) <input id="repro-partial" type="number" min="0" max="100" value="50"></label>
+            <label>Scoring denominator
+              <select id="repro-policy">
+                <option value="include_unknown">All applicable dimensions</option>
+                <option value="reviewed_only">Only human-reviewed applicable dimensions</option>
+              </select>
+            </label>
+            <div id="repro-rubric-fields"></div>
+          </details>
+          <div class="paper-actions">
+            <button type="button" id="assess-repro">Assess reproducibility</button>
+            <button type="button" id="load-repro">Load assessment history</button>
+          </div>
+          <p id="repro-status" role="status"></p>
+          <ul id="repro-history"></ul>
+          <div id="repro-results"></div>
+        </section>
+        <section id="numerical" data-research-stage="analysis" hidden aria-labelledby="numerical-title">
+          <h3 id="numerical-title" tabindex="-1">Scientific calculations</h3>
+          <p>Select papers, then search for passages or inspect a table to choose a value.</p>
+          <button type="button" id="numerical-load-sources">Refresh calculation sources</button>
+          <p id="numerical-claim-status"></p>
+          <form id="numerical-form">
+            <label>Operation <select id="numerical-operation" aria-label="Operation">
+              <option value="absolute_difference">Absolute difference</option>
+              <option value="signed_difference">Signed difference</option>
+              <option value="relative_change">Relative percentage change</option>
+              <option value="percentage_points">Percentage-point difference</option>
+              <option value="ratio">Ratio</option>
+              <option value="sample_size_difference">Sample-size difference</option>
+              <option value="convert">Convert units</option>
+              <option value="reported_interval">Read a reported confidence interval</option>
+            </select></label>
+            <fieldset><legend>Baseline or single value</legend>
+              <label>Baseline source <select id="numerical-baseline-source" aria-label="Baseline source" required></select></label>
+              <label>Baseline exact value <input id="numerical-baseline-token" maxlength="48" required></label>
+              <label>Baseline unit <select id="numerical-baseline-unit" aria-label="Baseline unit"></select></label>
+            </fieldset>
+            <fieldset id="numerical-pair"><legend>Comparison value</legend>
+              <label>Candidate source <select id="numerical-candidate-source" required></select></label>
+              <label>Candidate exact value <input id="numerical-candidate-token" maxlength="48" required></label>
+              <label>Candidate unit <select id="numerical-candidate-unit"></select></label>
+              <label>Metric direction <select id="numerical-direction">
+                <option value="unknown">Unknown or unspecified</option>
+                <option value="higher">Higher is better</option><option value="lower">Lower is better</option>
+              </select></label>
+              <label>Why are the dataset, metric, method and evaluation settings comparable?
+                <textarea id="numerical-context" maxlength="400"></textarea>
+              </label>
+            </fieldset>
+            <label id="numerical-conversion-target">Target unit <select id="numerical-target-unit" aria-label="Target unit"></select></label>
+            <button type="submit">Calculate from evidence</button>
+          </form>
+          <p id="numerical-status" role="status"></p>
+          <div id="numerical-result"></div>
+        </section>
+        <section id="synthesis" data-research-stage="analysis" hidden aria-labelledby="synthesis-title">
+          <h3 id="synthesis-title">Compare papers</h3>
+          <p>Select two to five papers to build a side-by-side evidence matrix.</p>
+          <form id="synthesis-form">
+            <details id="synthesis-options">
+              <summary>Filter and choose dimensions</summary>
+              <label>Dataset <input id="synthesis-dataset" maxlength="120"></label>
+              <label>Metric <input id="synthesis-metric" maxlength="120"></label>
+              <fieldset id="synthesis-dimensions"><legend>Matrix dimensions</legend></fieldset>
+            </details>
+            <button type="submit">Build evidence matrix</button>
+          </form>
+          <p id="synthesis-status" role="status"></p>
+          <div id="synthesis-result"></div>
+        </section>
+        <section id="conclusion-stress" data-research-stage="design" hidden aria-labelledby="stress-title">
+          <h3 id="stress-title" tabindex="-1">Conclusion stress testing</h3>
+          <p>Look for evidence that supports, challenges or qualifies a conclusion in up to eight selected papers.</p>
+          <form id="stress-form">
+            <label>Scientific conclusion <textarea id="stress-input" maxlength="500" rows="3" required></textarea></label>
+            <p id="stress-origin" hidden></p>
+            <button type="button" id="stress-clear" hidden>Write my own conclusion</button>
+            <details>
+              <summary>Search options</summary>
+              <label><input type="checkbox" id="stress-hybrid"> Use configured hybrid retrieval for the support search</label>
+              <label><input type="checkbox" id="stress-decompose"> Use configured API query refinement for the support search</label>
+              <label><input type="checkbox" id="stress-consent"> Allow sending the conclusion-derived search text to configured providers</label>
+            </details>
+            <div class="paper-actions">
+              <button type="submit">Run conclusion stress test</button>
+              <button type="button" id="stress-history-button">Load stress-test history</button>
+            </div>
+          </form>
+          <p id="stress-status" role="status"></p>
+          <ul id="stress-history"></ul>
+          <div id="stress-result"></div>
+        </section>
+        <section id="experiment-planning" data-research-stage="design" hidden aria-labelledby="experiment-title">
+          <h3 id="experiment-title" tabindex="-1">Experiment planning</h3>
+          <p>Draft a testable design from a research question or a reviewed gap. A plan records proposed work.</p>
+          <form id="experiment-new">
+            <label>Research question <textarea id="experiment-question" maxlength="900" rows="3"></textarea></label>
+            <p id="experiment-gap-context" hidden></p>
+            <button type="button" id="experiment-clear-origin" hidden>Use my own question</button>
+            <div class="paper-actions">
+              <button type="submit">Create experiment plan</button>
+              <button type="button" id="experiment-history-button">Load experiment history</button>
+            </div>
+          </form>
+          <p id="experiment-status" role="status"></p>
+          <ul id="experiment-history"></ul>
+          <div id="experiment-result"></div>
+        </section>
+        <section id="evidence-impact" data-research-stage="design" hidden aria-labelledby="impact-title">
+          <h3 id="impact-title" tabindex="-1">Evidence dependencies</h3>
+          <p>Trace the sources an artifact used or inspect what depends on it.</p>
+          <form id="impact-form">
+            <label>Artifact kind <select id="impact-kind"><option value="">All artifact kinds</option></select></label>
+            <button type="button" id="impact-catalogue">Load artifacts from selected papers</button>
+            <label>Research artifact <select id="impact-artifact" required>
+              <option value="">Load scoped artifacts first</option>
+            </select></label>
+            <label>Trace direction <select id="impact-direction">
+              <option value="downstream">Downstream impact</option><option value="upstream">Upstream sources</option>
+            </select></label>
+            <button type="submit">Trace dependencies</button>
+          </form>
+          <p id="impact-status" role="status"></p>
+          <div id="impact-graph"></div>
+        </section>
+        <section id="literature-review" data-research-stage="literature" hidden aria-labelledby="literature-title">
+          <h3 id="literature-title">Systematic literature review</h3>
+          <div class="paper-actions">
+            <label>Saved review <select id="review-select" aria-label="Saved review"><option value="">Choose a review</option></select></label>
+            <button type="button" id="review-load">Load reviews</button>
+            <button type="button" id="review-new">New review</button>
+          </div>
+          <p id="review-status" role="status"></p>
+          <details id="review-protocol">
+            <summary>Review protocol</summary>
+            <form id="review-protocol-form"></form>
+          </details>
+          <div id="review-work"></div>
+        </section>
+        <section id="research-workflows" data-research-stage="outputs" hidden aria-labelledby="workflows-title">
+          <h3 id="workflows-title" tabindex="-1">Research workflows</h3>
+          <p>Choose one to five papers in the library. Workflow checkpoints are saved locally.</p>
+          <form id="workflow-form">
+            <label for="workflow-template">Workflow template</label>
+            <select id="workflow-template" required></select>
+            <label for="workflow-objective">Workflow objective</label>
+            <input id="workflow-objective" required minlength="6" maxlength="450">
+            <div id="workflow-input-field" hidden>
+              <button type="button" id="workflow-artifacts">Find compatible saved artifacts</button>
+              <label for="workflow-input">Saved artifact</label>
+              <select id="workflow-input"></select>
+            </div>
+            <p id="workflow-preview"></p>
+            <div id="workflow-refinement" hidden>
+              <label><input id="workflow-external" type="checkbox"> Request API-assisted query refinement</label>
+              <p id="workflow-provider"></p>
+            </div>
+            <details>
+              <summary>Execution limits</summary>
+              <div class="workflow-limits">
+                <label>Maximum steps <input id="workflow-steps" type="number" min="1" max="4" value="3" required></label>
+                <label>Deadline (seconds) <input id="workflow-seconds" type="number" min="5" max="180" value="60" required></label>
+                <label>Retries per step <input id="workflow-retries" type="number" min="0" max="2" value="1" required></label>
+              </div>
+              <div id="workflow-api-limits" class="workflow-limits" hidden>
+                <label>Maximum API requests <input id="workflow-requests" type="number" min="0" max="1" value="1" required></label>
+                <label>Input token limit <input id="workflow-in" type="number" min="0" max="4000" value="2000" required></label>
+                <label>Output token limit <input id="workflow-out" type="number" min="0" max="192" value="192" required></label>
+                <label>Spending limit (millionths of USD) <input id="workflow-cost" type="number" min="0" max="1000000" value="0" required></label>
+              </div>
+            </details>
+            <div class="paper-actions">
+              <button type="submit" id="workflow-create" disabled>Create workflow draft</button>
+              <button type="button" id="workflow-load">Load workflow history</button>
+            </div>
+          </form>
+          <p id="workflow-status" role="status"></p>
+          <div id="workflow-history"></div>
+          <div id="workflow-result"></div>
+        </section>
+        <section id="research-reports" data-research-stage="outputs" hidden aria-labelledby="reports-title">
+          <h3 id="reports-title" tabindex="-1">Research reports</h3>
+          <p>Choose papers in the library and add findings from saved artifacts or exact source citations.</p>
+          <form id="report-form">
+            <label for="report-template">Report template</label>
+            <select id="report-template" required></select>
+            <label for="report-title">Report title</label>
+            <input id="report-title" required maxlength="180">
+            <label for="report-objective">Report objective</label>
+            <textarea id="report-objective" required maxlength="600" rows="2"></textarea>
+            <label for="report-interpretation">Researcher interpretation</label>
+            <textarea id="report-interpretation" maxlength="2400" rows="3"></textarea>
+            <details>
+              <summary>Evidence and section order</summary>
+              <div class="paper-actions">
+                <button type="button" id="report-load-artifacts">Find saved report artifacts</button>
+                <button type="button" id="report-load-sources">Find source citations</button>
+              </div>
+              <fieldset id="report-artifacts"><legend>Saved artifacts</legend></fieldset>
+              <fieldset id="report-citations"><legend>Source citations</legend></fieldset>
+              <fieldset id="report-sections"><legend>Report section order</legend></fieldset>
+            </details>
+            <div class="paper-actions">
+              <button type="submit" id="report-create" disabled>Save report draft</button>
+              <button type="button" id="report-reset" hidden>Start a new report</button>
+              <button type="button" id="report-history-load">Load report history</button>
+            </div>
+          </form>
+          <p id="report-status" role="status"></p>
+          <div id="report-history"></div>
+          <div id="report-preview"></div>
+        </section>
+        <section id="workspace-settings" data-research-stage="settings" aria-labelledby="settings-title" hidden>
+          <h3 id="settings-title">Provider access and usage</h3>
+          <p>Provider credentials and budgets are managed on the server.</p>
+          <dl id="settings-providers"></dl>
+          <button type="button" id="settings-refresh">Refresh provider status</button>
+          <p id="settings-status" role="status"></p>
+          <a id="workspace-picker" href="/" hidden>Switch workspace</a>
+        </section>
+      </section>
+      <section class="panel inspector" aria-labelledby="inspector-title">
+        <h2 id="inspector-title" tabindex="-1">Source page</h2>
+        <p role="status" id="source-status">Open a citation to inspect its location in the paper.</p>
+        <figure id="source" hidden>
+          <img id="source-image" alt="">
+          <figcaption id="source-caption"></figcaption>
+        </figure>
+        <div id="structure" hidden>
+          <h2 id="structure-title" tabindex="-1">Document structure</h2>
+          <p id="structure-status" role="status"></p>
+          <div id="structure-results"></div>
+        </div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

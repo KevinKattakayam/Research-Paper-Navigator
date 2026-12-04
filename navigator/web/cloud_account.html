@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{title}} | Research Paper Navigator</title>
+  <link rel="stylesheet" href="/cloud-assets/workspace.css">
+  <script type="module" src="/cloud-assets/account.js"></script>
+</head>
+<body class="application">
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header"><a class="brand" href="/">Research Paper <strong>Navigator</strong></a></header>
+  <main id="main" class="landing-wrap">
+    <section class="login" aria-labelledby="account-title">
+      <div class="intro">
+        <p class="eyebrow">Private research workspace</p>
+        <h1 id="account-title">{{title}}</h1>
+        <p>{{intro}}</p>
+      </div>
+      <div class="account-panel">
+        <p>Your first Google sign-in creates a private workspace automatically. Return with the same Google account to open it again.</p>
+        <button id="account-google" class="primary" type="button" hidden>Continue with Google</button>
+        <p id="account-status" role="status">{{status}}</p>
+        <p><a href="{{other_url}}">{{other_title}}</a></p>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

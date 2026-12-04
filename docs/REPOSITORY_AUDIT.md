@@ -1,0 +1,28 @@
+# Repository audit
+
+Baseline recorded December 3, 2026. The checkout was clean on `development/research-intelligence-v2`, at `0adfe85` (the sole local commit). `origin` points to the user-provided GitHub repository. The inventory covered all tracked files and the visible local configuration directories, which were empty.
+
+| Path | Existing behavior | Findings |
+| --- | --- | --- |
+| `src/chunker.py` | Metadata guesses from first-page lines, regex headings and captions, sliding windows, image export, CLI | Its main path uses page-local heading blocks. Text before headings and continuation pages can disappear. Helpers for sentence splitting, header discovery and caption matching are unused there. Block slicing reads block number as block type. Bounding boxes are discarded. Table output contains captions only. Image pairing uses independent enumeration and paths collide across papers. Invalid input can become an empty success. |
+| `src/crossref.py` | Section map, keyword-based section selection, MiniLM cosine matching, related-section scoring | The collection argument is unused. Embeddings are recomputed and cached through a separate global model instance from the RAG module. A single zero-norm reference discards all candidates. Exceptions become empty results. |
+| `src/rag_pipeline.py` | Chroma indexing, semantic lookup, caption handling, objective-query heuristics, clear helper and CLI | Rebuild deletes the existing named collection before embedding. IDs restart per collection and metadata lacks paper identity. Caption labels can be replaced by enumeration indices. Figure metadata may be `None`. Returned results can exceed `top_k`. A storage distance is later rendered as percentage relevance. |
+| `src/prompt_chains.py` | Local Transformers pipeline, Mistral 7B, fallback language models, prompt builder, cleanup and demo | Sampling and free-form output provide no citation or factual verification. Context truncates by characters, and embedded source instructions share the prompt with user instructions. Only summarization and custom modes specialize prompts. CPU float32 weights alone are about 28 GB decimal before runtime overhead. |
+| `src/ui_components.py` | Section selection, quick prompts, chat/history widgets, caption previews, result and download helpers | The application that composes these widgets is absent. Duplicate section labels can select the first match. Chat history and download links interpolate untrusted strings into HTML. Source access is via filenames and labels instead of stable citations. |
+| `Dockerfile`, `docker-compose.yml` | Python 3.9 build with NLP downloads and Streamlit launch | Missing `app.py`, GPU required by Compose, repo-wide build copy, and no persistent private app volume. NLTK data is downloaded to an implicit location before setting a different search path. |
+| `requirements.txt` | Legacy dependency manifest | A mixture of fixed old ML pins and open ranges, duplicate NLTK, several unused imports or packages, coupled GPU packaging, and no lock. The ambient Python environment failed `pip check`. |
+| `README.md` | Project goals and intended stack | Stops at the directory structure heading. Mentions an OpenAI-compatible integration absent from the implementation. |
+| `chromadb/`, `figures/`, `src/__pycache__/` | Checked-in generated artifacts | A read-only SQLite metadata inspection found 1 collection, 129 embeddings, 129 stored documents and 129 queue rows. The index contains source text and vectors with unverified provenance. Eight PNGs have unverified redistribution rights. Ten bytecode files span Python 3.9 and 3.11. Largest blobs are 16,760,000 bytes (index) and 2,011,851 bytes (PNG). |
+
+No PDFs or secret files were tracked. A limited pattern scan for private keys and recognizable credential formats returned no paths. This does not establish the sensitivity of the stored passages or figures. Their contents were not reproduced. The initial commit and existing artifacts were retained. V2 excludes them from the build context and ignores new runtime artifacts.
+
+## Runtime and baseline
+
+- Python 3.12.3 (`python3`), pytest 7.4.4, Node 22.23.2, eight logical CPUs on four i5-1135G7 cores, and 7.4 GiB RAM with 3.7 GiB available at inspection. Workspace and `/tmp` had 51 GiB and 40 GiB free respectively.
+- Intel Iris Xe detected by PCI, with no NVIDIA CLI or `/dev/dri` exposed. Tesseract lists `eng` and `osd`. Ollama CLI exists. User home directories inspected contained no Hugging Face hub or Ollama model cache at the expected locations. See the validation log for service checks.
+- Run `PYTHONDONTWRITEBYTECODE=1 python3 -m streamlit run app.py` failed at import because `google.protobuf` was missing. A repository inventory independently confirms `app.py` is absent. Pytest collected zero tests. Parser, retrieval and model scripts failed on missing dependencies. Compose rendered its configuration but daemon access was denied in the default sandbox.
+- Several legacy helpers can be inspected or tested in isolation. There was no demonstrated end-to-end baseline. The first new acceptance suite uses generated PDF fixtures and exact passage assertions.
+
+## API-first continuation dependency audit
+
+At `38ee1f0`, the historical manifest still contained Torch, Transformers, Sentence Transformers and local quantization dependencies. The V2 import path and Docker context were separate, but the V2 lock used PyMuPDF 2.2, which pulled `pymupdf-layout`, `pymupdf4llm` and `onnxruntime`. The continuation uses PyMuPDF 1.28.2 for native parsing and rendering. The old ML-oriented stack remains historical and is excluded from V2 deployment. [PyMuPDF release history](https://pypi.org/project/pymupdf/#history)

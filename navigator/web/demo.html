@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Research Paper Navigator · Portfolio demo</title>
+  <link rel="stylesheet" href="/assets/demo.css">
+  <script src="/assets/demo.js" defer></script>
+</head>
+<body>
+  <header>
+    <div class="wrap masthead"><a href="/">Research Paper Navigator</a><span>Portfolio demo</span></div>
+  </header>
+  <main class="wrap">
+    <section class="intro">
+      <h1>Do the calibration results agree?</h1>
+      <p>Follow two synthetic optics studies from source passages to a cited research brief.</p>
+      <p class="notice">Read-only sample workspace. Render may suspend or reset it. Search queries are processed in memory and are not saved. Use the example papers and export the brief for a lasting copy.</p>
+    </section>
+    <nav aria-label="Demo sections">
+      <a href="#library">Library</a><a href="#evidence">Evidence</a><a href="#analyses">Analyses</a><a href="#report">Report</a>
+    </nav>
+    <p id="status" role="status"></p>
+    <section id="library">
+      <h2>Paper library</h2>
+      <ul id="papers" class="papers"></ul>
+    </section>
+    <section id="evidence">
+      <h2>Evidence retrieval</h2>
+      <form id="search">
+        <label for="query">Search the sample papers</label>
+        <div class="search-row"><input id="query" type="search" maxlength="160" required value="calibration optical drift"><button>Search</button></div>
+      </form>
+      <ul id="matches"></ul>
+      <figure id="citation" hidden>
+        <figcaption id="citation-label"></figcaption>
+        <blockquote id="quotation"></blockquote>
+        <img id="highlight" alt="Original sample page with the cited passage outlined">
+      </figure>
+    </section>
+    <section id="analyses">
+      <h2>Evidence and analyses</h2>
+      <p>Claims and interpretations were authored for the fixture. The app runs its offline research modules on those inputs. Live AI is disabled.</p>
+      <div id="runs"></div>
+    </section>
+    <section id="report">
+      <h2>Research report</h2>
+      <h3 id="report-title"></h3>
+      <p id="interpretation"></p>
+      <ul id="report-citations"></ul>
+      <div id="exports" aria-label="Report download formats"></div>
+    </section>
+  </main>
+</body>
+</html>

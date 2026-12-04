@@ -1,0 +1,9 @@
+services:
+  - type: web
+    name: research-paper-navigator
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    dockerCommand: python -m navigator.render_demo
+    healthCheckPath: /readyz
+    autoDeployTrigger: "off"

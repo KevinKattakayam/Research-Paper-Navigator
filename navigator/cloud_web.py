@@ -1,0 +1,720 @@
+"""Same-origin staging web application for hosted workspaces and private PDF viewing."""
+
+import logging
+import os
+import re
+from asyncio import Event, Semaphore, create_task, wait_for
+from base64 import urlsafe_b64encode
+from collections import deque
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
+from hashlib import sha256
+from pathlib import Path
+from secrets import compare_digest, token_urlsafe
+from threading import Lock
+from time import monotonic
+from urllib.parse import urlsplit
+from typing import Annotated, Literal
+from uuid import UUID
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field, StrictBool, StringConstraints
+from starlette.concurrency import run_in_threadpool
+from starlette.exceptions import HTTPException
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from navigator.cloud_auth import OAUTH_PROVIDERS, OPAQUE_TOKEN, CloudAuthUnavailable, CloudSession, SupabaseAuth
+from navigator.cloud_account import account_page
+from navigator.cloud_discovery import CloudDiscovery
+from navigator.cloud_gemini import APPROVED_PDF_HASH, CloudGemini, allows_external_evidence
+from navigator.cloud_ingestion import (
+    ConfinedExtractionFailed, process_ingestion_job, render_document_page, render_stored_citation,
+)
+from navigator.cloud_workspaces import (
+    CITATION_ID,
+    SupabaseWorkspaces, Theme, WorkspaceNotEmpty, WorkspaceQuotaReached, WorkspaceSessionRequired, WorkspaceUnavailable,
+)
+from navigator.private_pdf_delivery import (
+    DeliveryUnavailable, MAX_PDF_BYTES, NO_CACHE, QUALIFIED_PDF_BYTES, PrivatePdfRepository, private_pdf_router,
+)
+from navigator.providers import ProviderBudgetExceeded, ProviderFailure
+from navigator.discovery import SearchFilters
+from navigator.discovery_http import DiscoveryError
+from navigator.evidence_text import DIRECTIVE, reported_numbers
+from navigator.retrieval import fuse
+from navigator.reproducibility import default_rubric, inspect_reporting_sources, rubric_snapshot
+
+STATIC = Path(__file__).parent / "web"
+COOKIE = "__Host-rpn-cloud-session"
+OAUTH_COOKIE = "__Host-rpn-oauth"
+OAUTH_START = "/api/cloud/oauth/start"
+OAUTH_CALLBACK = "/auth/callback"
+OAUTH_SECONDS = 300
+SESSION_SECONDS = 900
+MAX_SESSIONS = 128
+MAX_JSON_BYTES = 8192
+PDF_UPLOAD_PATH = re.compile(r"/api/cloud/workspaces/[a-fA-F0-9-]{36}/pdfs")
+LOGGER = logging.getLogger(__name__)
+
+
+class Credentials(BaseModel):
+    email: str = Field(min_length=1, max_length=254)
+    password: str = Field(min_length=1, max_length=1024, repr=False)
+
+
+class OAuthStart(BaseModel):
+    provider: Literal["google", "github"]
+
+
+class WorkspaceChange(BaseModel):
+    title: str = Field(min_length=1, max_length=100)
+    theme: Theme = "system"
+
+
+class DiscoveryQuery(BaseModel):
+    filters: SearchFilters
+    allow_external: StrictBool
+
+
+class EvidenceQuery(BaseModel):
+    query: str = Field(min_length=1, max_length=300)
+
+
+class ResearchQuestion(EvidenceQuery):
+    allow_external: StrictBool
+    retrieval: Literal["lexical", "dense", "hybrid", "adaptive"] = "lexical"
+    document_ids: list[UUID] = Field(default_factory=list, max_length=16)
+
+
+class ReportingSelection(BaseModel):
+    paper_ids: list[Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{64}$")]] = Field(min_length=1, max_length=4)
+
+
+class EvidenceReportRequest(EvidenceQuery):
+    title: str = Field(min_length=1, max_length=100)
+
+
+class EmbeddingRequest(BaseModel):
+    citation_id: str = Field(min_length=68, max_length=80)
+    allow_external: StrictBool
+
+
+@dataclass(frozen=True)
+class BrowserSession:
+    provider: CloudSession
+    csrf: str
+    expires: float
+
+
+def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None, lexical_enabled=False,
+                     ingestion_enabled=False, allowed_upload_hashes=frozenset(), preview_interpreter=None,
+                     research_provider=None, saved_reports_enabled=False, inline_pdf_hashes=None,
+                     oauth_providers=(), guest_snapshot=None, account_entry=False, qualified_uploads=False,
+                     research_desk=False):
+    address = urlsplit(origin)
+    if address.scheme != "https" or not address.hostname or origin != f"https://{address.netloc}" or address.username:
+        raise ValueError("Set the exact HTTPS application origin.")
+    uploads_enabled = bool(allowed_upload_hashes) or qualified_uploads
+    if uploads_enabled and (not ingestion_enabled or preview_interpreter is None or not preview_interpreter.is_absolute()):
+        raise ValueError("PDF uploads require a configured absolute PDFium worker path.")
+    if qualified_uploads and allowed_upload_hashes:
+        raise ValueError("Choose either the qualified upload policy or a fixed fixture allowlist.")
+    upload_hashes = None if qualified_uploads else allowed_upload_hashes
+    max_pdf_bytes = QUALIFIED_PDF_BYTES if qualified_uploads else MAX_PDF_BYTES
+    if pdf_repository is None and (ingestion_enabled or preview_interpreter is not None or research_provider is not None):
+        raise ValueError("PDF ingestion, previews and external inference require an approved backend repository.")
+    check_session = (pdf_repository if pdf_repository is not None else workspaces).active_web_session
+    parser_lock = Lock()
+    if not set(oauth_providers).issubset(OAUTH_PROVIDERS):
+        raise ValueError("Only the configured Google and GitHub sign-in providers are supported.")
+    if account_entry and (tuple(oauth_providers) != ("google",) or guest_snapshot is not None):
+        raise ValueError("Public accounts require Google and a private workspace.")
+    guest_app = None
+    if guest_snapshot is not None:
+        from navigator.render_demo import sample_app
+
+        guest_app = sample_app(host=address.hostname, snapshot=guest_snapshot, page_path=STATIC / "cloud_guest.html")
+    guest_available = guest_app is not None
+    landing = (STATIC / "cloud_landing.html").read_text(encoding="utf-8")
+
+    @asynccontextmanager
+    async def lifespan(app):
+        if guest_app is None:
+            async with ingestion_lifespan():
+                yield
+        else:
+            async with guest_app.router.lifespan_context(guest_app), ingestion_lifespan():
+                yield
+
+    @asynccontextmanager
+    async def ingestion_lifespan():
+        if not uploads_enabled:
+            yield
+            return
+        stopped = Event()
+
+        async def drain():
+            while not stopped.is_set():
+                try:
+                    processed = await run_in_threadpool(lambda: process_ingestion_job(
+                        pdf_repository, interpreter=preview_interpreter, approved_hashes=upload_hashes,
+                        parser_lock=parser_lock, max_pdf_bytes=max_pdf_bytes,
+                    ))
+                except DeliveryUnavailable:
+                    LOGGER.warning("Staging PDF worker could not reach the queue.")
+                    processed = False
+                try:
+                    await wait_for(stopped.wait(), timeout=0.5 if processed else 5)
+                except TimeoutError:
+                    pass
+
+        worker = create_task(drain())
+        try:
+            yield
+        finally:
+            stopped.set()
+            await worker
+
+    app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None, lifespan=lifespan)
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=[address.hostname])
+    app.mount("/cloud-assets", StaticFiles(directory=STATIC / "cloud_assets"), name="cloud-assets")
+    if guest_app is not None:
+        @app.get("/guest/data.js", include_in_schema=False)
+        async def guest_script():
+            return FileResponse(STATIC / "assets" / "demo.js", media_type="text/javascript")
+
+        app.mount("/guest", guest_app, name="guest")
+    sessions = {}
+    oauth_pending = {}
+    oauth_starts = deque()
+    logins = Semaphore(2)
+    workspace_requests = Semaphore(4)
+    previews = Semaphore(1)
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid_request(request, error):
+        return JSONResponse({"error": "Check the submitted fields."}, 422, headers=NO_CACHE)
+
+    @app.middleware("http")
+    async def protect(request, call_next):
+        if request.method not in ("GET", "HEAD"):
+            if request.headers.get("origin") != origin:
+                return JSONResponse({"error": "Request origin not accepted."}, 403, headers=NO_CACHE)
+            path = request.url.path
+            if path not in ("/api/cloud/sign-in", OAUTH_START):
+                session = current(request)
+                if not session:
+                    return JSONResponse({"error": "Sign in to continue."}, 401, headers=NO_CACHE)
+                supplied = request.headers.get("x-rpn-csrf", "")
+                if not supplied.isascii() or not compare_digest(supplied, session.csrf):
+                    return JSONResponse({"error": "Request verification failed."}, 403, headers=NO_CACHE)
+            if (request.method in ("POST", "PATCH") and path != "/api/cloud/sign-out"
+                    and PDF_UPLOAD_PATH.fullmatch(path) is None):
+                content_type = request.headers.get("content-type", "").partition(";")[0].strip().lower()
+                if content_type != "application/json":
+                    return Response(status_code=415, headers=NO_CACHE)
+                size = request.headers.get("content-length", "")
+                if not size.isascii() or not size.isdecimal() or len(size) > 5 or int(size) > MAX_JSON_BYTES:
+                    return Response(status_code=413, headers=NO_CACHE)
+        response = await call_next(request)
+        response.headers.update(NO_CACHE)
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+        )
+        if address.hostname.endswith(".onrender.com"):
+            response.headers["Strict-Transport-Security"] = "max-age=31536000"
+        return response
+
+    def current(request):
+        key = request.cookies.get(COOKIE)
+        session = sessions.get(key)
+        if session and session.expires <= monotonic():
+            sessions.pop(key, None)
+            return None
+        return session
+
+    def token(request):
+        session = current(request)
+        return session.provider.access_token if session else None
+
+    @app.get("/")
+    async def index():
+        return HTMLResponse(landing)
+
+    @app.get("/workspace")
+    async def workspace_page(request: Request):
+        if account_entry and current(request) is None:
+            return RedirectResponse("/sign-in", status_code=303)
+        return FileResponse(STATIC / "cloud.html")
+
+    @app.get("/sign-in")
+    async def sign_in_page(request: Request):
+        if current(request) is not None or "google" not in oauth_providers:
+            return RedirectResponse("/workspace", status_code=303)
+        return HTMLResponse(account_page(signup=False, enabled="google" in oauth_providers))
+
+    @app.get("/create-account")
+    async def create_account_page(request: Request):
+        if current(request) is not None:
+            return RedirectResponse("/workspace", status_code=303)
+        return HTMLResponse(account_page(signup=True, enabled="google" in oauth_providers))
+
+    @app.get("/readyz")
+    async def ready():
+        return {"status": "ready"}
+
+    @app.post("/api/cloud/sign-in")
+    async def sign_in(request: Request, credentials: Credentials):
+        if account_entry:
+            raise HTTPException(404, "Use Google to sign in.")
+        try:
+            await wait_for(logins.acquire(), timeout=1)
+        except TimeoutError:
+            return JSONResponse({"error": "Sign-in is busy. Try again."}, 429)
+        try:
+            provider = await run_in_threadpool(auth.sign_in, credentials.email, credentials.password)
+        except (WorkspaceSessionRequired, ValueError):
+            return JSONResponse({"error": "Sign-in was not accepted."}, 401)
+        except CloudAuthUnavailable:
+            return JSONResponse({"error": "Sign-in is temporarily unavailable."}, 503)
+        finally:
+            logins.release()
+        return await begin_session(request, provider, JSONResponse({}))
+
+    async def begin_session(request, provider, response):
+        for key, session in tuple(sessions.items()):
+            if session.expires <= monotonic():
+                sessions.pop(key, None)
+        previous = sessions.pop(request.cookies.get(COOKIE), None)
+        if previous is not None:
+            await revoke(previous)
+        if len(sessions) >= MAX_SESSIONS:
+            await revoke(BrowserSession(provider, "", 0))
+            return JSONResponse({"error": "Session capacity reached. Try again later."}, 503)
+        key, csrf = token_urlsafe(32), token_urlsafe(32)
+        sessions[key] = BrowserSession(provider, csrf, monotonic() + SESSION_SECONDS)
+        if isinstance(response, JSONResponse):
+            response = JSONResponse({"csrf": csrf})
+        response.set_cookie(COOKIE, key, secure=True, httponly=True, samesite="strict", max_age=SESSION_SECONDS)
+        return response
+
+    @app.post(OAUTH_START)
+    async def start_oauth(request: Request, data: OAuthStart):
+        if data.provider not in oauth_providers:
+            raise HTTPException(404, "This sign-in option is unavailable.")
+        now = monotonic()
+        while oauth_starts and oauth_starts[0] <= now - 60:
+            oauth_starts.popleft()
+        for handle, (_, expiry) in tuple(oauth_pending.items()):
+            if expiry <= now:
+                del oauth_pending[handle]
+        if len(oauth_starts) >= 24 or len(oauth_pending) >= 96:
+            return JSONResponse({"error": "Sign-in is busy. Try again in a minute."}, 429, headers={"Retry-After": "60"})
+        oauth_starts.append(now)
+        oauth_pending.pop(request.cookies.get(OAUTH_COOKIE), None)
+        verifier = token_urlsafe(48)
+        challenge = urlsafe_b64encode(sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+        handle = token_urlsafe(32)
+        oauth_pending[handle] = verifier, now + OAUTH_SECONDS
+        response = JSONResponse({"url": auth.oauth_url(data.provider, origin + OAUTH_CALLBACK, challenge)})
+        response.set_cookie(OAUTH_COOKIE, handle, max_age=OAUTH_SECONDS, secure=True, httponly=True, samesite="lax")
+        return response
+
+    @app.get(OAUTH_CALLBACK)
+    async def finish_oauth(request: Request):
+        pending = oauth_pending.pop(request.cookies.get(OAUTH_COOKIE), None)
+        code = request.query_params.get("code", "")
+        retry_path = "/sign-in" if account_entry else "/workspace"
+        response = RedirectResponse(f"{retry_path}?auth=retry", status_code=303)
+        if (pending and pending[1] > monotonic() and "error" not in request.query_params
+               and len(request.query_params.getlist("code")) == 1 and OPAQUE_TOKEN.fullmatch(code)):
+            provider = None
+            try:
+                await wait_for(logins.acquire(), timeout=1)
+                try:
+                    provider = await run_in_threadpool(auth.exchange_oauth_code, code, pending[0])
+                    if not await run_in_threadpool(check_session, provider.access_token):
+                        raise WorkspaceSessionRequired()
+                    await run_in_threadpool(workspaces.ensure_personal_workspace, provider.access_token)
+                finally:
+                    logins.release()
+            except (WorkspaceSessionRequired, WorkspaceUnavailable, DeliveryUnavailable, CloudAuthUnavailable, TimeoutError):
+                if provider is not None:
+                    await revoke(BrowserSession(provider, "", 0))
+            else:
+                response = await begin_session(request, provider, RedirectResponse("/workspace", status_code=303))
+        response.delete_cookie(OAUTH_COOKIE, secure=True, httponly=True, samesite="lax")
+        return response
+
+    async def revoke(session):
+        try:
+            await run_in_threadpool(auth.sign_out, session.provider.access_token)
+            return True
+        except WorkspaceSessionRequired:
+            return True
+        except CloudAuthUnavailable:
+            return False
+
+    @app.get("/api/cloud/session")
+    async def session_status(request: Request):
+        session = current(request)
+        return JSONResponse({"csrf": session.csrf} if session else {"csrf": None})
+
+    @app.get("/api/cloud/capabilities")
+    async def capabilities():
+        return {"discovery": discovery is not None, "lexical": lexical_enabled, "ingestion": ingestion_enabled,
+                "fixture_uploads": ingestion_enabled and bool(allowed_upload_hashes),
+                "pdf_upload": {"max_bytes": max_pdf_bytes, "max_pages": 24 if qualified_uploads else 12,
+                               "approved_files_only": not qualified_uploads}
+                if uploads_enabled else None,
+                "citation_preview": preview_interpreter is not None, "gemini": research_provider is not None,
+                "pdf_reader": preview_interpreter is not None, "research_desk": research_desk,
+                "gemini_fixture": APPROVED_PDF_HASH if research_provider is not None else None,
+                "saved_reports": saved_reports_enabled, "oauth_providers": oauth_providers,
+                "guest_available": guest_available, "paper_library": pdf_repository is not None,
+                "account_entry": account_entry}
+
+    @app.post("/api/cloud/sign-out")
+    async def sign_out(request: Request):
+        session = sessions.pop(request.cookies.get(COOKIE), None)
+        response = Response(status_code=204)
+        if session and not await revoke(session):
+            response = JSONResponse({"error": "Signed out here. The identity service could not confirm remote sign-out."}, 503)
+        response.delete_cookie(COOKIE, secure=True, httponly=True, samesite="strict")
+        return response
+
+    async def workspace_call(request, method, *args):
+        bearer = token(request)
+        if not bearer:
+            raise HTTPException(401, "Sign in to continue.")
+        try:
+            await wait_for(workspace_requests.acquire(), timeout=1)
+            try:
+                if not await run_in_threadpool(check_session, bearer):
+                    raise WorkspaceSessionRequired()
+                return await run_in_threadpool(method, bearer, *args)
+            finally:
+                workspace_requests.release()
+        except WorkspaceSessionRequired:
+            sessions.pop(request.cookies.get(COOKIE), None)
+            raise HTTPException(401, "Your session has ended. Sign in again.") from None
+        except (WorkspaceNotEmpty, WorkspaceQuotaReached) as error:
+            raise HTTPException(409, str(error)) from None
+        except ValueError:
+            raise HTTPException(422, "Use a workspace name of 1 to 100 characters.") from None
+        except (WorkspaceUnavailable, DeliveryUnavailable, TimeoutError):
+            raise HTTPException(503, "Workspace storage is temporarily unavailable.") from None
+
+    @app.get("/api/cloud/workspaces")
+    async def list_workspaces(request: Request):
+        return await workspace_call(request, workspaces.list)
+
+    @app.post("/api/cloud/workspaces", status_code=201)
+    async def create_workspace(request: Request, data: WorkspaceChange):
+        return await workspace_call(request, workspaces.create, data.title)
+
+    @app.patch("/api/cloud/workspaces/{workspace}")
+    async def update_workspace(request: Request, workspace: UUID, data: WorkspaceChange):
+        result = await workspace_call(request, workspaces.update, workspace, data.title, data.theme)
+        if result is None:
+            raise HTTPException(404, "Workspace not found.")
+        return result
+
+    @app.delete("/api/cloud/workspaces/{workspace}", status_code=204)
+    async def delete_workspace(request: Request, workspace: UUID):
+        if not await workspace_call(request, workspaces.delete, workspace):
+            raise HTTPException(404, "Workspace not found.")
+        return Response(status_code=204)
+
+    if discovery is not None:
+        @app.post("/api/cloud/workspaces/{workspace}/discovery")
+        async def discover(request: Request, workspace: UUID, data: DiscoveryQuery):
+            session = current(request)
+            if not data.allow_external:
+                raise HTTPException(422, "Confirm that the search terms can be sent to the selected providers.")
+            owned = await workspace_call(request, workspaces.list)
+            if str(workspace) not in {str(item.id if hasattr(item, "id") else item["id"]) for item in owned}:
+                raise HTTPException(404, "Workspace not found.")
+            try:
+                return await run_in_threadpool(discovery.search, session.provider.user_id, workspace, data.filters)
+            except DiscoveryError:
+                raise HTTPException(429, "Discovery is busy or its request limit has been reached.") from None
+
+    if research_desk:
+        @app.get("/api/cloud/workspaces/{workspace}/research-papers")
+        async def research_papers(request: Request, workspace: UUID):
+            return await workspace_call(request, workspaces.research_papers, workspace)
+
+        @app.post("/api/cloud/workspaces/{workspace}/reporting-comparison")
+        async def reporting_comparison(request: Request, workspace: UUID, data: ReportingSelection):
+            papers = await workspace_call(request, workspaces.research_papers, workspace)
+            by_id = {paper.id: paper for paper in papers if paper.provenance == "server_verified"}
+            requested = list(dict.fromkeys(data.paper_ids))
+            if any(identity not in by_id for identity in requested):
+                raise HTTPException(404, "A selected paper is unavailable.")
+            rubric = rubric_snapshot(default_rubric())
+            comparisons = []
+            for identity in requested:
+                paper = by_id[identity]
+                sources = await workspace_call(request, workspaces.reporting_sources, workspace, identity)
+                native = [row.model_dump() | {"extraction": "native"} for row in sources
+                          if row.paper_id == identity and row.provenance == "server_verified"]
+                coverage, items = inspect_reporting_sources(paper.model_dump(), rubric, native, passage_limit=240)
+                comparisons.append({"paper": paper, "coverage": coverage, "items": items})
+            return {"rubric_version": rubric["version"], "comparisons": comparisons}
+
+    if lexical_enabled:
+        @app.post("/api/cloud/workspaces/{workspace}/evidence-search")
+        async def search_evidence(request: Request, workspace: UUID, data: EvidenceQuery):
+            if not data.query.strip():
+                raise HTTPException(422, "Enter text to find in this workspace.")
+            return await workspace_call(request, workspaces.search_evidence, workspace, data.query)
+
+        @app.get("/api/cloud/workspaces/{workspace}/evidence/{citation_id}/numbers")
+        async def inspect_reported_numbers(request: Request, workspace: UUID, citation_id: str):
+            if CITATION_ID.fullmatch(citation_id) is None:
+                raise HTTPException(404, "Citation not found.")
+            source = await workspace_call(request, workspaces.citation, workspace, citation_id)
+            if source is None:
+                raise HTTPException(404, "Citation not found.")
+            if source.provenance != "server_verified" or DIRECTIVE.search(source.quote):
+                raise HTTPException(422, "Number inspection requires a verified source passage.")
+            values = reported_numbers(source.quote)
+            return {
+                "citation_id": source.id,
+                "page": source.page,
+                "tokens": [token for token, _, _ in values[:30]],
+                "truncated": len(values) > 30,
+            }
+
+    if saved_reports_enabled:
+        @app.post("/api/cloud/workspaces/{workspace}/evidence-reports", status_code=201)
+        async def save_report(request: Request, workspace: UUID, data: EvidenceReportRequest):
+            if not data.title.strip() or not data.query.strip():
+                raise HTTPException(422, "Enter a report title and an evidence query.")
+            report = await workspace_call(request, workspaces.save_report, workspace, data.title, data.query)
+            if report is None:
+                raise HTTPException(404, "Workspace or matching evidence not found.")
+            return {"id": report}
+
+        @app.get("/api/cloud/workspaces/{workspace}/evidence-reports")
+        async def reports(request: Request, workspace: UUID):
+            return await workspace_call(request, workspaces.reports, workspace)
+
+        @app.get("/api/cloud/workspaces/{workspace}/evidence-reports/{report}")
+        async def read_report(request: Request, workspace: UUID, report: UUID):
+            result = await workspace_call(request, workspaces.report, workspace, report)
+            if result is None:
+                raise HTTPException(404, "Evidence report not found.")
+            return result
+
+        @app.delete("/api/cloud/workspaces/{workspace}/evidence-reports/{report}", status_code=204)
+        async def delete_report(request: Request, workspace: UUID, report: UUID):
+            if not await workspace_call(request, workspaces.delete_report, workspace, report):
+                raise HTTPException(404, "Evidence report not found.")
+            return Response(status_code=204)
+
+    if lexical_enabled:
+        @app.post("/api/cloud/workspaces/{workspace}/research-assistant")
+        async def research_assistant(request: Request, workspace: UUID, data: ResearchQuestion):
+            if not data.query.strip():
+                raise HTTPException(422, "Enter a research question.")
+            if data.document_ids:
+                if not research_desk:
+                    raise HTTPException(422, "Source selection is unavailable.")
+                if data.allow_external:
+                    raise HTTPException(422, "Use private evidence search for a selected source set.")
+                evidence = await workspace_call(request, workspaces.search_selected_evidence,
+                                                workspace, data.query.strip(), data.document_ids)
+            else:
+                evidence = await workspace_call(request, workspaces.search_evidence, workspace, data.query)
+            if not data.allow_external or research_provider is None:
+                return {"mode": "evidence", "answer": "", "evidence": evidence}
+            retrieval = "lexical"
+            semantic_results = 0
+            actor = None
+            if data.retrieval != "lexical" and (data.retrieval != "adaptive" or len(evidence) < 3):
+                try:
+                    actor = await run_in_threadpool(pdf_repository.identity, token(request))
+                    if actor is None:
+                        raise HTTPException(401, "Sign in to continue.")
+                    vector = await run_in_threadpool(lambda: research_provider.embed(
+                        actor, workspace, data.query, purpose="query", consent=True,
+                    ))
+                    rows = await run_in_threadpool(pdf_repository.search_fixture_vectors, actor, workspace, vector)
+                    dense = [row for row in rows if allows_external_evidence(row)]
+                    semantic_results = len(dense)
+                    if data.retrieval == "dense":
+                        return {"mode": "evidence", "answer": "", "evidence": dense,
+                                "retrieval": "dense", "semantic_results": semantic_results}
+                    if dense:
+                        rows_by_id = {row.id: row for row in [*evidence, *dense]}
+                        ranked = fuse([row.model_dump() for row in evidence],
+                                      [row.model_dump() for row in dense], limit=8)
+                        evidence = [rows_by_id[item["id"]] for item in ranked]
+                        retrieval = "hybrid"
+                except (DeliveryUnavailable, ProviderFailure, ValueError):
+                    return {"mode": "evidence", "answer": "", "evidence": evidence,
+                            "external_unavailable": True, "retrieval": "lexical"}
+            answer_sources = [row for row in evidence if allows_external_evidence(row)][:6]
+            result = {"mode": "evidence", "answer": "", "evidence": evidence,
+                      "retrieval": retrieval, "semantic_results": semantic_results}
+            if not answer_sources:
+                return result
+            try:
+                if actor is None:
+                    actor = await run_in_threadpool(pdf_repository.identity, token(request))
+                if actor is None:
+                    raise HTTPException(401, "Sign in to continue.")
+                answer = await run_in_threadpool(lambda: research_provider.answer(
+                    actor, workspace, data.query, answer_sources, consent=True,
+                ))
+            except (DeliveryUnavailable, ProviderFailure, ValueError):
+                return result | {"external_unavailable": True}
+            cited = {identity for identity in answer["citations"]}
+            if not cited or not cited.issubset({row.id for row in answer_sources}):
+                return result
+            return result | {"mode": "external", "answer": answer["answer"],
+                             "evidence": [row for row in answer_sources if row.id in cited]}
+
+        if research_provider is not None:
+            @app.post("/api/cloud/workspaces/{workspace}/embeddings")
+            async def index_fixture(request: Request, workspace: UUID, data: EmbeddingRequest):
+                if not data.allow_external or CITATION_ID.fullmatch(data.citation_id) is None:
+                    raise HTTPException(422, "Approve external processing of a valid fixture citation.")
+                citation = await workspace_call(request, workspaces.citation, workspace, data.citation_id)
+                if citation is None or not allows_external_evidence(citation):
+                    raise HTTPException(404, "An approved public fixture citation was not found.")
+                try:
+                    actor = await run_in_threadpool(pdf_repository.identity, token(request))
+                    if actor is None:
+                        raise HTTPException(401, "Sign in to continue.")
+                    vector = await run_in_threadpool(lambda: research_provider.embed(
+                        actor, workspace, citation.quote, purpose="document", consent=True,
+                    ))
+                    stored = await run_in_threadpool(pdf_repository.store_fixture_vector, actor, workspace, citation.id, vector)
+                except ProviderBudgetExceeded:
+                    raise HTTPException(429, "External embedding budget is exhausted or cooling down.") from None
+                except (DeliveryUnavailable, ProviderFailure, ValueError):
+                    raise HTTPException(503, "External embedding is temporarily unavailable.") from None
+                if not stored:
+                    raise HTTPException(409, "The citation changed or the fixture index is full.")
+                return Response(status_code=204)
+
+    if preview_interpreter is not None:
+        @app.get("/api/cloud/workspaces/{workspace}/pdfs/{document}/pages/{page}/preview")
+        async def pdf_page_preview(request: Request, workspace: UUID, document: UUID, page: int):
+            if not 1 <= page <= (24 if qualified_uploads else 12):
+                raise HTTPException(404, "Page not found.")
+            if not token(request):
+                raise HTTPException(401, "Sign in to continue.")
+            try:
+                await wait_for(previews.acquire(), timeout=1)
+            except TimeoutError:
+                raise HTTPException(429, "The reader is busy. Try again shortly.") from None
+            try:
+                principal = await run_in_threadpool(pdf_repository.identity, token(request))
+                if principal is None:
+                    raise HTTPException(401, "Sign in to continue.")
+                source = await run_in_threadpool(pdf_repository.read, principal, workspace, document)
+                if source is None:
+                    raise HTTPException(404, "PDF not found.")
+                preview = await run_in_threadpool(
+                    lambda: render_document_page(source, page, interpreter=preview_interpreter,
+                                                 parser_lock=parser_lock, max_pdf_bytes=max_pdf_bytes)
+                )
+                if not await run_in_threadpool(check_session, token(request)):
+                    raise HTTPException(401, "Sign in to continue.")
+            except ConfinedExtractionFailed:
+                raise HTTPException(422, "This page could not be rendered. Check the page number or download the original PDF.") from None
+            except DeliveryUnavailable:
+                raise HTTPException(503, "The reader is temporarily unavailable.") from None
+            finally:
+                previews.release()
+            return Response(preview, media_type="image/png", headers=NO_CACHE)
+
+        @app.get("/api/cloud/workspaces/{workspace}/pdfs/{document}/citations/{citation_id}/preview")
+        async def citation_preview(request: Request, workspace: UUID, document: UUID, citation_id: str):
+            if CITATION_ID.fullmatch(citation_id) is None:
+                raise HTTPException(404, "Citation not found.")
+            citation = await workspace_call(request, workspaces.citation, workspace, citation_id)
+            if citation is None:
+                raise HTTPException(404, "Citation not found.")
+            try:
+                await wait_for(previews.acquire(), timeout=1)
+            except TimeoutError:
+                raise HTTPException(429, "Citation preview is busy.") from None
+            try:
+                principal = await run_in_threadpool(pdf_repository.identity, token(request))
+                source = await run_in_threadpool(pdf_repository.read, principal, workspace, document) if principal else None
+                preview = await run_in_threadpool(
+                    lambda: render_stored_citation(source, citation, interpreter=preview_interpreter,
+                                                    parser_lock=parser_lock, max_pdf_bytes=max_pdf_bytes)
+                ) if source else None
+            except (DeliveryUnavailable, ConfinedExtractionFailed):
+                raise HTTPException(503, "Citation preview is unavailable.") from None
+            finally:
+                previews.release()
+            if preview is None:
+                raise HTTPException(404, "The cited source PDF was not found.")
+            return Response(preview, media_type="image/png", headers=NO_CACHE)
+
+    if pdf_repository is not None:
+        app.include_router(private_pdf_router(
+            pdf_repository, browser_session=token, uploads_enabled=uploads_enabled,
+            catalogue_enabled=True, ingestion_enabled=ingestion_enabled, allowed_upload_hashes=upload_hashes,
+            inline_pdf_hashes=inline_pdf_hashes, max_pdf_bytes=max_pdf_bytes,
+        ))
+    return app
+
+
+def staging_app():
+    origin, publishable, secret = (os.environ[name] for name in (
+        "RPN_STAGING_SUPABASE_URL", "RPN_STAGING_SUPABASE_PUBLISHABLE_KEY", "RPN_STAGING_SUPABASE_SECRET_KEY",
+    ))
+    discovery = CloudDiscovery() if os.environ.get("RPN_CLOUD_DISCOVERY_ENABLED") == "1" else None
+    staging_hash = os.environ.get("RPN_STAGING_APPROVED_PDF_SHA256", "")
+    reviewed_hash = os.environ.get("RPN_STAGING_REVIEWED_PDF_SHA256", "")
+    allowed_hashes = frozenset(value for value in (staging_hash, reviewed_hash) if value)
+    if any(not re.fullmatch(r"[0-9a-f]{64}", value) for value in allowed_hashes):
+        raise ValueError("Configure exact SHA-256 hashes for approved staging PDFs.")
+    if reviewed_hash and not staging_hash:
+        raise ValueError("A reviewed staging PDF requires the primary synthetic fixture.")
+    renderer = os.environ.get("RPN_STAGING_PDFIUM_INTERPRETER", "")
+    qualified_uploads = os.environ.get("RPN_CLOUD_QUALIFIED_UPLOADS") == "1"
+    pdfs = PrivatePdfRepository(origin, publishable, secret,
+                                max_pdf_bytes=QUALIFIED_PDF_BYTES if qualified_uploads else MAX_PDF_BYTES)
+    research = None
+    if os.environ.get("RPN_CLOUD_GEMINI_FREE_CONFIRMED") == "1":
+        research = CloudGemini(os.environ["RPN_STAGING_GEMINI_KEY"], pdfs.reserve_cloud_ai)
+    return create_cloud_app(SupabaseAuth(origin, publishable), SupabaseWorkspaces(origin, publishable),
+                            pdfs, origin=os.environ["RPN_CLOUD_WEB_ORIGIN"],
+                            discovery=discovery, lexical_enabled=os.environ.get("RPN_CLOUD_LEXICAL_ENABLED") == "1",
+                            ingestion_enabled=os.environ.get("RPN_CLOUD_INGESTION_STATUS_ENABLED") == "1",
+                            allowed_upload_hashes=frozenset() if qualified_uploads else allowed_hashes,
+                            inline_pdf_hashes=frozenset({staging_hash}) if staging_hash else frozenset(),
+                            preview_interpreter=Path(renderer) if renderer else None, research_provider=research,
+                            saved_reports_enabled=os.environ.get("RPN_CLOUD_SAVED_REPORTS_ENABLED") == "1",
+                            oauth_providers=tuple(filter(None, os.environ.get("RPN_CLOUD_OAUTH_PROVIDERS", "").split(","))),
+                            guest_snapshot=Path("/guest-snapshot")
+                            if os.environ.get("RPN_CLOUD_GUEST_LINK_ENABLED") == "1" else None,
+                            qualified_uploads=qualified_uploads, research_desk=os.environ.get("RPN_RESEARCH_DESK") == "1")
+
+
+def workspace_release_app():
+    """Cloud workspace release with a publishable key and signed user sessions only."""
+    project = os.environ["RPN_CLOUD_SUPABASE_URL"]
+    publishable = os.environ["RPN_CLOUD_SUPABASE_PUBLISHABLE_KEY"]
+    return create_cloud_app(
+        SupabaseAuth(project, publishable),
+        SupabaseWorkspaces(project, publishable),
+        None,
+        origin=os.environ["RPN_CLOUD_WEB_ORIGIN"],
+        discovery=CloudDiscovery() if os.environ.get("RPN_CLOUD_DISCOVERY_ENABLED") == "1" else None,
+        oauth_providers=("google",),
+        account_entry=True,
+    )

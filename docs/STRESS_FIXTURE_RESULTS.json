@@ -1,0 +1,41 @@
+{
+  "source": "authored PDF fixtures",
+  "papers": 8,
+  "counterevidence": [
+    "counter"
+  ],
+  "lanes": {
+    "alternative": [
+      "alternative"
+    ],
+    "conflict": [
+      "counter"
+    ],
+    "limitations": [],
+    "qualification": [
+      "qualification"
+    ],
+    "support": [
+      "support-5",
+      "support-1",
+      "support-3",
+      "support-2",
+      "support-4"
+    ]
+  },
+  "counterevidence_recall": {
+    "support_only": {
+      "relevant_retrieved": 0,
+      "relevant_total": 1,
+      "recall": 0.0,
+      "candidates": 5
+    },
+    "conflict_lane": {
+      "relevant_retrieved": 1,
+      "relevant_total": 1,
+      "recall": 1.0,
+      "candidates": 1
+    }
+  },
+  "live_calls": 0
+}

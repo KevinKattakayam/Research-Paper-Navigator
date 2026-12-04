@@ -1,0 +1,5 @@
+**
+!navigator/
+!navigator/**
+!requirements.lock
+navigator/**/__pycache__/
