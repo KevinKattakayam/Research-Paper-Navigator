@@ -14,45 +14,46 @@ type Paper = { id: string; document_id: string | null; filename: string; title: 
 type Citation = { id: string; paper_id: string; document_id: string | null; page: number; section: string | null; quote: string; provenance: string };
 type Turn = { id?: string; thread_id: string; question: string; answer: string; citation_ids: string[]; created_at: string };
 type Job = { document: string; state: string; attempts?: number };
-type Capabilities = { discovery: boolean; lexical: boolean; ingestion: boolean; pdf_upload: null | { max_bytes: number; max_pages: number; approved_files_only: boolean }; citation_preview: boolean; gemini: boolean; gemini_status?: 'available' | 'sign_in_required' | 'provider_not_configured' | 'provider_key_missing' | 'free_tier_not_confirmed' | 'tester_allowlist_not_configured' | 'account_not_eligible'; pdf_reader: boolean; research_desk: boolean; saved_reports: boolean; research_conversations: boolean; paper_library: boolean; account_entry: boolean };
+type ResearchProvider = 'gemini' | 'groq';
+type Capabilities = { discovery: boolean; lexical: boolean; ingestion: boolean; pdf_upload: null | { max_bytes: number; max_pages: number; approved_files_only: boolean }; citation_preview: boolean; gemini: boolean; research_ai?: { provider: ResearchProvider; status: string; embeddings: boolean }; gemini_status?: 'available' | 'sign_in_required' | 'provider_not_configured' | 'provider_key_missing' | 'free_tier_not_confirmed' | 'tester_allowlist_not_configured' | 'account_not_eligible'; pdf_reader: boolean; research_desk: boolean; saved_reports: boolean; research_conversations: boolean; paper_library: boolean; account_entry: boolean };
 type Report = { id: string; title: string; query: string; source_count: number; created_at: string };
 type UploadTask = { id: string; name: string; size: number; progress: number; file?: File; status: 'queued' | 'uploading' | 'processing' | 'ready' | 'failed'; documentId?: string; error?: string };
 type PageKey = 'overview' | 'library' | 'assistant' | 'discovery' | 'reproducibility' | 'numbers' | 'reports' | 'history' | 'engine' | 'settings';
 
 const researchErrorCopy: Record<string, string> = {
   budget_exhausted: 'The workspace request allowance or cooldown was reached. Try again later.',
-  provider_rate_or_quota: 'Google reported a rate or quota limit. Check Gemini API usage before retrying.',
-  provider_authentication: 'Google rejected the server credential. Contact the workspace operator.',
-  provider_permission: 'Google denied access. The operator should check API key restrictions and project eligibility.',
-  provider_model_unavailable: 'Google could not find the configured model. Contact the workspace operator.',
-  provider_location_unsupported: 'Google rejected the location of this service. Use Evidence-only search while the operator investigates.',
-  provider_schema_rejected: 'Google rejected the structured response format. Report the diagnostic code to the operator.',
-  provider_thinking_rejected: 'Google rejected the model’s thinking settings. Report the diagnostic code to the operator.',
-  provider_token_limit_rejected: 'Google rejected the configured output limit. Report the diagnostic code to the operator.',
-  provider_content_shape_rejected: 'Google rejected the arrangement of the request content. Report the diagnostic code to the operator.',
-  provider_invalid_request: 'Google rejected the request format. Report the diagnostic code to the operator.',
-  provider_timeout: 'Google did not respond in time. You can retry when the request allowance permits.',
-  provider_network_error: 'The service could not reach Gemini. Try again later.',
-  provider_service_error: 'Google reported a temporary service error. Try again later.',
+  provider_rate_or_quota: 'The provider reported a rate or quota limit. Check provider API usage before retrying.',
+  provider_authentication: 'The provider rejected the server credential. Contact the workspace operator.',
+  provider_permission: 'The provider denied access. The operator should check API key restrictions and project eligibility.',
+  provider_model_unavailable: 'The provider could not find the configured model. Contact the workspace operator.',
+  provider_location_unsupported: 'The provider rejected the location of this service. Use Evidence-only search while the operator investigates.',
+  provider_schema_rejected: 'The provider rejected the structured response format. Report the diagnostic code to the operator.',
+  provider_thinking_rejected: 'The provider rejected the model’s thinking settings. Report the diagnostic code to the operator.',
+  provider_token_limit_rejected: 'The provider rejected the configured output limit. Report the diagnostic code to the operator.',
+  provider_content_shape_rejected: 'The provider rejected the arrangement of the request content. Report the diagnostic code to the operator.',
+  provider_invalid_request: 'The provider rejected the request format. Report the diagnostic code to the operator.',
+  provider_timeout: 'The provider did not respond in time. You can retry when the request allowance permits.',
+  provider_network_error: 'The service could not reach the provider. Try again later.',
+  provider_service_error: 'The provider reported a temporary service error. Try again later.',
   provider_input_limit: 'The request exceeded the input limit. Try a shorter question or fewer papers.',
   provider_output_limit: 'The response hit its length limit. Try a more focused question.',
-  provider_content_blocked: 'Google blocked this request or response.',
-  provider_malformed_response: 'Gemini returned a response the service could not validate.',
-  citation_validation_failed: 'Gemini returned citations that could not be verified. The answer was discarded.',
-  model_abstained: 'Gemini could not answer from the supplied excerpts. Try a narrower question or select additional papers.',
+  provider_content_blocked: 'The provider blocked this request or response.',
+  provider_malformed_response: 'The provider returned a response the service could not validate.',
+  citation_validation_failed: 'The provider returned citations that could not be verified. The answer was discarded.',
+  model_abstained: 'The provider could not answer from the supplied excerpts. Try a narrower question or select additional papers.',
   insufficient_evidence: 'No eligible passages were available for generation. Check that the selected papers are ready.',
   provider_error: 'The request could not be completed. Report the diagnostic code to the operator.',
 };
 
-function geminiStatusCopy(status: Capabilities['gemini_status']) {
-  if (status === 'account_not_eligible') return 'This account is not enabled for the controlled Gemini staging trial. Your question will not be sent to Google.';
-  if (status === 'free_tier_not_confirmed') return 'The service has not confirmed the unpaid Gemini profile. Evidence search remains available; ask the operator to verify the staging free-tier gate.';
-  if (status === 'tester_allowlist_not_configured') return 'No staging Gemini tester is configured. The operator must review the allowlist before external requests can run.';
-  if (status === 'provider_key_missing') return 'The service is missing its server-side Gemini credential. Your question will not be sent.';
-  if (status === 'provider_not_configured') return 'Gemini is not configured on this service. Evidence search remains available.';
-  if (status === 'sign_in_required') return 'Sign in again to check Gemini access for this account.';
-  if (status === 'available') return 'Gemini is available for this signed-in session. Each request still requires your consent.';
-  return 'Gemini availability could not be determined. Evidence search remains available.';
+function researchStatusCopy(status: string | undefined) {
+  if (status === 'account_not_eligible') return 'This account is not enabled for the controlled provider trial.';
+  if (status === 'free_tier_not_confirmed') return 'The service has not confirmed the unpaid provider profile. Evidence search remains available; ask the operator to verify the staging free-tier gate.';
+  if (status === 'tester_allowlist_not_configured') return 'No staging provider tester is configured. The operator must review the allowlist before external requests can run.';
+  if (status === 'provider_key_missing') return 'The service is missing its server-side provider credential. Your question will not be sent.';
+  if (status === 'provider_not_configured') return 'External AI is not configured on this service. Evidence search remains available.';
+  if (status === 'sign_in_required') return 'Sign in again to check AI access for this account.';
+  if (status === 'available') return 'Your session can request external processing with consent.';
+  return 'Provider availability could not be determined. Evidence search remains available.';
 }
 
 function PublicSite() {
@@ -77,8 +78,12 @@ function PublicSite() {
   const retry = new URLSearchParams(location.search).has('auth');
   return <div className={`public-site ${dark ? 'public-dark' : ''}`}>
     <header className="public-nav"><a className="public-brand" href="/" aria-label="Research Paper Navigator home"><span className="brand-symbol"><BookOpen size={20}/></span><span>Research <b>Navigator</b></span></a>{!authPage ? <nav aria-label="Main"><a href="#workflow">How it works</a><a href="#capabilities">Research tools</a><a href="#privacy">Privacy</a></nav> : <a className="public-back" href="/">Back to overview</a>}<div className="public-nav-actions"><button className="icon-button" aria-label={dark ? 'Switch to light theme' : 'Switch to dark theme'} onClick={() => setDark(!dark)}>{dark ? <Sun size={17}/> : <Moon size={17}/>}</button>{!authPage && <><a className="public-signin" href="/sign-in">Sign in</a><a className="button primary" href="/create-account">Get started <ArrowRight size={15}/></a></>}</div></header>
-    {authPage ? <main className="auth-page"><section className="auth-aside"><span className="auth-kicker"><ShieldCheck size={15}/> PRIVATE RESEARCH WORKSPACES</span><h1>Keep the evidence close to every idea.</h1><p>Organize your papers, inspect source passages, and build a research trail you can return to.</p><div className="auth-proof"><span><Check size={15}/> Private account workspaces</span><span><Check size={15}/> Citation-linked research history</span><span><Check size={15}/> No guest access to research data</span></div></section><section className="auth-card"><span className="auth-card-icon"><BookOpen size={20}/></span><p className="eyebrow">RESEARCH PAPER NAVIGATOR</p><h2>{signup ? 'Create your account' : 'Welcome back'}</h2><p>{signup ? 'Start with a private workspace for your papers and research.' : 'Sign in to return to your private research workspace.'}</p>{retry && <div className="public-auth-error" role="status">Sign-in did not complete. You can safely try again.</div>}{error && <div className="public-auth-error" role="alert">{error}</div>}<button className="google-button" onClick={() => void continueWithGoogle()} disabled={busy}>{busy ? <LoaderCircle className="spin" size={17}/> : <GoogleMark/>}{busy ? 'Connecting securely…' : 'Continue with Google'}</button><small className="auth-legal">By continuing, you agree to use only research materials you are authorized to process. External AI processing is separately consent-gated.</small><p className="auth-switch">{signup ? 'Already have an account?' : 'New to Research Navigator?'} <a href={signup ? '/sign-in' : '/create-account'}>{signup ? 'Sign in' : 'Create account'}</a></p><a href="/" className="auth-home">← Return to product overview</a></section></main> : <>
-      <main className="public-main"><section className="public-hero"><div className="hero-copy"><span className="hero-badge"><Sparkles size={14}/> Research grounded in its sources</span><h1>Move from papers to a clearer research picture.</h1><p>Bring scientific PDFs into a private workspace, find exact passages, compare reported methods, and keep your notes connected to the evidence.</p><div className="hero-actions"><a className="button primary large" href="/create-account">Create your free account <ArrowRight size={17}/></a><a className="button secondary large" href="#capabilities">Explore features</a></div><div className="hero-note"><ShieldCheck size={16}/> Private workspaces · you choose when content is sent to external providers</div></div><div className="product-preview" aria-label="Illustrative preview of the research workspace"><div className="preview-top"><span className="preview-mark"><BookOpen size={14}/></span><b>Research desk</b><span className="preview-private"><ShieldCheck size={12}/> Private</span></div><div className="preview-body"><aside className="preview-side"><span className="preview-side-active"><Library size={13}/> Papers</span><span><MessageSquareText size={13}/> Assistant</span><span><FlaskConical size={13}/> Analysis</span><div className="preview-paper"><FileText size={16}/><span>Selected paper<small>13 pages · indexed</small></span></div></aside><div className="preview-center"><span className="eyebrow">RESEARCH QUESTION</span><p>What is the paper's main objective?</p><div className="preview-answer"><span className="preview-ai"><Sparkles size={12}/> Evidence response</span><p>Review exact passages from your selected sources and inspect them in context.</p><span className="preview-cite"><BookOpen size={11}/> Source passage · page 2</span></div><div className="preview-input">Ask about your papers… <Send size={13}/></div></div></div><div className="preview-caption">Product interface preview · features depend on service configuration</div></div></section>
+    {authPage ? <main className="auth-page"><section className="auth-aside"><span className="auth-kicker"><ShieldCheck size={15}/> PRIVATE RESEARCH WORKSPACES</span><h2>Your private research workspace</h2><p>Organize papers, inspect source passages, and return to saved research.</p><div className="auth-proof"><span><Check size={15}/> Private account workspaces</span><span><Check size={15}/> Citation-linked research history</span><span><Check size={15}/> No guest access to research data</span></div></section><section className="auth-card"><span className="auth-card-icon"><BookOpen size={20}/></span><p className="eyebrow">RESEARCH PAPER NAVIGATOR</p><h1>{signup ? 'Create your account' : 'Sign in'}</h1><p>{signup ? 'Start with a private workspace for your papers and research.' : 'Sign in to return to your private research workspace.'}</p>{retry && <div className="public-auth-error" role="status">Sign-in did not complete. You can safely try again.</div>}{error && <div className="public-auth-error" role="alert">{error}</div>}<button className="google-button" onClick={() => void continueWithGoogle()} disabled={busy}>{busy ? <LoaderCircle className="spin" size={17}/> : <GoogleMark/>}{busy ? 'Connecting securely…' : 'Continue with Google'}</button><small className="auth-legal">Use research materials you are authorized to process. Sending text to an external AI provider requires separate consent.</small><p className="auth-switch">{signup ? 'Already have an account?' : 'New to Research Navigator?'} <a href={signup ? '/sign-in' : '/create-account'}>{signup ? 'Sign in' : 'Create account'}</a></p><a href="/" className="auth-home">← Return to product overview</a></section></main> : <>
+      <main className="public-main"><section className="public-hero"><div className="hero-copy"><span className="hero-badge"><Sparkles size={14}/> Scientific literature, source by source</span><h1>Read papers. Trace every finding.</h1><p>Search scientific papers, compare reported methods, and open cited passages on the original page. Keep your work together in a private workspace.</p><div className="hero-actions"><a className="button primary large" href="/create-account">Create your free account <ArrowRight size={17}/></a><a className="button secondary large" href="#capabilities">Explore features</a></div><div className="hero-note"><ShieldCheck size={16}/> Private workspaces · you choose when content is sent to external providers</div></div><figure className="product-preview actual-workspace-preview">
+        <img src="/cloud-assets/study-comparison.webp" width="1180" height="560"
+          alt="Study comparison in Research Paper Navigator, with two selected papers and page links for their reported methods"/>
+        <figcaption>Study comparison in the workspace · generated example</figcaption>
+      </figure></section>
       <section className="public-trust"><span><FileText/> PDF research library</span><span><Search/> Exact passage retrieval</span><span><BookOpen/> Citation inspection</span><span><LockIcon/> Private workspaces</span></section>
       <section className="public-section" id="capabilities"><div className="public-section-heading"><p className="eyebrow">A SOURCE-FIRST WORKFLOW</p><h2>Research tools that keep the paper in view.</h2><p>Use the capabilities available in the service today, with clear boundaries around analysis and external processing.</p></div><div className="public-feature-grid"><article><span><Upload size={18}/></span><h3>Build a paper library</h3><p>Upload supported PDFs into a private workspace and follow ingestion status as source passages are prepared.</p></article><article><span><Search size={18}/></span><h3>Find exact evidence</h3><p>Search stored passages, inspect page references, and open citation previews from your selected papers.</p></article><article><span><GraduationCap size={18}/></span><h3>Discover literature</h3><p>Search Crossref or arXiv metadata with an explicit choice to send your query to that provider.</p></article><article><span><FlaskConical size={18}/></span><h3>Compare study reporting</h3><p>Review selected source-reported methods and numerical text without treating missing passages as proof of absence.</p></article></div></section>
       <section className="public-workflow" id="workflow"><div><p className="eyebrow">FROM DOCUMENT TO INSPECTABLE RESULT</p><h2>Every research step stays connected to its source.</h2><p>Upload a paper, select a research question, inspect matching passages, and open the original page. Generated interpretations are separated from retrieved evidence.</p><a href="/create-account" className="text-link">Create a private workspace <ArrowRight size={14}/></a></div><ol><li><b>01</b><span><strong>Add your research papers</strong><small>Private, authenticated document storage</small></span></li><li><b>02</b><span><strong>Search or analyze selected sources</strong><small>Choose the retrieval and provider options available</small></span></li><li><b>03</b><span><strong>Inspect exact citations</strong><small>Open the stored passage in page context</small></span></li></ol></section>
@@ -125,7 +130,13 @@ function App() {
   const [dragging, setDragging] = useState(false);
   const [query, setQuery] = useState('');
   const [retrieval, setRetrieval] = useState<'lexical' | 'dense' | 'hybrid' | 'adaptive'>('adaptive');
-  const [externalConsent, setExternalConsent] = useState(false);
+  const [consentedProvider, setConsentedProvider] = useState<ResearchProvider | null>(null);
+  const provider = caps?.research_ai?.provider || 'gemini';
+  const providerName = provider === 'groq' ? 'Groq' : 'Gemini';
+  const providerStatus = caps?.research_ai?.status ?? caps?.gemini_status;
+  const aiAvailable = providerStatus === 'available' || (!caps?.research_ai && Boolean(caps?.gemini));
+  const semanticAvailable = caps?.research_ai?.embeddings ?? Boolean(caps?.gemini);
+  const externalConsent = consentedProvider === provider;
   const [assistantMode, setAssistantMode] = useState<'assistant' | 'evidence'>('assistant');
   const [pendingQuestion, setPendingQuestion] = useState('');
   const [citations, setCitations] = useState<Citation[]>([]);
@@ -312,15 +323,16 @@ function App() {
   };
   const askResearch = async (event: React.FormEvent, mode: 'assistant' | 'evidence' = 'assistant') => {
     event.preventDefault(); if (!query.trim() || !workspace || askInFlight.current) return;
-    if (mode === 'assistant' && !caps?.gemini) { setError(geminiStatusCopy(caps?.gemini_status)); return; }
-    if (mode === 'assistant' && !externalConsent) { setError('Review the external-processing notice and enable consent before asking Gemini.'); return; }
+    if (mode === 'assistant' && !aiAvailable) { setError(researchStatusCopy(providerStatus)); return; }
+    if (mode === 'assistant' && !externalConsent) { setError(`Review the disclosure and consent before asking ${providerName}.`); return; }
     askInFlight.current = true;
     setBusy(true); setError(''); setCitations([]); setAnswerState('Retrieving source passages…');
     const question = query.trim(); setPendingQuestion(question); setQuery('');
     try {
-      if (mode === 'assistant' && !selectedDocs.length) throw new Error('Select at least one paper before sending excerpts to Gemini.');
+      if (mode === 'assistant' && !selectedDocs.length) throw new Error(`Select at least one paper before sending excerpts to ${providerName}.`);
       const result = await api<any>(`/api/cloud/workspaces/${workspace}/research-assistant`, 'POST', {
-        query: question, allow_external: mode === 'assistant', retrieval: mode === 'assistant' ? retrieval : 'lexical',
+        query: question, allow_external: mode === 'assistant', external_provider: mode === 'assistant' ? provider : null,
+        retrieval: mode === 'assistant' && semanticAvailable ? retrieval : 'lexical',
         document_ids: selectedDocs, save_turn: Boolean(caps?.research_conversations), thread_id: thread,
       });
       // The durable record is now authoritative; clear the optimistic question before
@@ -332,16 +344,16 @@ function App() {
       const item: Turn = { thread_id: currentThread || '', question, answer: result.answer || '', citation_ids: evidence.map((row) => row.id), created_at: new Date().toISOString() };
       setCitations(evidence);
       if (result.mode === 'external') {
-        setAnswerState(`Gemini answer · source support has not been independently verified · retrieval: ${result.retrieval || 'unreported'}`);
+        setAnswerState(`${providerName} answer · source support has not been independently verified · retrieval: ${result.retrieval || 'unreported'}`);
       } else if (mode === 'assistant') {
-        const stage = result.ai_stage === 'query_embedding' ? 'Query embedding' : 'Gemini answer';
+        const stage = result.ai_stage === 'query_embedding' ? 'Query embedding' : `${providerName} answer`;
         const diagnostic = Object.hasOwn(researchErrorCopy, result.ai_state) ? result.ai_state : 'provider_error';
         setAnswerState(`${stage} · ${researchErrorCopy[diagnostic]} [${diagnostic}]`);
         setQuery(question);
       } else {
         setAnswerState(evidence.length
-          ? 'Evidence search only · Gemini was not contacted. Review candidate passages before drawing a conclusion.'
-          : 'No matching indexed passages. Gemini was not contacted.');
+          ? 'Evidence search only · No external provider was contacted. Review candidate passages before drawing a conclusion.'
+          : 'No matching indexed passages. No external provider was contacted.');
       }
       if (evidence[0]) { setActiveCitation(evidence[0]); setReaderPaper(papers.find((paper) => paper.id === evidence[0].paper_id) || null); setReaderPage(evidence[0].page); }
       if (currentThread && caps?.research_conversations) {
@@ -374,7 +386,7 @@ function App() {
     catch (cause) { setError(cause instanceof Error ? cause.message : 'Number inspection failed.'); }
   };
   const indexCitation = async (citation: Citation) => {
-    if (!workspace || !caps?.gemini || !externalConsent) { setError('Enable Gemini and explicitly consent before indexing a source passage externally.'); return; }
+    if (!workspace || !semanticAvailable || !externalConsent) { setError('Enable Gemini and explicitly consent before indexing a source passage externally.'); return; }
     try { await api(`/api/cloud/workspaces/${workspace}/embeddings`, 'POST', { citation_id: citation.id, allow_external: true }); setNotice('Verified passage added to the workspace semantic index.'); }
     catch (cause) { setError(cause instanceof Error ? cause.message : 'Semantic indexing failed.'); }
   };
@@ -455,18 +467,18 @@ function App() {
 
         {page === 'assistant' && <section className="assistant-page"><div className="assistant-header"><div><p className="eyebrow">EVIDENCE-GROUNDED RESEARCH</p><h1>Research assistant</h1><p>Ask a question across your selected papers. Inspect each retrieved passage before drawing a conclusion.</p></div><button className="button secondary" onClick={newConversation}><Plus size={16}/> New conversation</button></div>
           <div className="research-desk"><aside className="desk-sources"><div className="desk-pane-heading"><div><p className="eyebrow">SOURCE SET</p><h2>Research papers</h2></div><span className="count-pill">{papers.length}</span></div><label className="input-search small"><Search size={14}/><input aria-label="Filter source papers" placeholder="Find a paper" value={filter} onChange={(e) => setFilter(e.target.value)}/></label><div className="source-check-list">{papers.filter((paper) => `${paper.title || ''} ${paper.authors || ''}`.toLowerCase().includes(filter.toLowerCase())).map((paper) => <label key={paper.id} className="source-check"><input type="checkbox" checked={selectedDocs.includes(paper.document_id || '')} disabled={!paper.document_id} onChange={(event) => setSelectedDocs((rows) => event.target.checked ? [...rows, paper.document_id!].filter(Boolean) : rows.filter((id) => id !== paper.document_id))}/><span className="mini-doc"><FileText size={15}/></span><span className="source-check-title"><b>{paper.title || paper.filename}</b><small>{paper.authors || `${paper.page_count} pages`}</small></span></label>)}</div><button className="text-link source-manage" onClick={() => go('library')}>Manage paper library <ArrowRight size={14}/></button><div className="source-scope-note"><ShieldCheck size={15}/><span>Only this workspace’s documents are available as sources.</span></div></aside>
-            <section className="conversation-pane"><div className="conversation-top"><div><span className={`provider-dot ${caps?.gemini ? 'active' : ''}`}/><b>{caps?.gemini ? 'Gemini ready' : 'Gemini unavailable'}</b><small>{caps?.gemini ? 'External processing requires your consent' : geminiStatusCopy(caps?.gemini_status)}</small></div><button className="icon-button" aria-label="New conversation" onClick={newConversation}><Plus size={17}/></button></div><details className="mobile-source-picker"><summary><BookOpen size={14}/> Source set · {selectedDocs.length} selected <ChevronDown size={13}/></summary><div className="mobile-source-options">{papers.map((paper) => <label key={paper.id}><input type="checkbox" checked={selectedDocs.includes(paper.document_id || '')} disabled={!paper.document_id} onChange={(event) => setSelectedDocs((rows) => event.target.checked ? [...rows, paper.document_id!].filter(Boolean) : rows.filter((id) => id !== paper.document_id))}/><span><b>{paper.title || paper.filename}</b><small>{paper.authors || `${paper.page_count} pages`}</small></span></label>)}</div></details><div className="conversation-scroll">{!visibleTurns.length && !busy ? <div className="assistant-welcome"><div className="welcome-symbol"><Sparkles size={21}/></div><p className="eyebrow">ASK YOUR PAPERS</p><h2>What are you trying to understand?</h2><p>Ask about a method, result, limitation, or difference between studies. Answers are tied to exact passages from your library.</p><div className="suggestion-chips">{['What is the main objective?', 'Explain the methodology', 'What limitations are reported?'].map((suggestion) => <button key={suggestion} onClick={() => setQuery(suggestion)}>{suggestion}<ArrowRight size={13}/></button>)}</div></div> : <div className="turn-list">{visibleTurns.map((turn, index) => <article className="turn" key={`${turn.thread_id}-${turn.created_at}-${index}`}><div className="turn-question"><span className="profile-avatar tiny">R</span><p>{turn.question}</p></div>{turn.answer && <div className="turn-answer"><div className="answer-label"><Sparkles size={15}/><b>Gemini response</b><span>Unverified interpretation</span></div><p>{turn.answer}</p></div>}{turn.citation_ids.map((id, citationIndex) => { const found = citations.find((item) => item.id === id); return <button className="inline-citation" key={id} onClick={() => found ? selectCitation(found) : void openStoredCitation(id)}><BookOpen size={13}/> Evidence {citationIndex + 1}{found ? ` · p. ${found.page}` : ''}</button>; })}</article>)}</div>}
+            <section className="conversation-pane"><div className="conversation-top"><div><span className={`provider-dot ${aiAvailable ? 'active' : ''}`}/><b>{aiAvailable ? `${providerName} configured` : 'External AI unavailable'}</b><small>{aiAvailable ? 'External processing requires your consent' : researchStatusCopy(providerStatus)}</small></div><button className="icon-button" aria-label="New conversation" onClick={newConversation}><Plus size={17}/></button></div><details className="mobile-source-picker"><summary><BookOpen size={14}/> Source set · {selectedDocs.length} selected <ChevronDown size={13}/></summary><div className="mobile-source-options">{papers.map((paper) => <label key={paper.id}><input type="checkbox" checked={selectedDocs.includes(paper.document_id || '')} disabled={!paper.document_id} onChange={(event) => setSelectedDocs((rows) => event.target.checked ? [...rows, paper.document_id!].filter(Boolean) : rows.filter((id) => id !== paper.document_id))}/><span><b>{paper.title || paper.filename}</b><small>{paper.authors || `${paper.page_count} pages`}</small></span></label>)}</div></details><div className="conversation-scroll">{!visibleTurns.length && !busy ? <div className="assistant-welcome"><div className="welcome-symbol"><Sparkles size={21}/></div><p className="eyebrow">ASK YOUR PAPERS</p><h2>What are you trying to understand?</h2><p>Ask about a method, result, limitation, or difference between studies. Answers are tied to exact passages from your library.</p><div className="suggestion-chips">{['What is the main objective?', 'Explain the methodology', 'What limitations are reported?'].map((suggestion) => <button key={suggestion} onClick={() => setQuery(suggestion)}>{suggestion}<ArrowRight size={13}/></button>)}</div></div> : <div className="turn-list">{visibleTurns.map((turn, index) => <article className="turn" key={`${turn.thread_id}-${turn.created_at}-${index}`}><div className="turn-question"><span className="profile-avatar tiny">R</span><p>{turn.question}</p></div>{turn.answer && <div className="turn-answer"><div className="answer-label"><Sparkles size={15}/><b>AI response</b><span>Unverified interpretation</span></div><p>{turn.answer}</p></div>}{turn.citation_ids.map((id, citationIndex) => { const found = citations.find((item) => item.id === id); return <button className="inline-citation" key={id} onClick={() => found ? selectCitation(found) : void openStoredCitation(id)}><BookOpen size={13}/> Evidence {citationIndex + 1}{found ? ` · p. ${found.page}` : ''}</button>; })}</article>)}</div>}
               {busy && <article className="turn pending-turn"><div className="turn-question"><span className="profile-avatar tiny">R</span><p>{pendingQuestion}</p></div><div className="turn-pending"><LoaderCircle className="spin" size={15}/>{answerState || 'Retrieving evidence…'}</div></article>}{answerState && !busy && <p className="evidence-state"><ShieldCheck size={14}/>{answerState}</p>}
-          {citations.length > 0 && <section className="evidence-results"><div className="evidence-results-heading"><div><p className="eyebrow">RETRIEVED SOURCES</p><h3>{citations.length} exact passages</h3></div><span className="candidate-badge">Candidates · review support</span></div>{citations.map((citation, index) => <article className={`evidence-quote ${activeCitation?.id === citation.id ? 'current' : ''}`} key={citation.id}><button className="evidence-open" onClick={() => selectCitation(citation)}><span className="evidence-number">{index + 1}</span><span><q>{citation.quote}</q><small>{papers.find((paper) => paper.id === citation.paper_id)?.title || 'Research paper'} · page {citation.page}{citation.section ? ` · ${citation.section}` : ''}</small></span><ChevronRight size={15}/></button>{caps?.gemini && <button className="index-passage" onClick={() => void indexCitation(citation)} disabled={!externalConsent} title={externalConsent ? 'Send this verified passage to the external embedding provider' : 'First enable external processing consent'}>Add to semantic index</button>}</article>)}</section>}
+          {citations.length > 0 && <section className="evidence-results"><div className="evidence-results-heading"><div><p className="eyebrow">RETRIEVED SOURCES</p><h3>{citations.length} exact passages</h3></div><span className="candidate-badge">Candidates · review support</span></div>{citations.map((citation, index) => <article className={`evidence-quote ${activeCitation?.id === citation.id ? 'current' : ''}`} key={citation.id}><button className="evidence-open" onClick={() => selectCitation(citation)}><span className="evidence-number">{index + 1}</span><span><q>{citation.quote}</q><small>{papers.find((paper) => paper.id === citation.paper_id)?.title || 'Research paper'} · page {citation.page}{citation.section ? ` · ${citation.section}` : ''}</small></span><ChevronRight size={15}/></button>{semanticAvailable && <button className="index-passage" onClick={() => void indexCitation(citation)} disabled={!externalConsent} title={externalConsent ? 'Send this verified passage to the external embedding provider' : 'First enable external processing consent'}>Add to semantic index</button>}</article>)}</section>}
               <div ref={conversationEnd}/></div>
-              <form className="composer" onSubmit={(event) => void askResearch(event, caps?.gemini ? assistantMode : 'evidence')}>
+              <form className="composer" onSubmit={(event) => void askResearch(event, aiAvailable ? assistantMode : 'evidence')}>
                 <div className="composer-mode">
                   <label htmlFor="assistant-mode">Mode</label>
-                  <select id="assistant-mode" value={caps?.gemini ? assistantMode : 'evidence'} disabled={busy} onChange={(event) => {
+                  <select id="assistant-mode" value={aiAvailable ? assistantMode : 'evidence'} disabled={busy} onChange={(event) => {
                     setAssistantMode(event.target.value as typeof assistantMode);
-                    setExternalConsent(false);
+                    setConsentedProvider(null);
                   }}>
-                    <option value="assistant" disabled={!caps?.gemini}>AI research assistant</option>
+                    <option value="assistant" disabled={!aiAvailable}>AI research assistant</option>
                     <option value="evidence">Evidence-only search</option>
                   </select>
                 </div>
@@ -475,30 +487,32 @@ function App() {
                   maxLength={300} placeholder="Ask about the objective, novelty, methods, or findings…" disabled={busy}/>
                 <div className="composer-controls">
                   <div className="composer-options">
-                    {caps?.gemini && assistantMode === 'assistant' && <>
-                      <label className="select-wrap"><Filter size={14}/><select value={retrieval} disabled={busy}
+                    {aiAvailable && assistantMode === 'assistant' && <>
+                      {semanticAvailable && <label className="select-wrap"><Filter size={14}/><select value={retrieval} disabled={busy}
                         onChange={(event) => setRetrieval(event.target.value as typeof retrieval)} aria-label="Retrieval strategy">
                         <option value="adaptive">Adaptive retrieval</option><option value="lexical">Keyword retrieval</option>
                         <option value="dense">Semantic retrieval</option><option value="hybrid">Hybrid retrieval</option>
-                      </select></label>
+                      </select></label>}
                       <label className="consent-toggle"><input type="checkbox" checked={externalConsent} disabled={busy}
-                        onChange={(event) => setExternalConsent(event.target.checked)}/>
-                        <span>Send selected excerpts and conversation questions to Gemini</span>
+                        onChange={(event) => setConsentedProvider(event.target.checked ? provider : null)}/>
+                        <span>Send selected excerpts and conversation questions to {providerName}</span>
                       </label>
                     </>}
-                    {!caps?.gemini && <span className="provider-explanation" role="status">{geminiStatusCopy(caps?.gemini_status)}</span>}
+                    {!aiAvailable && <span className="provider-explanation" role="status">{researchStatusCopy(providerStatus)}</span>}
                   </div>
-                  {caps?.gemini && assistantMode === 'assistant'
+                  {aiAvailable && assistantMode === 'assistant'
                     ? <button className="button primary" type="submit" disabled={!query.trim() || busy || !externalConsent || !selectedDocs.length}>
-                        <Send size={14}/> Ask Gemini
+                        <Send size={14}/> Ask {providerName}
                       </button>
                     : <button className="button secondary" type="submit" disabled={!query.trim() || busy}>
                         <Search size={14}/> Search evidence
                       </button>}
                 </div>
-                {caps?.gemini && assistantMode === 'assistant' && <p className="privacy-warning">
-                  Gemini receives selected verified passages, the question, and recent conversation questions.
-                  Use only public, non-confidential content you are authorized to share.
+                {aiAvailable && assistantMode === 'assistant' && <p className="privacy-warning">
+                  {providerName} receives selected verified passages, the question, and recent conversation questions.
+                  Use only public, non-confidential content you are authorized to share.{' '}
+                  <a href={provider === 'groq' ? 'https://console.groq.com/docs/your-data' : 'https://ai.google.dev/gemini-api/terms'}
+                    target="_blank" rel="noreferrer">{providerName} data policy</a>
                 </p>}
               </form>
             </section>
@@ -520,7 +534,7 @@ function App() {
         {page === 'history' && <section className="history-page"><div className="page-intro compact"><div><p className="eyebrow">PERSISTENT WORKSPACE RECORD</p><h1>Research history</h1><p>Conversations are saved with their exact source links. Deleting source evidence also removes turns that cite it.</p></div><button className="button primary" onClick={newConversation}><Plus size={16}/> New conversation</button></div>{groupedTurns.length ? <div className="history-list">{groupedTurns.map((group) => <article className="history-item" key={group.id}><div className="history-icon"><MessageSquareText size={18}/></div><div className="history-main"><p className="eyebrow">{new Date(group.latest.created_at).toLocaleString()}</p><h2>{group.latest.question}</h2><p>{group.latest.answer || 'Evidence search · no generated answer saved'}</p><small>{group.items.reduce((sum, item) => sum + item.citation_ids.length, 0)} linked source references</small></div><div className="history-actions"><button className="button secondary" onClick={() => resumeConversation(group.latest)}>Open conversation</button><button className="icon-button danger" aria-label="Delete conversation" onClick={() => void deleteConversation(group.id)}><Trash2 size={16}/></button></div></article>)}</div> : <div className="library-empty small-empty"><History size={24}/><h2>Your research history will appear here</h2><p>Ask a question in the research assistant to save your first conversation.</p></div>}</section>}
 
         {page === 'engine' && <ScientificEngineStatus />}
-        {page === 'settings' && <section className="settings-page"><div className="page-intro compact"><div><p className="eyebrow">PREFERENCES</p><h1>Workspace settings</h1><p>Manage this workspace and your secure session.</p></div></div><div className="settings-panel"><div className="setting-row"><span><b>Current workspace</b><small>{activeWorkspace?.title || 'No workspace selected'}</small></span><button className="button secondary" onClick={() => setCreateWorkspaceOpen(true)}>Create workspace</button></div><div className="setting-row"><span><b>Appearance</b><small>Saved as a preference for this workspace</small></span><button className="button secondary" onClick={() => void changeTheme()}>{dark ? <Sun size={15}/> : <Moon size={15}/>} Switch to {dark ? 'light' : 'dark'} theme</button></div><div className="setting-row"><span><b>External research processing</b><small>Gemini access: {caps?.gemini ? 'eligible for this signed-in session' : 'unavailable for this session'}. Each request still requires explicit consent.</small></span><ShieldCheck size={18}/></div><div className="setting-row"><span><b>Sign out</b><small>End this browser session and return to sign in.</small></span><button className="button secondary" onClick={() => void signOut()}><LogOut size={15}/> Sign out</button></div></div></section>}
+        {page === 'settings' && <section className="settings-page"><div className="page-intro compact"><div><p className="eyebrow">PREFERENCES</p><h1>Workspace settings</h1><p>Manage this workspace and your secure session.</p></div></div><div className="settings-panel"><div className="setting-row"><span><b>Current workspace</b><small>{activeWorkspace?.title || 'No workspace selected'}</small></span><button className="button secondary" onClick={() => setCreateWorkspaceOpen(true)}>Create workspace</button></div><div className="setting-row"><span><b>Appearance</b><small>Saved as a preference for this workspace</small></span><button className="button secondary" onClick={() => void changeTheme()}>{dark ? <Sun size={15}/> : <Moon size={15}/>} Switch to {dark ? 'light' : 'dark'} theme</button></div><div className="setting-row"><span><b>External research processing</b><small>Gemini access: {aiAvailable ? 'eligible for this signed-in session' : 'unavailable for this session'}. Each request still requires explicit consent.</small></span><ShieldCheck size={18}/></div><div className="setting-row"><span><b>Sign out</b><small>End this browser session and return to sign in.</small></span><button className="button secondary" onClick={() => void signOut()}><LogOut size={15}/> Sign out</button></div></div></section>}
       </div></div>
     </main>
     {createWorkspaceOpen && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setCreateWorkspaceOpen(false); }}><form className="workspace-create-dialog" role="dialog" aria-modal="true" aria-labelledby="workspace-create-title" onSubmit={(event) => void createWorkspace(event)}><div className="dialog-heading"><div><p className="eyebrow">PRIVATE RESEARCH SPACE</p><h2 id="workspace-create-title">Create a workspace</h2><p>Documents and research history stay scoped to this workspace.</p></div><button type="button" className="icon-button" aria-label="Close create workspace dialog" onClick={() => setCreateWorkspaceOpen(false)}><X/></button></div><label className="workspace-name-label">Workspace name<input autoFocus maxLength={100} value={newWorkspaceName} onChange={(event) => setNewWorkspaceName(event.target.value)} placeholder="e.g. Materials review" required/></label><div className="dialog-actions"><button type="button" className="button secondary" onClick={() => setCreateWorkspaceOpen(false)}>Cancel</button><button type="submit" className="button primary" disabled={!newWorkspaceName.trim()}>Create private workspace</button></div></form></div>}

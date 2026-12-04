@@ -59,6 +59,7 @@ def run(screenshots: Path):
     server = ThreadingHTTPServer(("127.0.0.1", 0), StaticHandler)
     Thread(target=server.serve_forever, daemon=True).start()
     origin = f"http://127.0.0.1:{server.server_port}"
+    provider = "gemini"
     uploaded = []
     history = [{"id": "00000000-0000-0000-0000-000000000020", "thread_id": "00000000-0000-0000-0000-000000000021", "question": "Which studies reported calibration drift?", "answer": "The selected papers report different forms of calibration drift. This interpretation needs human review.", "citation_ids": ["a" * 64 + ".1.1"], "created_at": "2026-12-03T12:00:00Z"}]
     browser_errors = []
@@ -84,7 +85,7 @@ def run(screenshots: Path):
         if path == "/api/cloud/session":
             return response(route, {"csrf": "fixture-csrf"})
         if path == "/api/cloud/capabilities":
-            return response(route, {"discovery": True, "lexical": True, "ingestion": True, "pdf_upload": {"max_bytes": 10485760, "max_pages": 24, "approved_files_only": False}, "citation_preview": True, "gemini": True, "pdf_reader": True, "research_desk": True, "saved_reports": True, "research_conversations": True, "paper_library": True, "account_entry": True})
+            return response(route, {"discovery": True, "lexical": True, "ingestion": True, "pdf_upload": {"max_bytes": 10485760, "max_pages": 24, "approved_files_only": False}, "citation_preview": True, "gemini": provider == "gemini", "research_ai": {"provider": provider, "status": "available", "embeddings": provider == "gemini"}, "pdf_reader": True, "research_desk": True, "saved_reports": True, "research_conversations": True, "paper_library": True, "account_entry": True})
         if path == "/api/cloud/workspaces":
             return response(route, [{"id": WORKSPACE, "title": "Reproducibility project", "theme": "light", "created_at": "2026-12-01T12:00:00Z"}, {"id": WORKSPACE_B, "title": "Private field project", "theme": "light", "created_at": "2026-12-01T12:01:00Z"}])
         alt_workspace = WORKSPACE_B in path
@@ -147,6 +148,7 @@ def run(screenshots: Path):
         executable = os.environ.get("RPN_CHROMIUM_EXECUTABLE")
         browser = playwright.chromium.launch(executable_path=executable, headless=True) if executable else playwright.chromium.launch(headless=True)
         for width, height in ((1440, 960), (768, 1024), (390, 844)):
+            provider = "groq" if width == 768 else "gemini"
             history[:] = [{"id": "00000000-0000-0000-0000-000000000020", "thread_id": "00000000-0000-0000-0000-000000000021", "question": "Which studies reported calibration drift?", "answer": "The selected papers report different forms of calibration drift. This interpretation needs human review.", "citation_ids": [citation_id], "created_at": "2026-12-03T12:00:00Z"}]
             context = browser.new_context(viewport={"width": width, "height": height}, accept_downloads=True)
             page = context.new_page()
@@ -199,7 +201,13 @@ def run(screenshots: Path):
             page.locator(".consent-toggle input").check()
             question = page.get_by_role("textbox", name="Ask a research question")
             question.fill("Which condition increased calibration error?")
-            page.get_by_role("button", name="Ask Gemini").click()
+            with page.expect_request(lambda req: req.url.endswith("/research-assistant") and req.method == "POST") as sent:
+                page.get_by_role("button", name="Ask " + ("Groq" if provider == "groq" else "Gemini")).click()
+            assert sent.value.post_data_json["external_provider"] == provider
+            if provider == "groq":
+                assert sent.value.post_data_json["retrieval"] == "lexical"
+                expect(page.get_by_label("Retrieval strategy")).to_have_count(0)
+                expect(page.get_by_role("button", name="Add to semantic index")).to_have_count(0)
             answer_locator = page.get_by_text("Fixture answer: the first study reports calibration drift under the stated conditions.")
             expect(answer_locator.first).to_be_visible()
             expect(answer_locator).to_have_count(1)
@@ -221,7 +229,7 @@ def run(screenshots: Path):
                     page.get_by_role("button", name="Search evidence", exact=True).click()
                 assert sent.value.post_data_json["allow_external"] is False
                 assert sent.value.post_data_json["retrieval"] == "lexical"
-                expect(page.get_by_text("Evidence search only · Gemini was not contacted.", exact=False)).to_be_visible()
+                expect(page.get_by_text("Evidence search only · No external provider was contacted.", exact=False)).to_be_visible()
                 page.get_by_label("Mode", exact=True).select_option("assistant")
                 expect(page.locator(".consent-toggle input")).not_to_be_checked()
             if width == 390:

@@ -92,3 +92,12 @@ Proposed targets remain 90% citation precision, 85% Recall@10, 80% contradiction
 - **Verified locally:** TypeScript production build and Chromium interaction checks against explicitly synthetic API fixtures (desktop/tablet/mobile). This is fixture verification, not hosted acceptance.
 - **Not yet deployed:** the currently running staging image still serves the previous interface until a new image is built and deployed. No authenticated hosted screenshot or live feature claim is made by this candidate.
 - **Still missing hosted operations:** claims/review graph, contradiction assessments, gap and counterexample review, full reproducibility workflow, typed numerical calculation, synthesis, stress tests, experiment planning, dependency registry, systematic literature review, durable research workflows, and versioned comprehensive reports. See `docs/HOSTED_RESEARCH_IMPLEMENTATION_MAP.md`.
+
+### December 5 provider and public interface slice
+
+| Capability | Status and acceptance |
+| --- | --- |
+| Gemini region incident | Reproduced on the Singapore Free service. Support drafts and an Oregon Free comparison preflight are documented. No Oregon service has been provisioned. |
+| Configurable Groq generation | Implemented for explicitly consented tester requests with keyword retrieval. Requires a verified Free Groq account and one live synthetic acceptance before enabling. |
+| Public React entry | Landing uses a real application capture with generated examples, and Sign Up and Sign In have distinct action headings. This is the staging React surface. |
+| Document-level embeddings and advanced cloud science | Still pending. Existing Gemini passage embeddings, persistent hosted conversations, evidence exports, and the original local scientific modules remain in the implementation map. |

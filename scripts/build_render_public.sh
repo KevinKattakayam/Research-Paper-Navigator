@@ -12,7 +12,7 @@ cp "$root/navigator/web/cloud_assets/"{workspace.css,account.js,preview.webp} "$
 entry=render_public
 image=rpn-render-public
 if [[ ${1:-} == --accounts ]]; then
-    cp "$root/navigator/"{cloud_ingestion,cloud_web,cloud_workspaces,private_pdf_delivery,render_accounts,reproducibility}.py "$context/app/"
+    cp "$root/navigator/"{cloud_gemini,cloud_groq,cloud_research,cloud_ingestion,cloud_web,cloud_workspaces,private_pdf_delivery,render_accounts,reproducibility}.py "$context/app/"
     cp "$root/navigator/web/cloud.html" "$context/web/"
     cp "$root/navigator/web/cloud_assets/workspace.js" "$context/web/cloud_assets/"
     cp "$root/navigator/web/cloud_assets/research-desk.css" "$context/web/cloud_assets/"
