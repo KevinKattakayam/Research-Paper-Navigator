@@ -98,3 +98,64 @@ def test_live_acceptance_runner_has_only_three_fixed_fixture_requests():
     assert len(sent) == 3
     assert sum(request.full_url == EMBEDDING_ENDPOINT for request in sent) == 2
     assert all(request.get_header("X-goog-api-key") == "fixture-key" for request in sent)
+
+
+def test_staging_accepts_existing_generic_render_key_but_keeps_tester_gates(monkeypatch):
+    import navigator.cloud_web as cloud_web
+
+    supplied = {
+        "RPN_STAGING_SUPABASE_URL": "https://abcdefghijklmnopqrst.supabase.co",
+        "RPN_STAGING_SUPABASE_PUBLISHABLE_KEY": "sb_publishable_fixture1234567890",
+        "RPN_STAGING_SUPABASE_SECRET_KEY": "sb_secret_fixture1234567890",
+        "RPN_CLOUD_WEB_ORIGIN": "https://staging.example.test",
+        "RPN_CLOUD_GEMINI_FREE_CONFIRMED": "1",
+        "RPN_STAGING_GEMINI_TEST_USER_IDS": str(UUID(int=3)),
+        "GEMINI_API_KEY": "fixture-key",
+    }
+    for name in (
+        "RPN_STAGING_APPROVED_PDF_SHA256", "RPN_STAGING_REVIEWED_PDF_SHA256",
+        "RPN_STAGING_PDFIUM_INTERPRETER", "RPN_CLOUD_QUALIFIED_UPLOADS",
+        "RPN_CLOUD_DISCOVERY_ENABLED", "RPN_CLOUD_LEXICAL_ENABLED",
+        "RPN_CLOUD_INGESTION_STATUS_ENABLED", "RPN_CLOUD_SAVED_REPORTS_ENABLED",
+        "RPN_CLOUD_OAUTH_PROVIDERS", "RPN_CLOUD_GUEST_LINK_ENABLED", "RPN_RESEARCH_DESK",
+        "RPN_CLOUD_CONVERSATIONS_ENABLED", "RPN_STAGING_GEMINI_KEY",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in supplied.items():
+        monkeypatch.setenv(name, value)
+
+    observed = {}
+
+    class Provider:
+        def __init__(self, key, reserve):
+            observed["key"] = key
+
+    def capture(*args, **kwargs):
+        observed.update(kwargs)
+        return object()
+
+    monkeypatch.setattr(cloud_web, "CloudGemini", Provider)
+    monkeypatch.setattr(cloud_web, "create_cloud_app", capture)
+    cloud_web.staging_app()
+    assert observed["key"] == "fixture-key"
+    assert observed["research_test_users"] == frozenset({UUID(int=3)})
+    assert observed["research_provider"] is not None
+
+
+def test_staging_does_not_construct_gemini_without_explicit_free_tier_confirmation(monkeypatch):
+    import navigator.cloud_web as cloud_web
+
+    for name in ("RPN_CLOUD_GEMINI_FREE_CONFIRMED", "RPN_STAGING_GEMINI_TEST_USER_IDS",
+                 "RPN_STAGING_GEMINI_KEY", "GEMINI_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in {
+        "RPN_STAGING_SUPABASE_URL": "https://abcdefghijklmnopqrst.supabase.co",
+        "RPN_STAGING_SUPABASE_PUBLISHABLE_KEY": "sb_publishable_fixture1234567890",
+        "RPN_STAGING_SUPABASE_SECRET_KEY": "sb_secret_fixture1234567890",
+        "RPN_CLOUD_WEB_ORIGIN": "https://staging.example.test",
+    }.items():
+        monkeypatch.setenv(name, value)
+    observed = {}
+    monkeypatch.setattr(cloud_web, "create_cloud_app", lambda *args, **kwargs: observed.update(kwargs))
+    cloud_web.staging_app()
+    assert observed["research_provider"] is None
