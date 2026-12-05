@@ -82,5 +82,8 @@ installed=$("${pg[@]}" -Atf /rpn-sql/checks/cloud_workspace_vectors.sql)
 "${pg[@]}" -f /rpn-sql/proposals/202612030024_cloud_document_embeddings.sql \
     -f /rpn-sql/proposals/202612030025_cloud_numerical_records.sql \
     -f /rpn-sql/proposals/202612030026_cloud_claim_graph.sql \
+    -f /rpn-sql/proposals/202612030027_cloud_bge_index_provenance.sql \
     -f /rpn-tests/cloud_document_embeddings.sql >/dev/null
+provenance=$("${pg[@]}" -AtF '|' -f /rpn-sql/checks/cloud_bge_index_provenance.sql)
+[[ "$provenance" =~ ^[0-9]+\|[0-9]+\|t\|t\|t\|t\|t\|t\|t\|t$ ]]
 printf 'Private PDF database acceptance passed.\n'

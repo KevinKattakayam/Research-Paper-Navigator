@@ -49,6 +49,10 @@ begin
         or exists(select from public.rpn_bge_search(other_actor,other_session,workspace,vector,array[document])) then
         raise exception 'dense search failed exact citation or independent account scope';
     end if;
+    manifest := public.rpn_bge_document_sources(actor,session,workspace,document);
+    if manifest ->> 'indexed' <> '1' or manifest -> 'indexed_ids' <> jsonb_build_array(citation) then
+        raise exception 'index status did not report the exact searchable citation ID';
+    end if;
     if not public.rpn_bge_remove(actor,session,workspace,document) then
         raise exception 'could not revoke an owned index';
     end if;
@@ -58,6 +62,11 @@ begin
     end if;
     if not public.rpn_bge_store(actor,session,workspace,document,vectors,clock_timestamp(),true) then
         raise exception 'revoked paper could not be indexed with renewed consent';
+    end if;
+    manifest := public.rpn_bge_document_sources(actor,session,workspace,document);
+    if manifest ->> 'indexed' <> '1' or manifest -> 'indexed_ids' <> jsonb_build_array(citation)
+        or public.rpn_bge_index_state(actor,session,workspace,array[document]) <> 1 then
+        raise exception 'index source manifest and hybrid retrieval counts diverged';
     end if;
     if public.rpn_cloud_numerical_records(actor,session,workspace,'{"result":{"value":"23"}}',array[citation]) is null
         or public.rpn_cloud_numerical_records(other_actor,other_session,workspace) is not null then
