@@ -806,9 +806,15 @@ def test_workspace_conversation_followup_and_history_are_scoped():
                              quote="Observed signal was 21.", provenance="server_verified", document_id=PAPER)
     workspaces, pdfs = Workspaces(), Pdfs()
     workspaces.create("owner-token", "Research")
-    workspaces.search_selected_evidence = lambda *args: [passage]
     thread = str(UUID(int=33))
-    history, questions = [], []
+    history, questions, searches = [], [], []
+
+    def search(token, workspace, query, document_ids):
+        assert token == "owner-token" and workspace == WORKSPACE and document_ids == [PAPER]
+        searches.append(query)
+        return [passage] if query == "What was measured?" else []
+
+    workspaces.search_selected_evidence = search
 
     def conversation(operation, actor, workspace, **fields):
         assert actor.user == "owner-token" and workspace == WORKSPACE
@@ -840,6 +846,10 @@ def test_workspace_conversation_followup_and_history_are_scoped():
         next_turn = payload | {"query": "What was its value?", "thread_id": thread}
         assert client.post(f"{base}/research-assistant", json=next_turn, headers=headers).json()["thread_id"] == thread
         assert questions == ["What was measured?", "Prior questions in this conversation:\nWhat was measured?\nCurrent follow-up: What was its value?"]
+        assert searches == ["What was measured?", "What was its value?", "What was measured?"]
+        unrelated = next_turn | {"query": "Who funded the study?", "allow_external": False, "save_turn": False}
+        assert client.post(f"{base}/research-assistant", json=unrelated, headers=headers).json()["evidence"] == []
+        assert searches[-1] == "Who funded the study?" and len(searches) == 4
         sign_in(client, "b@example.test")
         assert client.get(f"{base}/research-history").status_code == 404
         login = sign_in(client)

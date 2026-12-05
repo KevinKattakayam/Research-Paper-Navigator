@@ -130,6 +130,12 @@ def research_question_intent(query: str) -> str | None:
     return None
 
 
+FOLLOW_UP_REFERENCE = re.compile(
+    r"\b(?:it|its|they|their|these|those|(?:that|this) (?:finding|method|result|value))\b"
+    r"|^\s*(?:and|what about|how about)\b", re.IGNORECASE,
+)
+
+
 @dataclass(frozen=True)
 class BrowserSession:
     provider: CloudSession
@@ -590,14 +596,14 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                 raise HTTPException(422, "Enter a research question.")
             if (data.save_turn or data.thread_id is not None) and not conversations_enabled:
                 raise HTTPException(422, "Saved conversations are unavailable.")
-            previous = None
+            previous = []
             if data.thread_id is not None:
                 history = await conversation_call(request, workspace, "history")
                 previous_turns = [turn for turn in history if turn["thread_id"] == str(data.thread_id)]
                 if not previous_turns:
                     raise HTTPException(404, "Conversation not found.")
                 previous_turns.sort(key=lambda turn: (turn.get("created_at", ""), turn.get("id", "")))
-                previous = "\n".join(turn["question"] for turn in previous_turns[-4:])
+                previous = [turn["question"] for turn in previous_turns[-4:]]
             if data.allow_external:
                 status = research_provider_status(request)
                 if status == "sign_in_required":
@@ -637,9 +643,17 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
 
         async def answer_research_question(request, workspace, data, previous):
             external = data.allow_external and can_use_research_provider(request)
-            question = f"Prior questions in this conversation:\n{previous}\nCurrent follow-up: {data.query}" if previous else data.query
-            if len(question.encode()) > 1200:
-                question = data.query
+            question = data.query
+            if previous:
+                suffix = f"\nCurrent follow-up: {data.query}"
+                fitting = []
+                for prior in reversed(previous):
+                    context = "\n".join([prior, *fitting])
+                    candidate = f"Prior questions in this conversation:\n{context}{suffix}"
+                    if len(candidate.encode()) > 1200:
+                        break
+                    fitting.insert(0, prior)
+                    question = candidate
             if external and not data.document_ids:
                 raise HTTPException(422, f"Select the papers whose non-confidential excerpts may be sent to {provider_label}.")
             if data.document_ids:
@@ -662,6 +676,15 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                 evidence = evidence[:8]
             else:
                 evidence = await workspace_call(request, workspaces.search_evidence, workspace, data.query)
+            if not evidence and previous and FOLLOW_UP_REFERENCE.search(data.query):
+                antecedent = next((prior for prior in reversed(previous) if not FOLLOW_UP_REFERENCE.search(prior)),
+                                  previous[-1])
+                if data.document_ids:
+                    evidence = await workspace_call(request, workspaces.search_selected_evidence,
+                                                    workspace, antecedent, data.document_ids)
+                else:
+                    evidence = await workspace_call(request, workspaces.search_evidence, workspace, antecedent)
+                evidence = evidence[:8]
             if not external:
                 return {"mode": "evidence", "answer": "", "evidence": evidence,
                         "evidence_state": evidence_state(evidence), "ai_state": "not_requested"}
