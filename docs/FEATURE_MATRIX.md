@@ -106,6 +106,7 @@ Proposed targets remain 90% citation precision, 85% Recall@10, 80% contradiction
 
 | Capability | Verified status |
 | --- | --- |
-| Groq generation | The official Python SDK matched both model requests offline and returned `23 °C` with the exact fixture citation in one live GPT-OSS 120B call from Singapore staging. Signed-in PDF-backed generation and a 20B live call remain unverified. |
+| Groq generation | Authenticated GPT-OSS 120B PDF-backed generation passed on Singapore staging, and the owner confirmed a SentireCache answer with three citations. Rolling and daily allowance reconcile settled usage. A live 20B call remains unverified. |
 | Selected-paper lexical retrieval | Direct matches survive intent expansion. Stored headings order expansion candidates. Comparative questions prioritize evidence from each represented paper. Exact source IDs and PDF coordinates survive ranking. Verified with authored fixtures. |
 | External document embeddings | Workers AI BGE Base is a documented Free-plan candidate. Account eligibility, model-profile isolation, document indexing jobs, deletion cleanup and hosted acceptance remain open. |
+| Research answer presentation | Markdown headings, tables, MathML, inline citation inspection and Markdown export pass the local browser fixture. |

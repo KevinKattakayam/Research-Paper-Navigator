@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import re
 from collections import OrderedDict
 from collections.abc import Callable
 from threading import Lock
@@ -43,6 +44,7 @@ class CloudResearchProvider:
     reservation_margin = 0
     output_cap = MAX_OUTPUT
     max_answer_chars = 2_000
+    inline_sources = False
 
     def __init__(self, key: str, reserve: Callable, *, send, settle=None):
         if not key:
@@ -54,9 +56,15 @@ class CloudResearchProvider:
         self.cache = OrderedDict()
         self.lock = Lock()
 
+    def reservation_units(self, payload, encoded, output_cap):
+        return len(encoded) + output_cap + self.reservation_margin
+
+    def payload_fits(self, payload, encoded, output_cap):
+        return len(encoded) <= self.max_input_bytes
+
     def _call(self, actor, workspace, kind, payload, output_cap, action):
         encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
-        if len(encoded) > self.max_input_bytes:
+        if not self.payload_fits(payload, encoded, output_cap):
             raise ProviderFailure("The research request exceeds its allowed input size.", code="provider_input_limit")
         key = (actor.user_id, workspace, kind, hashlib.sha256(encoded).digest())
         with self.lock:
@@ -65,7 +73,7 @@ class CloudResearchProvider:
                 self.cache.move_to_end(key)
                 return hit[1]
         # Reserve the entire request text and output ceiling before any network call.
-        grant = self.reserve(actor, workspace, len(encoded) + output_cap + self.reservation_margin)
+        grant = self.reserve(actor, workspace, self.reservation_units(payload, encoded, output_cap))
         if not grant or isinstance(grant, dict) and not grant.get("reservation"):
             raise CloudBudgetExceeded(grant if isinstance(grant, dict) else None)
         usage = None
@@ -100,10 +108,13 @@ class CloudResearchProvider:
         }
         if not selected or len(selected) > 6:
             return {"answer": "", "citations": []}
-        payload = self.answer_payload(question, selected)
-        while len(selected) > 1 and len(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()) > self.max_input_bytes:
-            selected.pop(next(reversed(selected)))
+        while True:
             payload = self.answer_payload(question, selected)
+            output_cap = payload.get("max_completion_tokens", self.output_cap)
+            encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()
+            if len(selected) == 1 or self.payload_fits(payload, encoded, output_cap):
+                break
+            selected.pop(next(reversed(selected)))
 
         def generate(report_usage):
             text = self.generate_text(payload, report_usage)
@@ -116,11 +127,19 @@ class CloudResearchProvider:
                     not isinstance(item, str) or item not in selected for item in ids
                 ) or bool(answer.strip()) != bool(ids):
                     raise ProviderFailure("The provider returned an ungrounded answer.", code="citation_validation_failed")
-                return {"answer": answer.strip(), "citations": list(dict.fromkeys(ids))}
+                answer = answer.strip()
+                unique = list(dict.fromkeys(ids))
+                if self.inline_sources and answer:
+                    markers = {int(marker) for marker in re.findall(r"\[([0-9]{1,3})\]", answer)}
+                    if not markers and len(unique) == 1:
+                        answer += " [1]"
+                    elif len(unique) != len(ids) or markers != set(range(1, len(ids) + 1)):
+                        raise ProviderFailure("The provider returned invalid source markers.", code="citation_validation_failed")
+                return {"answer": answer, "citations": unique}
             except (KeyError, IndexError, TypeError, ValueError, RecursionError):
                 raise ProviderFailure("The provider returned an invalid answer.", code="provider_malformed_response") from None
 
-        return self._call(actor, workspace, self.model, payload, self.output_cap, generate)
+        return self._call(actor, workspace, self.model, payload, output_cap, generate)
 
 
 class CloudBudgetExceeded(ProviderBudgetExceeded):

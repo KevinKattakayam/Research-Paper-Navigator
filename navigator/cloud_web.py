@@ -137,6 +137,7 @@ FOLLOW_UP_REFERENCE = re.compile(
     r"|^\s*(?:and|what about|how about)\b", re.IGNORECASE,
 )
 COMPARE_QUESTIONS = re.compile(r"\b(?:compare|comparison|compared|versus|vs|differences?|similarities)\b", re.IGNORECASE)
+NOVELTY_QUESTIONS = re.compile(r"\b(?:novelty|novel|contributions?|innovative)\b|\bwhat(?: is|'s) new\b", re.IGNORECASE)
 BIBLIOGRAPHY = re.compile(r"\b(?:references|bibliography|works cited)\b", re.IGNORECASE)
 
 
@@ -710,6 +711,12 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                 expanded = (await workspace_call(request, workspaces.search_selected_evidence,
                                                  workspace, intent_query, data.document_ids)) if intent_query else []
                 evidence = rank_selected_evidence(data.query, direct, expanded, intent_query)
+                if NOVELTY_QUESTIONS.search(data.query):
+                    focus = await workspace_call(request, workspaces.novelty_evidence, workspace, data.document_ids)
+                    ordered = {}
+                    for row in [*focus[:4], *evidence, *focus[4:]]:
+                        ordered.setdefault(row.id, row)
+                    evidence = list(ordered.values())[:8]
             else:
                 evidence = await workspace_call(request, workspaces.search_evidence, workspace, data.query)
             if not evidence and previous and FOLLOW_UP_REFERENCE.search(data.query):
@@ -811,13 +818,14 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                 return result | {"external_unavailable": True, "ai_stage": "answer_generation", "ai_state": error.code}
             except (DeliveryUnavailable, ValueError):
                 return result | {"external_unavailable": True, "ai_state": "provider_error"}
-            cited = {identity for identity in answer["citations"]}
+            cited = list(dict.fromkeys(answer["citations"]))
             if not answer["answer"].strip() or not cited:
                 return result | {"ai_state": "model_abstained"}
-            if not cited.issubset({row.id for row in answer_sources}):
+            sources_by_id = {row.id: row for row in answer_sources}
+            if not all(identity in sources_by_id for identity in cited):
                 return result | {"ai_state": "citation_validation_failed"}
             return result | {"mode": "external", "provider": research_provider_name, "answer": answer["answer"],
-                             "evidence": [row for row in answer_sources if row.id in cited],
+                             "evidence": [sources_by_id[identity] for identity in cited],
                              "evidence_state": "support_unverified", "ai_state": "answer_ready"}
 
         if conversations_enabled:

@@ -45,6 +45,9 @@ class Workspaces:
     def passage_context(self, token, workspace, anchors, document_ids):
         return []
 
+    def novelty_evidence(self, token, workspace, document_ids):
+        return []
+
 
 class Pdfs:
     def __init__(self):

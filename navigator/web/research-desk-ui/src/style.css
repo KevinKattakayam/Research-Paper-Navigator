@@ -79,3 +79,16 @@
 @media (max-width: 640px) {
   .auth-aside h2 { font-size: 1.65rem; }
 }
+
+.answer-markdown { margin: .8rem 0; font-size: 14px; line-height: 1.7; overflow-wrap: anywhere; }
+.answer-markdown :is(p, ul, ol, pre, blockquote, .answer-table) { margin: .65rem 0; }
+.answer-markdown :is(h1, h2, h3, h4, h5, h6) { margin: 1.1rem 0 .4rem; font: 700 1em var(--font-display); }
+.answer-markdown :is(ul, ol) { padding-inline-start: 1.45em; }
+.answer-markdown li + li { margin-top: .25em; }
+.answer-markdown :is(pre, .answer-table) { overflow-x: auto; }
+.answer-markdown table { width: max-content; min-width: 100%; border-collapse: collapse; }
+.answer-markdown :is(th, td) { padding: .3em .55em; border: 1px solid var(--line); }
+.answer-markdown math[display="block"] { overflow-x: auto; max-width: 100%; }
+.claim-citation { padding: 0 .25em; margin-inline: .1em; border: 1px solid var(--line); border-radius: .3em; background: var(--accent-soft); color: var(--accent); cursor: pointer; font: inherit; font-size: .82em; }
+.answer-actions { display: flex; flex-wrap: wrap; gap: .65rem; margin: .5rem 0; }
+.answer-actions .text-link { padding: 3px 0; font-size: 12px; }

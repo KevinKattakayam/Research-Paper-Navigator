@@ -121,6 +121,8 @@ def run(screenshots: Path):
                                "tokens_remaining": 28000, "minute_tokens_remaining": 1500}})
             answer = ("Fixture answer: the first study reports calibration drift under the stated conditions."
                       if data.get("allow_external") else "")
+            if answer and provider == "groq":
+                answer = f"### Contribution\n\n{answer} [1]\n\nThe change was $4.2\\%$."
             history.append({"id": "00000000-0000-0000-0000-000000000023", "thread_id": "00000000-0000-0000-0000-000000000021", "question": data["query"], "answer": answer, "citation_ids": [citation_id], "created_at": "2026-12-04T12:00:00Z"})
             return response(route, {"mode": "external" if data.get("allow_external") else "evidence", "answer": answer, "evidence_state": "support_unverified", "retrieval": data.get("retrieval"), "thread_id": "00000000-0000-0000-0000-000000000021", "evidence": [{"id": citation_id, "paper_id": papers[0]["id"], "document_id": DOCS[0], "page": 1, "bbox": [10, 10, 120, 40], "section": "Results", "kind": "text", "quote": "The calibration error increased by 4.2% under the high-humidity condition.", "provenance": "server_verified"}]})
         if path.endswith("/embeddings"):
@@ -226,6 +228,13 @@ def run(screenshots: Path):
             expect(page.locator(".evidence-state")).to_have_count(1)
             expect(page.locator(".evidence-results").get_by_text("The calibration error increased by 4.2% under the high-humidity condition.")).to_be_visible()
             if provider == "groq":
+                expect(page.get_by_role("heading", name="Contribution")).to_be_visible()
+                expect(page.locator(".answer-markdown math")).to_be_visible()
+                page.get_by_role("button", name="Inspect evidence 1", exact=True).click()
+                with page.expect_download() as exported:
+                    page.locator(".turn").filter(has=page.get_by_role("heading", name="Contribution")).get_by_role(
+                        "button", name="Download Markdown", exact=True).click()
+                assert exported.value.suggested_filename == "research-answer.md"
                 question.fill("Exercise the rolling limit")
                 page.get_by_role("button", name="Ask Groq").click()
                 expect(page.get_by_role("button", name="Ask Groq")).to_be_disabled()
