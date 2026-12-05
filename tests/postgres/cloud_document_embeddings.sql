@@ -30,6 +30,10 @@ declare
     run_id uuid;
     candidate_id uuid;
     comparison_id uuid;
+    semantic_claim_id uuid;
+    semantic_id uuid;
+    synthesis_id uuid;
+    stress_id uuid;
 begin
     document := public.rpn_private_pdf_put(actor,session,workspace,encode(pdf,'base64'));
     perform public.rpn_publish_private_pdf_evidence(actor,session,workspace,document,
@@ -141,6 +145,23 @@ begin
         'pages','[{"page":1,"size":[300,200]}]'::jsonb,
         'passages','[{"ordinal":1,"page":1,"quote":"The independent controlled trial reported a different baseline temperature.","bbox":[1,2,150,20],"kind":"text"}]'::jsonb));
     challenge_citation := public.rpn_bge_document_sources(actor,session,workspace,challenge_document) #>> '{sources,0,id}';
+    semantic_claim_id := (public.rpn_cloud_claim_graph(actor,session,workspace,'save',jsonb_build_object(
+        'citation_id',challenge_citation,'statement',
+        'The independent controlled trial reported a different baseline temperature.',
+        'context','{}'::jsonb))->>'id')::uuid;
+    semantic_id := (public.rpn_semantic_comparisons(actor,session,workspace,'save_semantic',jsonb_build_object(
+        'left_id',claim_left,'right_id',semantic_claim_id,'left_citation_id',citation,
+        'right_citation_id',challenge_citation,'provider','groq','model','openai/gpt-oss-120b',
+        'assessment','The sources differ in reported scope; substantive contradiction remains unverified.',
+        'citation_ids',jsonb_build_array(citation,challenge_citation),
+        'deterministic','{"relationship":"insufficient_evidence"}'::jsonb))->>'id')::uuid;
+    if semantic_id is null
+        or public.rpn_semantic_comparisons(other_actor,other_session,workspace,'list_semantic','{}') is not null
+        or public.rpn_semantic_comparisons(actor,session,workspace,'review_semantic',jsonb_build_object(
+            'run_id',semantic_id,'decision','needs_review','note','Inspect protocol differences.')) is distinct from 'true'::jsonb
+        or jsonb_array_length(public.rpn_semantic_comparisons(actor,session,workspace,'list_semantic','{}')) <> 1
+        or has_function_privilege('authenticated','public.rpn_semantic_comparisons(uuid,uuid,uuid,text,jsonb)','execute')
+        then raise exception 'semantic comparison scope, persistence or reviewer isolation failed'; end if;
     -- The source gap was deliberately scoped to one paper, so a second-paper candidate must be rejected.
     if public.rpn_gap_challenges(actor,session,workspace,'challenge_gap',jsonb_build_object(
         'gap_id',gap_id,'query','"controlled" OR "trial"',
@@ -171,12 +192,48 @@ begin
             #> '{0,candidates,0,screenings}') <> 1 then
         raise exception 'challenge persistence, screening, provenance or isolation failed';
     end if;
+    synthesis_id := (public.rpn_synthesis_records(actor,session,workspace,'save_synthesis',jsonb_build_object(
+        'scope',jsonb_build_array(split_part(citation,'.',1),split_part(challenge_citation,'.',1)),
+        'source_ids',jsonb_build_array(citation,challenge_citation),
+        'payload',jsonb_build_object('scope',jsonb_build_array(split_part(citation,'.',1),split_part(challenge_citation,'.',1)),
+            'source_ids',jsonb_build_array(citation,challenge_citation),
+            'rows',jsonb_build_array(jsonb_build_object('key','results')))))->>'id')::uuid;
+    if synthesis_id is null or public.rpn_synthesis_records(other_actor,other_session,workspace,'list_syntheses','{}') is not null
+        or public.rpn_synthesis_records(actor,session,workspace,'review_synthesis',jsonb_build_object(
+            'run_id',synthesis_id,'decision','needs_review','note','Compare study protocols.')) is distinct from 'true'::jsonb
+        or jsonb_array_length(public.rpn_synthesis_records(actor,session,workspace,'list_syntheses','{}')) <> 1
+        or public.rpn_synthesis_records(actor,session,workspace,'list_syntheses','{}') #> '{0,source_ids}'
+            <> jsonb_build_array(citation,challenge_citation)
+        or has_function_privilege('authenticated','public.rpn_synthesis_records(uuid,uuid,uuid,text,jsonb)','execute') then
+        raise exception 'synthesis scope, persistence or reviewer isolation failed';
+    end if;
+    stress_id := (public.rpn_stress_records(actor,session,workspace,'save_stress',jsonb_build_object(
+        'claim_id',claim_left,'citation_id',citation,
+        'scope',jsonb_build_array(split_part(citation,'.',1),split_part(challenge_citation,'.',1)),
+        'source_ids',jsonb_build_array(citation,challenge_citation),
+        'payload',jsonb_build_object('conclusion','The thermal experiment reports the exact baseline temperature',
+            'source_ids',jsonb_build_array(citation,challenge_citation))))->>'id')::uuid;
+    if stress_id is null then raise exception 'stress save failed'; end if;
+    if public.rpn_stress_records(other_actor,other_session,workspace,'list_stress','{}') is not null
+        then raise exception 'stress foreign list allowed'; end if;
+    if public.rpn_stress_records(actor,session,workspace,'review_stress',jsonb_build_object(
+            'run_id',stress_id,'outcome','requires_further_investigation','note','Compare the independent methods.',
+            'evidence_ids',jsonb_build_array(challenge_citation))) is distinct from 'true'::jsonb
+        then raise exception 'stress owner review failed'; end if;
+    if public.rpn_stress_records(actor,session,workspace,'review_stress',jsonb_build_object(
+            'run_id',stress_id,'outcome','supported_within_reviewed_evidence','note','Invalid source.',
+            'evidence_ids',jsonb_build_array('not-a-citation'))) is distinct from 'false'::jsonb
+        then raise exception 'stress invalid evidence accepted'; end if;
+    if has_function_privilege('authenticated','public.rpn_stress_records(uuid,uuid,uuid,text,jsonb)','execute') then
+        raise exception 'stress scope, review evidence or direct access failed';
+    end if;
     if not public.rpn_private_pdf_delete(actor,session,workspace,document) then
         raise exception 'indexed paper could not be deleted';
     end if;
     if public.rpn_bge_index_state(actor,session,workspace,array[document]) <> 0
         or jsonb_array_length(public.rpn_cloud_numerical_records(actor,session,workspace)) <> 0
-        or jsonb_array_length(public.rpn_cloud_claim_graph(actor,session,workspace,'list','{}')->'claims') <> 0
+        or jsonb_array_length(public.rpn_cloud_claim_graph(actor,session,workspace,'list','{}')->'claims') <> 1
+        or public.rpn_cloud_claim_graph(actor,session,workspace,'list','{}') #>> '{claims,0,id}' <> semantic_claim_id::text
         or jsonb_array_length(public.rpn_cloud_claim_graph(actor,session,workspace,'list','{}')->'edges') <> 0 then
         raise exception 'reindex or PDF erase cascade failed';
     end if;
@@ -188,6 +245,19 @@ begin
     end if;
     if jsonb_array_length(public.rpn_claim_comparisons(actor,session,workspace,'list_comparisons','{}')) <> 0 then
         raise exception 'comparison source deletion cascade failed';
+    end if;
+    if jsonb_array_length(public.rpn_synthesis_records(actor,session,workspace,'list_syntheses','{}')) <> 0 then
+        raise exception 'synthesis source deletion cascade failed';
+    end if;
+    if jsonb_array_length(public.rpn_stress_records(actor,session,workspace,'list_stress','{}')) <> 0 then
+        raise exception 'stress source deletion cascade failed';
+    end if;
+    if jsonb_array_length(public.rpn_semantic_comparisons(actor,session,workspace,'list_semantic','{}')) <> 0 then
+        raise exception 'semantic assessment source deletion cascade failed';
+    end if;
+    if not public.rpn_private_pdf_delete(actor,session,workspace,challenge_document)
+        or jsonb_array_length(public.rpn_cloud_claim_graph(actor,session,workspace,'list','{}')->'claims') <> 0 then
+        raise exception 'remaining private paper deletion cascade failed';
     end if;
 end $$;
 rollback;

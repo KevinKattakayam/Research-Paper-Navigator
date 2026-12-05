@@ -200,6 +200,12 @@ class PrivatePdfRepository(SupabaseProject):
             function = "rpn_gap_challenges"
         elif operation in {"list_comparisons", "save_comparison", "review_comparison"}:
             function = "rpn_claim_comparisons"
+        elif operation in {"list_syntheses", "get_synthesis", "save_synthesis", "review_synthesis", "remove_synthesis"}:
+            function = "rpn_synthesis_records"
+        elif operation in {"list_stress", "get_stress", "save_stress", "review_stress", "remove_stress"}:
+            function = "rpn_stress_records"
+        elif operation in {"list_semantic", "save_semantic", "review_semantic"}:
+            function = "rpn_semantic_comparisons"
         else:
             function = "rpn_scientific_records"
         return self._server_rpc(function, {"actor_id": str(actor.user_id),

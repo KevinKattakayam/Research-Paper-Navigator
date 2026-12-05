@@ -1445,3 +1445,119 @@ def test_scoped_claim_comparison_run_persists_original_deterministic_analysis():
         assert review.status_code == 204
         sign_in(client, "b@example.test")
         assert client.get(base).status_code == 404
+
+
+def test_scoped_multi_paper_synthesis_persists_exact_evidence_matrix():
+    from navigator.cloud_workspaces import ResearchPaper, SearchCitation
+
+    identities = ["a" * 64, "b" * 64]
+    papers = [ResearchPaper(id=identity, title=f"Study {index}", authors=None,
+                            filename=f"study-{index}.pdf", doi=None, document_id=UUID(int=index),
+                            page_count=2, provenance="server_verified", created_at="2026-12-05T08:00:00Z")
+              for index, identity in enumerate(identities, 1)]
+    rows = [SearchCitation(id=f"{identity}.1.1", paper_id=identity, page=1, bbox=(40, 100, 500, 140),
+                           section="Results", kind="text",
+                           quote="Our results show that the cache method reduced latency on the benchmark dataset.",
+                           provenance="server_verified", document_id=UUID(int=index))
+            for index, identity in enumerate(identities, 1)]
+    workspaces, pdfs = Workspaces(), Pdfs()
+    workspaces.research_papers = lambda actor, workspace: papers if actor == "owner-token" else []
+    workspaces.reporting_sources = lambda actor, workspace, identity: (
+        [row for row in rows if row.paper_id == identity] if actor == "owner-token" else [])
+    pdfs.claim_graph = lambda actor, workspace, operation, options: (
+        {"claims": [], "edges": []} if actor.user == "owner-token" and operation == "list" else None)
+    saved = []
+    def records(actor, workspace, operation, options):
+        if actor.user != "owner-token" or workspace != WORKSPACE:
+            return None
+        if operation == "list_syntheses":
+            return [{"id": str(UUID(int=75)), "scope": item["scope"],
+                     "source_ids": item["source_ids"], "reviews": []} for item in saved]
+        if operation in {"list_gaps", "list_challenges", "list_comparisons", "list_stress", "list_semantic"}:
+            return []
+        if operation == "save_synthesis":
+            assert set(options["source_ids"]) == {row.id for row in rows}
+            saved.append(options)
+            return {"id": str(UUID(int=75))}
+        if operation == "get_synthesis":
+            return {"id": str(UUID(int=75)), "payload": saved[0]["payload"]} if saved else None
+        if operation == "remove_synthesis":
+            saved.clear()
+            return True
+    pdfs.scientific_records = records
+    app = create_cloud_app(Auth(), workspaces, pdfs, origin=ORIGIN, lexical_enabled=True,
+                           research_desk=True, claim_graph_enabled=True, research_gaps_enabled=True)
+    base = f"/api/cloud/workspaces/{WORKSPACE}/scientific-syntheses"
+    with TestClient(app, base_url=ORIGIN) as client:
+        login = sign_in(client)
+        headers = {"Origin": ORIGIN, "X-RPN-CSRF": login.json()["csrf"]}
+        result = client.post(base, headers=headers, json={"paper_ids": identities, "dimensions": ["results"]})
+        assert result.status_code == 201, result.text
+        assert all(cell["entries"][0]["citations"][0]["id"] in {row.id for row in rows}
+                   for cell in result.json()["payload"]["rows"][0]["cells"])
+        assert client.get(base + "/" + str(UUID(int=75))).json()["payload"]["scope"] == identities
+        lineage = client.get(f"/api/cloud/workspaces/{WORKSPACE}/scientific-dependencies")
+        assert lineage.status_code == 200
+        assert sum(edge["role"] == "exact_matrix_evidence" for edge in lineage.json()["edges"]) == 2
+        sign_in(client, "b@example.test")
+        assert client.get(base).status_code == 404
+        assert client.get(f"/api/cloud/workspaces/{WORKSPACE}/scientific-dependencies").status_code == 404
+        assert client.post(base, headers={"Origin": ORIGIN, "X-RPN-CSRF": client.cookies.get("csrf", "")},
+                           json={"paper_ids": identities, "dimensions": ["results"]}).status_code in (403, 404)
+
+
+def test_scoped_stress_run_and_review_use_exact_selected_citations():
+    from navigator.cloud_workspaces import ResearchPaper, SearchCitation
+
+    first, second = "a" * 64, "b" * 64
+    anchor = SearchCitation(id=f"{first}.1.1", paper_id=first, page=1, bbox=(40, 100, 500, 140),
+        section="Results", kind="text", quote="Our results show cache latency decreased by 12 percent on the benchmark dataset.",
+        provenance="server_verified", document_id=PAPER)
+    candidate = SearchCitation(id=f"{second}.2.1", paper_id=second, page=2, bbox=(40, 120, 500, 170),
+        section="Evaluation", kind="text", quote="The independent benchmark found cache latency increased by 8 percent under load.",
+        provenance="server_verified", document_id=UUID(int=12))
+    papers = [ResearchPaper(id=row.paper_id, title="Study", authors=None, filename="study.pdf", doi=None,
+              document_id=row.document_id, page_count=3, provenance="server_verified",
+              created_at="2026-12-05T08:00:00Z") for row in (anchor, candidate)]
+    claim_id = str(UUID(int=80))
+    node = {"id": claim_id, "paper_id": first, "citation_id": anchor.id,
+            "statement": anchor.quote, "reviews": []}
+    workspaces, pdfs = Workspaces(), Pdfs()
+    workspaces.research_papers = lambda actor, workspace: papers if actor == "owner-token" else []
+    workspaces.reporting_sources = lambda actor, workspace, identity: (
+        [row for row in (anchor, candidate) if row.paper_id == identity] if actor == "owner-token" else [])
+    workspaces.citation = lambda actor, workspace, identity: anchor if actor == "owner-token" and identity == anchor.id else None
+    pdfs.claim_graph = lambda actor, workspace, operation, options: (
+        {"claims": [node], "edges": []} if actor.user == "owner-token" and operation == "list" else None)
+    saved = []
+    def records(actor, workspace, operation, options):
+        if actor.user != "owner-token" or workspace != WORKSPACE:
+            return None
+        if operation == "list_stress":
+            return [{"id": str(UUID(int=81)), "claim_id": claim_id, "citation_id": anchor.id,
+                     "source_ids": item["source_ids"], "reviews": []} for item in saved]
+        if operation == "save_stress":
+            assert candidate.id in options["source_ids"]
+            saved.append(options)
+            return {"id": str(UUID(int=81))}
+        if operation == "get_stress":
+            return {"id": str(UUID(int=81)), "payload": saved[0]["payload"]} if saved else None
+        if operation == "review_stress":
+            return options["evidence_ids"] == [candidate.id]
+    pdfs.scientific_records = records
+    app = create_cloud_app(Auth(), workspaces, pdfs, origin=ORIGIN, lexical_enabled=True,
+                           research_desk=True, claim_graph_enabled=True, research_gaps_enabled=True)
+    base = f"/api/cloud/workspaces/{WORKSPACE}/scientific-stress"
+    with TestClient(app, base_url=ORIGIN) as client:
+        login = sign_in(client)
+        headers = {"Origin": ORIGIN, "X-RPN-CSRF": login.json()["csrf"]}
+        result = client.post(base, headers=headers, json={"claim_id": claim_id, "paper_ids": [first, second]})
+        assert result.status_code == 201, result.text
+        assert result.json()["payload"]["lanes"]["conflict"][0]["citation_id"] == candidate.id
+        assert client.get(base + "/" + str(UUID(int=81))).json()["payload"]["anchor"]["citation_id"] == anchor.id
+        review = client.post(base + "/" + str(UUID(int=81)) + "/reviews", headers=headers,
+            json={"outcome": "requires_further_investigation", "note": "Compare methods.",
+                  "evidence_ids": [candidate.id]})
+        assert review.status_code == 204
+        sign_in(client, "b@example.test")
+        assert client.get(base).status_code == 404

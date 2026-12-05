@@ -30,11 +30,14 @@ from navigator.cloud_auth import OAUTH_PROVIDERS, OPAQUE_TOKEN, CloudAuthUnavail
 from navigator.cloud_bge import CloudBge
 from navigator.cloud_claims import (
     CloudClaimChallengeSearch, CloudClaimEdge, CloudClaimPair, CloudClaimReview, CloudClaimSave,
-    CloudComparisonReview,
+    CloudComparisonReview, CloudSemanticAssessment, CloudSemanticReview,
     claim_candidates, compare_cloud_claims,
 )
 from navigator.cloud_scientific_records import (GapCreate, GapReview, GapScreen, challenge_passages,
-                                                cloud_gap_proposal, gap_evidence_dependencies)
+                                                cloud_gap_proposal, gap_evidence_dependencies,
+                                                scientific_evidence_dependencies)
+from navigator.cloud_synthesis import SynthesisCreate, SynthesisReview, build_cloud_synthesis
+from navigator.cloud_stress import CloudStressCreate, CloudStressReview, stress_lane_candidates
 from navigator.cloud_discovery import CloudDiscovery
 from navigator.cloud_gemini import CloudGemini
 from navigator.cloud_groq import CloudGroq, MODEL as DEFAULT_GROQ_MODEL
@@ -595,6 +598,8 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                 "numerical_records": numerical_enabled and current(request) is not None,
                 "claim_graph": claim_graph_enabled and current(request) is not None,
                 "research_gaps": research_gaps_enabled and claim_graph_enabled and current(request) is not None,
+                "scientific_synthesis": research_gaps_enabled and claim_graph_enabled and current(request) is not None,
+                "scientific_stress": research_gaps_enabled and claim_graph_enabled and current(request) is not None,
                 "pdf_reader": preview_interpreter is not None, "research_desk": research_desk,
                 "saved_reports": saved_reports_enabled, "oauth_providers": oauth_providers,
                 "guest_available": guest_available, "paper_library": pdf_repository is not None,
@@ -775,11 +780,104 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                         raise HTTPException(401, "Sign in to continue.")
                     result = await run_in_threadpool(pdf_repository.scientific_records,
                                                       actor, workspace, operation, options)
-                    if result is None and operation in {"list_gaps", "list_challenges"}:
+                    if result is None and operation in {"list_gaps", "list_challenges", "list_syntheses", "list_stress", "list_semantic"}:
                         raise HTTPException(404, "Workspace not found.")
                     return result
                 except DeliveryUnavailable:
-                    raise HTTPException(503, "Research gap records are temporarily unavailable.") from None
+                    raise HTTPException(503, "Scientific records are temporarily unavailable.") from None
+
+            @app.get("/api/cloud/workspaces/{workspace}/scientific-stress")
+            async def list_scientific_stress(request: Request, workspace: UUID):
+                return await gap_call(request, workspace, "list_stress")
+
+            @app.get("/api/cloud/workspaces/{workspace}/scientific-stress/{run}")
+            async def read_scientific_stress(request: Request, workspace: UUID, run: UUID):
+                result = await gap_call(request, workspace, "get_stress", run_id=str(run))
+                if result is None:
+                    raise HTTPException(404, "Stress run unavailable in this workspace.")
+                return result
+
+            @app.post("/api/cloud/workspaces/{workspace}/scientific-stress", status_code=201)
+            async def save_scientific_stress(request: Request, workspace: UUID, data: CloudStressCreate):
+                graph = await claim_call(request, workspace, "list")
+                claim = next((row for row in graph["claims"] if row["id"] == str(data.claim_id)), None)
+                if claim is None or claim.get("reviews") and claim["reviews"][0]["decision"] == "rejected":
+                    raise HTTPException(404, "Select an available saved claim in this workspace.")
+                papers = {paper.id: paper for paper in await workspace_call(
+                    request, workspaces.research_papers, workspace) if paper.provenance == "server_verified"}
+                if claim["paper_id"] not in data.paper_ids or any(identity not in papers for identity in data.paper_ids):
+                    raise HTTPException(404, "Select the claim's verified source paper in this scope.")
+                anchor = await workspace_call(request, workspaces.citation, workspace, claim["citation_id"])
+                if anchor is None or anchor.provenance != "server_verified" or claim["statement"] not in anchor.quote:
+                    raise HTTPException(409, "The claim's exact source changed. Refresh the graph.")
+                groups = await gather(*(workspace_call(request, workspaces.reporting_sources, workspace, identity)
+                                        for identity in data.paper_ids))
+                eligible = [row for rows in groups for row in substantive_evidence(
+                    claim["statement"], rows, page_furniture_ids([rows]))]
+                payload = stress_lane_candidates(claim, anchor, eligible)
+                payload["scope"] = data.paper_ids
+                saved = await gap_call(request, workspace, "save_stress", claim_id=str(data.claim_id),
+                                       citation_id=anchor.id, scope=data.paper_ids,
+                                       source_ids=payload["source_ids"], payload=payload)
+                if not saved:
+                    raise HTTPException(409, "Sources changed or this workspace reached its stress-run limit.")
+                return saved | {"payload": payload}
+
+            @app.post("/api/cloud/workspaces/{workspace}/scientific-stress/{run}/reviews", status_code=204)
+            async def review_scientific_stress(request: Request, workspace: UUID, run: UUID, data: CloudStressReview):
+                if not await gap_call(request, workspace, "review_stress", run_id=str(run), **data.model_dump()):
+                    raise HTTPException(409, "Stress run or selected evidence is unavailable.")
+                return Response(status_code=204)
+
+            @app.delete("/api/cloud/workspaces/{workspace}/scientific-stress/{run}", status_code=204)
+            async def remove_scientific_stress(request: Request, workspace: UUID, run: UUID):
+                if not await gap_call(request, workspace, "remove_stress", run_id=str(run)):
+                    raise HTTPException(404, "Stress run unavailable in this workspace.")
+                return Response(status_code=204)
+
+            @app.get("/api/cloud/workspaces/{workspace}/scientific-syntheses")
+            async def list_scientific_syntheses(request: Request, workspace: UUID):
+                return await gap_call(request, workspace, "list_syntheses")
+
+            @app.get("/api/cloud/workspaces/{workspace}/scientific-syntheses/{run}")
+            async def read_scientific_synthesis(request: Request, workspace: UUID, run: UUID):
+                result = await gap_call(request, workspace, "get_synthesis", run_id=str(run))
+                if result is None:
+                    raise HTTPException(404, "Synthesis unavailable in this workspace.")
+                return result
+
+            @app.post("/api/cloud/workspaces/{workspace}/scientific-syntheses", status_code=201)
+            async def save_scientific_synthesis(request: Request, workspace: UUID, data: SynthesisCreate):
+                selected = {paper.id: paper for paper in await workspace_call(
+                    request, workspaces.research_papers, workspace) if paper.provenance == "server_verified"}
+                if any(identity not in selected for identity in data.paper_ids):
+                    raise HTTPException(404, "Select verified papers in this workspace.")
+                papers = [selected[identity] for identity in data.paper_ids]
+                groups = await gather(*(workspace_call(request, workspaces.reporting_sources, workspace, paper.id)
+                                        for paper in papers))
+                passages = {paper.id: substantive_evidence("synthesis", rows, page_furniture_ids([rows]))
+                            for paper, rows in zip(papers, groups, strict=True)}
+                graph = await claim_call(request, workspace, "list")
+                payload = build_cloud_synthesis(papers, passages, graph, data.dimensions)
+                if not payload["source_ids"]:
+                    raise HTTPException(422, "No substantive exact source passages were found in these papers.")
+                saved = await gap_call(request, workspace, "save_synthesis", scope=data.paper_ids,
+                                       source_ids=payload["source_ids"], payload=payload)
+                if not saved:
+                    raise HTTPException(409, "Sources changed or this workspace reached its synthesis limit.")
+                return saved | {"payload": payload}
+
+            @app.post("/api/cloud/workspaces/{workspace}/scientific-syntheses/{run}/reviews", status_code=204)
+            async def review_scientific_synthesis(request: Request, workspace: UUID, run: UUID, data: SynthesisReview):
+                if not await gap_call(request, workspace, "review_synthesis", run_id=str(run), **data.model_dump()):
+                    raise HTTPException(409, "Synthesis unavailable or its review limit was reached.")
+                return Response(status_code=204)
+
+            @app.delete("/api/cloud/workspaces/{workspace}/scientific-syntheses/{run}", status_code=204)
+            async def remove_scientific_synthesis(request: Request, workspace: UUID, run: UUID):
+                if not await gap_call(request, workspace, "remove_synthesis", run_id=str(run)):
+                    raise HTTPException(404, "Synthesis unavailable in this workspace.")
+                return Response(status_code=204)
 
             @app.get("/api/cloud/workspaces/{workspace}/research-gaps")
             async def list_research_gaps(request: Request, workspace: UUID):
@@ -795,6 +893,20 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                 runs = await gap_call(request, workspace, "list_challenges")
                 graph = await claim_call(request, workspace, "list")
                 return gap_evidence_dependencies(gaps, runs, graph["claims"])
+
+            @app.get("/api/cloud/workspaces/{workspace}/scientific-dependencies")
+            async def list_scientific_dependencies(request: Request, workspace: UUID):
+                gaps = await gap_call(request, workspace, "list_gaps")
+                challenges = await gap_call(request, workspace, "list_challenges")
+                comparisons = await gap_call(request, workspace, "list_comparisons")
+                syntheses = await gap_call(request, workspace, "list_syntheses")
+                stress = await gap_call(request, workspace, "list_stress")
+                semantic = await gap_call(request, workspace, "list_semantic")
+                graph = await claim_call(request, workspace, "list")
+                if comparisons is None or syntheses is None or stress is None or semantic is None:
+                    raise HTTPException(404, "Workspace not found.")
+                return scientific_evidence_dependencies(gaps, challenges, graph["claims"],
+                                                        comparisons, syntheses, stress, semantic)
 
             @app.post("/api/cloud/workspaces/{workspace}/research-gaps/{record}/challenges", status_code=201)
             async def challenge_research_gap(request: Request, workspace: UUID, record: UUID):
@@ -958,6 +1070,64 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
             if not await gap_call(request, workspace, "review_comparison", run_id=str(run), **data.model_dump()):
                 raise HTTPException(409, "Comparison unavailable or its review limit was reached.")
             return Response(status_code=204)
+
+        if research_gaps_enabled:
+            @app.get("/api/cloud/workspaces/{workspace}/semantic-comparisons")
+            async def list_semantic_comparisons(request: Request, workspace: UUID):
+                return await gap_call(request, workspace, "list_semantic")
+
+            @app.post("/api/cloud/workspaces/{workspace}/semantic-comparisons", status_code=201)
+            async def assess_semantic_comparison(request: Request, workspace: UUID, data: CloudSemanticAssessment):
+                if data.allow_external is not True or data.external_provider != research_provider_name:
+                    raise HTTPException(403, "Explicit consent for the configured research provider is required.")
+                if not can_use_research_provider(request):
+                    raise HTTPException(403, research_provider_status(request))
+                selected, sources = await comparison_inputs(request, workspace, data)
+                if sources[0].paper_id == sources[1].paper_id or sources[0].id == sources[1].id:
+                    raise HTTPException(422, "Select claims supported by two distinct papers.")
+                baseline = compare_cloud_claims(zip(selected, sources, strict=True))
+                question = ("Assess whether these two reported scientific claims are substantively compatible, "
+                            "in tension, or indeterminate. Explain population, method, metric, protocol and "
+                            "uncertainty only where supported. Compare both sources and cite both. "
+                            "Never infer that different results alone prove a contradiction. "
+                            f"Claim A: {selected[0]['statement'][:340]} Claim B: {selected[1]['statement'][:340]}")
+                try:
+                    actor = await run_in_threadpool(pdf_repository.identity, token(request))
+                    if actor is None:
+                        raise HTTPException(401, "Sign in to continue.")
+                    answer = await run_in_threadpool(lambda: research_provider.answer(
+                        actor, workspace, question, sources, consent=True))
+                except CloudBudgetExceeded as error:
+                    if error.allowance and error.allowance.get("reason") == "workspace_unavailable":
+                        raise HTTPException(404, "Workspace or session no longer available.") from None
+                    raise HTTPException(429, "Research request allowance reached: budget_exhausted") from None
+                except ProviderBudgetExceeded:
+                    raise HTTPException(429, "Research provider request allowance reached: budget_exhausted") from None
+                except ProviderFailure as error:
+                    LOGGER.warning("cloud_%s stage=semantic_assessment code=%s", research_provider_name, error.code)
+                    raise HTTPException(503, error.code) from None
+                except (DeliveryUnavailable, ValueError):
+                    raise HTTPException(503, "semantic_assessment_unavailable") from None
+                citations = list(dict.fromkeys(answer["citations"]))
+                if (not answer["answer"].strip() or len(answer["answer"]) > 4500
+                        or set(citations) != {sources[0].id, sources[1].id}):
+                    raise HTTPException(422, "model_abstained_or_missing_both_sources")
+                payload = {"left_id": str(data.source_id), "right_id": str(data.target_id),
+                           "left_citation_id": sources[0].id, "right_citation_id": sources[1].id,
+                           "provider": research_provider_name, "model": research_provider.model,
+                           "assessment": answer["answer"],
+                           "citation_ids": [sources[0].id, sources[1].id], "deterministic": baseline}
+                saved = await gap_call(request, workspace, "save_semantic", **payload)
+                if not saved:
+                    raise HTTPException(409, "Claims changed or the assessment limit was reached.")
+                return saved | payload | {"review_status": "needs_review"}
+
+            @app.post("/api/cloud/workspaces/{workspace}/semantic-comparisons/{run}/reviews", status_code=204)
+            async def review_semantic_comparison(request: Request, workspace: UUID, run: UUID,
+                                                  data: CloudSemanticReview):
+                if not await gap_call(request, workspace, "review_semantic", run_id=str(run), **data.model_dump()):
+                    raise HTTPException(409, "Assessment unavailable or review limit reached.")
+                return Response(status_code=204)
 
         @app.post("/api/cloud/workspaces/{workspace}/claim-graph/{source}/{target}/relationships", status_code=204)
         async def link_claim_nodes(request: Request, workspace: UUID, source: UUID, target: UUID, data: CloudClaimEdge):

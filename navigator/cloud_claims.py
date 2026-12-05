@@ -1,10 +1,10 @@
 """Extractive claim candidates and literal scientific compatibility for private PDFs."""
 
 import re
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StringConstraints, model_validator
 
 from navigator.claims import ContextKind, Relationship, ReviewDecision
 from navigator.comparisons import ALGORITHM, ComparisonDecision, compatibility
@@ -47,6 +47,17 @@ class CloudClaimPair(BaseModel):
 class CloudComparisonReview(BaseModel):
     model_config = ConfigDict(extra="forbid")
     decision: ComparisonDecision
+    note: Note
+
+
+class CloudSemanticAssessment(CloudClaimPair):
+    allow_external: StrictBool
+    external_provider: Literal["groq", "gemini"]
+
+
+class CloudSemanticReview(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    decision: Literal["confirmed_within_scope", "needs_review", "rejected"]
     note: Note
 
 

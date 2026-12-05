@@ -214,6 +214,13 @@ Proposal 026 adds the hosted exact-text claim graph. The Scientific engine route
 
 The revised Groq response schema requires exact source labels per Markdown block, validated before rendering inline citations. In a protected staging acceptance, two consecutive licensed-paper questions produced cited answers in the same saved thread. The fixture also passed claim review and source erasure. The owner has configured Cloudflare Workers AI Free and reports indexing SentireCache and receiving a cited answer with Hybrid selected. The prior UI did not expose indexed or semantic result counts, so nonzero semantic retrieval, index revocation and retained PDF availability remain unverified.
 
+### December 6 — Scientific workflow completion checklist
+
+- [x] Persistent research gaps, literature challenges and screening, exact claim comparisons, two-to-four-paper synthesis, cross-module citation lineage, deterministic stress lanes and researcher reviews. Proposals 028–033 are installed on staging with owner/session scope and source-deletion cleanup.
+- [x] Optional two-paper semantic assessment API and React view with explicit provider consent, existing quota enforcement, both-source citation validation, saved deterministic baseline and review. Staging image `sha256:d896654f…` is live; offline fixtures pass. Authenticated real-paper assessment remains unmeasured.
+- [ ] Experiment planning, hosted systematic reviews, durable scientific workflow orchestration and comprehensive scientific reports/exports.
+- [ ] Consolidated authenticated scientific acceptance, production account/eligibility/security gates and final production deployment. Preserve the existing production URL and prior rollback images.
+
 ### 2026-12-05 — BGE retrieval diagnostics and coverage
 
 Added an authenticated workspace-scoped index status route with candidate count, indexed count and coverage, without returning passage text. Answer responses include actual retrieval method, keyword and semantic counts, and fallback reason; server logs record only safe aggregates. The React interface displays index coverage in the library and source list, retrieval diagnostics after an answer, and reports index removal only after confirming zero vectors and reading the original PDF's first five bytes. The Groq account path now exposes hybrid selection when Cloudflare embeddings are configured independently of Groq's embedding support. Focused BGE tests passed, and the synthetic browser fixture passed at desktop, tablet and mobile with a tablet diagnostics screenshot. Staging and production were not deployed. The existing Render CLI is not authenticated and the managed browser host is unavailable. See `docs/VALIDATION_LOG.md` for commands and results.

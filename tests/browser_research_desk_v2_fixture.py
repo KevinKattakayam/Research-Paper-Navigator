@@ -67,6 +67,9 @@ def run(screenshots: Path):
     gap_records = []
     challenge_runs = []
     comparison_runs = []
+    synthesis_runs = []
+    stress_runs = []
+    semantic_runs = []
     semantic_indexes = {}
     history = [{"id": "00000000-0000-0000-0000-000000000020", "thread_id": "00000000-0000-0000-0000-000000000021", "question": "Which studies reported calibration drift?", "answer": "The selected papers report different forms of calibration drift. This interpretation needs human review.", "citation_ids": ["a" * 64 + ".1.1"], "created_at": "2026-12-03T12:00:00Z"}]
     browser_errors = []
@@ -92,7 +95,7 @@ def run(screenshots: Path):
         if path == "/api/cloud/session":
             return response(route, {"csrf": "fixture-csrf"})
         if path == "/api/cloud/capabilities":
-            return response(route, {"discovery": True, "lexical": True, "ingestion": True, "pdf_upload": {"max_bytes": 10485760, "max_pages": 24, "approved_files_only": False}, "citation_preview": True, "gemini": provider == "gemini", "research_ai": {"provider": provider, "status": "available", "embeddings": provider == "gemini"}, "document_embeddings": "cloudflare" if provider == "groq" else None, "pdf_reader": True, "research_desk": True, "saved_reports": True, "research_conversations": True, "paper_library": True, "account_entry": True, "numerical_records": True, "claim_graph": True, "research_gaps": True})
+            return response(route, {"discovery": True, "lexical": True, "ingestion": True, "pdf_upload": {"max_bytes": 10485760, "max_pages": 24, "approved_files_only": False}, "citation_preview": True, "gemini": provider == "gemini", "research_ai": {"provider": provider, "status": "available", "embeddings": provider == "gemini"}, "document_embeddings": "cloudflare" if provider == "groq" else None, "pdf_reader": True, "research_desk": True, "saved_reports": True, "research_conversations": True, "paper_library": True, "account_entry": True, "numerical_records": True, "claim_graph": True, "research_gaps": True, "scientific_synthesis": True, "scientific_stress": True})
         if path == "/api/cloud/workspaces":
             return response(route, [{"id": WORKSPACE, "title": "Reproducibility project", "theme": "light", "created_at": "2026-12-01T12:00:00Z"}, {"id": WORKSPACE_B, "title": "Private field project", "theme": "light", "created_at": "2026-12-01T12:01:00Z"}])
         alt_workspace = WORKSPACE_B in path
@@ -211,6 +214,21 @@ def run(screenshots: Path):
         if "/claim-comparison-runs/" in path and path.endswith("/reviews") and method == "POST":
             comparison_runs[0]["reviews"].insert(0, data | {"created_at": "2026-12-03T12:03:00Z"})
             return response(route, {}, 204)
+        if path.endswith("/semantic-comparisons") and method == "GET":
+            return response(route, semantic_runs)
+        if path.endswith("/semantic-comparisons") and method == "POST":
+            assert data["allow_external"] is True and data["external_provider"] == provider
+            record = {"id": "00000000-0000-0000-0000-000000000068",
+                "left_citation_id": citation_id, "right_citation_id": "b" * 64 + ".1.1",
+                "citation_ids": [citation_id, "b" * 64 + ".1.1"],
+                "provider": provider, "model": "fixture-model", "assessment": "The studies differ in scope; a contradiction is unverified.",
+                "deterministic": {"explanation": "Literal context differs.", "limitation": "Review full protocols."},
+                "reviews": []}
+            semantic_runs.append(record)
+            return response(route, record, 201)
+        if "/semantic-comparisons/" in path and path.endswith("/reviews") and method == "POST":
+            semantic_runs[0]["reviews"].insert(0, data)
+            return response(route, {}, 204)
         if path.endswith("/research-gaps") and method == "GET":
             return response(route, gap_records)
         if path.endswith("/research-gap-challenges") and method == "GET":
@@ -221,6 +239,59 @@ def run(screenshots: Path):
                 "nodes": [{"id": "passage:" + citation_id, "kind": "passage", "citation_id": citation_id}],
                 "edges": ([{"child": "gap:" + gap_records[0]["id"], "parent": "passage:" + citation_id,
                            "role": "reported_limitation_or_future_work"}] if gap_records else [])})
+        if path.endswith("/scientific-dependencies") and method == "GET":
+            return response(route, {"version": "scientific-dependency-v1", "truncated": False,
+                "limitation": "Lineage covers persisted scientific artifacts.",
+                "nodes": [{"id": "passage:" + citation_id, "kind": "passage", "citation_id": citation_id}],
+                "edges": ([{"child": "synthesis:" + synthesis_runs[0]["id"],
+                           "parent": "passage:" + citation_id, "role": "exact_matrix_evidence"}]
+                          if synthesis_runs else [])})
+        if path.endswith("/scientific-stress") and method == "GET":
+            return response(route, [{"id": item["id"], "claim_id": item["payload"]["claim_id"],
+                "conclusion": item["payload"]["conclusion"], "scope": item["payload"]["scope"],
+                "created_at": "2026-12-05T12:10:00Z", "reviews": item["reviews"]} for item in stress_runs])
+        if path.endswith("/scientific-stress") and method == "POST":
+            result = {"claim_id": data["claim_id"], "conclusion": "The calibration error increased by 4.2% under high humidity.",
+                "scope": data["paper_ids"], "source_ids": [citation_id, "b" * 64 + ".1.1"],
+                "anchor": {"citation_id": citation_id, "page": 1,
+                    "quote": "The calibration error increased by 4.2% under high humidity."},
+                "lanes": {"support": [], "conflict": [{"citation_id": "b" * 64 + ".1.1",
+                    "paper_id": papers[1]["id"], "page": 1, "section": "Results",
+                    "quote": "An independent replication found a different calibration trend.",
+                    "matched_terms": ["calibration"], "lane_cues": ["opposite"],
+                    "status": "candidate_requires_researcher_review"}],
+                    "qualification": [], "alternative": [], "limitations": []},
+                "interpretation": "Lane matches are possible evidence, not verified support or contradiction."}
+            item = {"id": "00000000-0000-0000-0000-000000000067", "payload": result, "reviews": []}
+            stress_runs.append(item)
+            return response(route, {"id": item["id"], "payload": result}, 201)
+        if "/scientific-stress/" in path and method == "GET":
+            return response(route, {"id": stress_runs[0]["id"], "payload": stress_runs[0]["payload"]})
+        if "/scientific-stress/" in path and path.endswith("/reviews") and method == "POST":
+            stress_runs[0]["reviews"].insert(0, data)
+            return response(route, {}, 204)
+        if path.endswith("/scientific-syntheses") and method == "GET":
+            return response(route, [{"id": item["id"], "scope": item["payload"]["scope"],
+                "papers": item["payload"]["papers"], "dimensions": len(item["payload"]["rows"]),
+                "created_at": "2026-12-05T12:00:00Z", "reviews": item["reviews"]} for item in synthesis_runs])
+        if path.endswith("/scientific-syntheses") and method == "POST":
+            matrix = {"scope": data["paper_ids"], "papers": [{"id": paper["id"], "title": paper["title"],
+                "authors": paper["authors"]} for paper in papers if paper["id"] in data["paper_ids"]],
+                "rows": [{"key": "results", "label": "Reported numerical results", "cells": [
+                    {"paper_id": paper["id"], "state": "available", "entries": [{"text": "The reported calibration result varies by site.",
+                      "kind": "reported_passage_candidate", "citations": [{"id": paper["id"] + ".1.1", "page": 1,
+                      "section": "Results", "quote": "The reported calibration result varies by site."}]}]}
+                    for paper in papers if paper["id"] in data["paper_ids"]]}],
+                "comparisons": [], "sampled": {"claims": 2, "candidate_pairs_considered": 1},
+                "interpretation": "This matrix describes selected papers and sampled exact passages."}
+            record = {"id": "00000000-0000-0000-0000-000000000066", "payload": matrix, "reviews": []}
+            synthesis_runs.append(record)
+            return response(route, {"id": record["id"], "payload": matrix}, 201)
+        if "/scientific-syntheses/" in path and method == "GET":
+            return response(route, {"id": synthesis_runs[0]["id"], "payload": synthesis_runs[0]["payload"]})
+        if "/scientific-syntheses/" in path and path.endswith("/reviews") and method == "POST":
+            synthesis_runs[0]["reviews"].insert(0, data)
+            return response(route, {}, 204)
         if "/research-gaps/" in path and path.endswith("/challenges") and method == "POST":
             challenge_runs.append({"id": "00000000-0000-0000-0000-000000000062",
                 "gap_id": gap_records[0]["id"], "query": '"calibration" OR "dataset"',
@@ -461,6 +532,10 @@ def run(screenshots: Path):
                 page.get_by_label("First claim").select_option("00000000-0000-0000-0000-000000000050")
                 page.get_by_label("Second claim").select_option("00000000-0000-0000-0000-000000000065")
                 page.get_by_role("button", name="Analyze and save disclosed context").click()
+                page.get_by_role("checkbox", name="I consent to send these two source passages to gemini for this assessment.").check()
+                page.get_by_role("button", name="Assess and save with gemini").click()
+                page.get_by_text("1 semantic assessments").click()
+                expect(page.get_by_text("The studies differ in scope; a contradiction is unverified.")).to_be_visible()
                 expect(page.get_by_text("1 saved comparison runs")).to_be_visible()
             page.screenshot(path=str(screenshots / f"fixture-claims-{width}.png"), full_page=True)
             if width == 390:
@@ -483,6 +558,26 @@ def run(screenshots: Path):
                 page.get_by_role("button", name="needs review", exact=True).click()
                 expect(page.get_by_text("Review saved.")).to_be_visible()
                 page.screenshot(path=str(screenshots / "fixture-research-gaps.png"), full_page=True)
+                page.get_by_role("button", name="Scientific synthesis").click()
+                page.get_by_label("Field study of calibration methods").check()
+                page.get_by_label("Independent replication across sites").check()
+                page.get_by_role("button", name="Build and save synthesis").click()
+                expect(page.get_by_role("heading", name="Saved evidence matrix")).to_be_visible()
+                expect(page.get_by_text("The reported calibration result varies by site.").first).to_be_visible()
+                page.get_by_label("Review note").fill("Inspect the protocols before confirming this matrix.")
+                page.get_by_role("button", name="Save review").click()
+                expect(page.get_by_text("Synthesis review saved.")).to_be_visible()
+                page.get_by_role("button", name="Open evidence matrix").click()
+                page.screenshot(path=str(screenshots / "fixture-scientific-synthesis.png"), full_page=True)
+                page.get_by_role("button", name="Scientific stress tests").click()
+                page.get_by_label("Stress-test claim").select_option("00000000-0000-0000-0000-000000000050")
+                page.get_by_label("Independent replication across sites").check()
+                page.get_by_role("button", name="Run and save stress test").click()
+                expect(page.get_by_role("heading", name="Stress evidence for this claim")).to_be_visible()
+                page.get_by_label("Reasoning note").fill("Inspect the independent experimental protocol.")
+                page.get_by_role("button", name="Save evidence-based decision").click()
+                expect(page.get_by_text("Researcher decision saved with the selected exact evidence.")).to_be_visible()
+                page.screenshot(path=str(screenshots / "fixture-scientific-stress.png"), full_page=True)
             if width == 390:
                 page.get_by_role("button", name="Open navigation").click()
             page.get_by_role("button", name="Research history").click()
