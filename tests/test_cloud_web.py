@@ -947,6 +947,9 @@ def test_document_bge_consent_and_scope_are_independent_of_groq():
             return True
         if operation == "index_state":
             return len(stored)
+        if operation == "remove":
+            stored.clear()
+            return True
         if operation == "search":
             assert params["source_documents"] == [str(PAPER)]
             return [source] if stored else []
@@ -975,14 +978,28 @@ def test_document_bge_consent_and_scope_are_independent_of_groq():
         assert not events
         assert client.post(path, json={"embedding_provider": "cloudflare", "allow_external": True}, headers=headers).json()["indexed_chunks"] == 1
         assert client.post(path, json={"embedding_provider": "cloudflare", "allow_external": True}, headers=headers).json()["indexed_chunks"] == 1
+        indexed = client.get(path)
+        assert indexed.status_code == 200
+        assert indexed.json() == {"status": "indexed", "indexed_chunks": 1, "candidate_chunks": 1,
+                                  "coverage_percent": 100, "provider": "cloudflare"}
         query = {"query": "What temperature?", "allow_external": True, "external_provider": "groq",
-                 "retrieval": "dense", "document_ids": [str(PAPER)]}
+                 "retrieval": "hybrid", "document_ids": [str(PAPER)]}
         assert client.post(base + "/research-assistant", json=query, headers=headers).status_code == 422
         response = client.post(base + "/research-assistant", json=query | {"embedding_provider": "cloudflare"}, headers=headers)
         assert response.json()["evidence"] == [source.model_dump(mode="json")]
-        assert response.json()["retrieval"] == "dense"
+        assert response.json()["retrieval"] == "hybrid"
+        assert response.json()["keyword_results"] == 0
+        assert response.json()["semantic_results"] == 1
+        assert response.json()["retrieval_fallback_reason"] is None
+        assert client.delete(path, headers=headers).status_code == 204
+        assert client.get(path).json()["status"] == "not_indexed"
+        fallback = client.post(base + "/research-assistant", json=query | {"embedding_provider": "cloudflare"}, headers=headers).json()
+        assert fallback["retrieval"] == "hybrid_lexical_fallback"
+        assert fallback["semantic_results"] == 0
+        assert fallback["retrieval_fallback_reason"] == "no_indexed_passages"
         other = sign_in(client, "b@example.test")
         other_headers = {"Origin": ORIGIN, "X-RPN-CSRF": other.json()["csrf"]}
+        assert client.get(path).status_code == 404
         assert client.post(path, json={"embedding_provider": "cloudflare", "allow_external": True}, headers=other_headers).status_code == 404
     assert events == [source.quote, QUERY_PREFIX + "What temperature?"]
 

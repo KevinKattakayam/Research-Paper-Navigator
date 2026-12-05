@@ -21,6 +21,8 @@ type Turn = { id?: string; thread_id: string; question: string; answer: string; 
 type Job = { document: string; state: string; attempts?: number };
 type ResearchProvider = 'gemini' | 'groq';
 type ResearchBudget = { reason: string | null; retry_at: string | null; reset_at: string; requests_remaining: number; tokens_remaining: number; minute_tokens_remaining: number };
+type SemanticIndex = { status: 'indexed' | 'partial' | 'not_indexed'; indexed_chunks: number; candidate_chunks: number; coverage_percent: number; provider: 'cloudflare' };
+type RetrievalDiagnostics = { method: string; keyword_results: number; semantic_results: number; fallback_reason: string | null };
 type Capabilities = { discovery: boolean; lexical: boolean; ingestion: boolean; pdf_upload: null | { max_bytes: number; max_pages: number; approved_files_only: boolean }; citation_preview: boolean; gemini: boolean; claim_graph?: boolean; numerical_records?: boolean; document_embeddings?: 'cloudflare' | null; research_ai?: { provider: ResearchProvider; status: string; embeddings: boolean }; gemini_status?: 'available' | 'sign_in_required' | 'provider_not_configured' | 'provider_key_missing' | 'free_tier_not_confirmed' | 'tester_allowlist_not_configured' | 'account_not_eligible'; pdf_reader: boolean; research_desk: boolean; saved_reports: boolean; research_conversations: boolean; paper_library: boolean; account_entry: boolean };
 type Report = { id: string; title: string; query: string; source_count: number; created_at: string };
 type UploadTask = { id: string; name: string; size: number; progress: number; file?: File; status: 'queued' | 'uploading' | 'processing' | 'ready' | 'failed'; documentId?: string; error?: string };
@@ -154,6 +156,7 @@ function App() {
   const [filter, setFilter] = useState('');
   const [view, setView] = useState<'grid' | 'table'>('grid');
   const [selectedDocs, setSelectedDocs] = useState<string[]>([]);
+  const [semanticIndexes, setSemanticIndexes] = useState<Record<string, SemanticIndex>>({});
   const [uploadOpen, setUploadOpen] = useState(false);
   const [uploadTasks, setUploadTasks] = useState<UploadTask[]>([]);
   const [dragging, setDragging] = useState(false);
@@ -170,11 +173,13 @@ function App() {
   const budgetBlocked = Boolean(provider === 'groq' && budget?.reason && budget.retry_at);
   const semanticAvailable = caps?.research_ai?.embeddings ?? Boolean(caps?.gemini);
   const bgeAvailable = caps?.document_embeddings === 'cloudflare';
+  const retrievalAvailable = semanticAvailable || bgeAvailable;
   const externalConsent = consentedProvider === provider;
   const [assistantMode, setAssistantMode] = useState<'assistant' | 'evidence'>('assistant');
   const [pendingQuestion, setPendingQuestion] = useState('');
   const [citations, setCitations] = useState<Citation[]>([]);
   const [answerState, setAnswerState] = useState('');
+  const [retrievalDiagnostics, setRetrievalDiagnostics] = useState<RetrievalDiagnostics | null>(null);
   const [activeCitation, setActiveCitation] = useState<Citation | null>(null);
   const [readerPage, setReaderPage] = useState(1);
   const [readerPaper, setReaderPaper] = useState<Paper | null>(null);
@@ -236,6 +241,21 @@ function App() {
     }, delay);
     return () => { active = false; window.clearTimeout(timer); };
   }, [api, budget, provider, workspace]);
+
+  useEffect(() => {
+    if (!workspace || !bgeAvailable || !papers.length) { setSemanticIndexes({}); return; }
+    let active = true;
+    const documents = papers.map((paper) => paper.document_id).filter((id): id is string => Boolean(id));
+    void Promise.all(documents.map(async (document) => {
+      try {
+        const status = await api<SemanticIndex>(`/api/cloud/workspaces/${workspace}/pdfs/${document}/semantic-index`);
+        return [document, status] as const;
+      } catch { return null; }
+    })).then((results) => {
+      if (active) setSemanticIndexes(Object.fromEntries(results.filter((row): row is NonNullable<typeof row> => row !== null)));
+    });
+    return () => { active = false; };
+  }, [api, bgeAvailable, papers, workspace]);
 
   const loadCore = useCallback(async (workspaceId: string, currentCaps = caps) => {
     if (!workspaceId) return;
@@ -419,13 +439,13 @@ function App() {
     if (mode === 'assistant' && budgetBlocked) return;
     if (mode === 'assistant' && !externalConsent) { setError(`Review the disclosure and consent before asking ${providerName}.`); return; }
     askInFlight.current = true;
-    setBusy(true); setError(''); setCitations([]); setAnswerState('Retrieving source passages…');
+    setBusy(true); setError(''); setCitations([]); setRetrievalDiagnostics(null); setAnswerState('Retrieving source passages…');
     const question = query.trim(); setPendingQuestion(question); setQuery('');
     try {
       if (mode === 'assistant' && !selectedDocs.length) throw new Error(`Select at least one paper before sending excerpts to ${providerName}.`);
       const result = await api<any>(`/api/cloud/workspaces/${workspace}/research-assistant`, 'POST', {
         query: question, allow_external: mode === 'assistant', external_provider: mode === 'assistant' ? provider : null,
-        retrieval: mode === 'assistant' && semanticAvailable && (!bgeAvailable || bgeConsent) ? retrieval : 'lexical',
+        retrieval: mode === 'assistant' && retrievalAvailable && (!bgeAvailable || bgeConsent) ? retrieval : 'lexical',
         embedding_provider: mode === 'assistant' && bgeAvailable && bgeConsent && retrieval !== 'lexical' ? 'cloudflare' : null,
         document_ids: selectedDocs, save_turn: Boolean(caps?.research_conversations), thread_id: thread,
       });
@@ -437,6 +457,12 @@ function App() {
         void api<ResearchBudget>(`/api/cloud/workspaces/${workspace}/research-budget`).then(setBudget).catch(() => {});
       }
       const evidence = (result.evidence || []) as Citation[];
+      if (typeof result.retrieval === 'string') setRetrievalDiagnostics({
+        method: result.retrieval,
+        keyword_results: Number.isInteger(result.keyword_results) ? result.keyword_results : 0,
+        semantic_results: Number.isInteger(result.semantic_results) ? result.semantic_results : 0,
+        fallback_reason: typeof result.retrieval_fallback_reason === 'string' ? result.retrieval_fallback_reason : null,
+      });
       const currentThread = result.thread_id || thread;
       if (currentThread) setThread(currentThread);
       const item: Turn = { thread_id: currentThread || '', question, answer: result.answer || '', citation_ids: evidence.map((row) => row.id), created_at: new Date().toISOString() };
@@ -489,13 +515,33 @@ function App() {
     if (!workspace || !bgeAvailable || (!remove && !bgeConsent) || semanticBusy || !selectedDocs.length) return;
     setSemanticBusy(true); setError('');
     let completed = 0;
+    let indexedChunks = 0;
     try {
       for (const document of selectedDocs) {
-        await api(`/api/cloud/workspaces/${workspace}/pdfs/${document}/semantic-index`, remove ? 'DELETE' : 'POST',
-          remove ? undefined : { embedding_provider: 'cloudflare', allow_external: true });
+        const path = `/api/cloud/workspaces/${workspace}/pdfs/${document}/semantic-index`;
+        if (remove) {
+          await api(path, 'DELETE');
+          const status = await api<SemanticIndex>(path);
+          if (status.indexed_chunks !== 0 || status.status !== 'not_indexed') throw new Error('Index removal could not be verified.');
+          const pdf = await fetch(`/api/cloud/workspaces/${workspace}/pdfs/${document}`, {
+            credentials: 'same-origin', headers: { Range: 'bytes=0-4' }, cache: 'no-store',
+          });
+          const prefix = new Uint8Array(await pdf.arrayBuffer()).slice(0, 5);
+          if (!pdf.ok || new TextDecoder().decode(prefix) !== '%PDF-') throw new Error('The paper index was removed, but the original PDF could not be verified.');
+          setSemanticIndexes((rows) => ({ ...rows, [document]: status }));
+        } else {
+          const result = await api<{ indexed_chunks: number }>(path, 'POST',
+            { embedding_provider: 'cloudflare', allow_external: true });
+          indexedChunks += result.indexed_chunks;
+          const status = await api<SemanticIndex>(path);
+          if (status.indexed_chunks !== result.indexed_chunks || status.status !== 'indexed') throw new Error('The completed index could not be verified.');
+          setSemanticIndexes((rows) => ({ ...rows, [document]: status }));
+        }
         completed++;
       }
-      setNotice(`${remove ? 'Removed semantic index for' : 'Indexed'} ${completed} ${completed === 1 ? 'paper' : 'papers'}.`);
+      setNotice(remove
+        ? `Removed ${completed === 1 ? 'the semantic index' : `semantic indexes for ${completed} papers`}. Verified zero indexed chunks; the original PDF${completed === 1 ? ' remains' : 's remain'} available.`
+        : `Indexed ${completed} ${completed === 1 ? 'paper' : 'papers'} · ${indexedChunks} passages embedded.`);
     } catch (cause) {
       setError(`${completed ? `Completed ${completed} of ${selectedDocs.length}. ` : ''}${cause instanceof Error ? cause.message : 'Semantic index update failed.'}`);
     } finally { setSemanticBusy(false); }
@@ -559,14 +605,15 @@ function App() {
 
         {page === 'library' && <section className="library-page"><div className="page-intro compact"><div><p className="eyebrow">WORKSPACE SOURCES</p><h1>Paper library</h1><p>Research PDFs and their indexed evidence, kept in this private workspace.</p></div>{papers.length > 0 && <button className="button primary" onClick={() => setUploadOpen(true)} disabled={!caps?.pdf_upload}><Upload size={16}/> Upload papers</button>}</div>
           {!caps?.pdf_upload && <div className="notice warning"><CircleHelp size={17}/>PDF uploads are not enabled for this deployment.</div>}
+          {bgeAvailable && <p className="semantic-index-legend">Semantic indexing is separate from PDF storage. Coverage reports indexed representative passages out of eligible passages.</p>}
           <div className="library-toolbar"><label className="input-search"><Search size={16}/><input aria-label="Search papers" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Search title, author, or DOI"/></label><div className="toolbar-right"><span className="library-total">{papers.length} {papers.length === 1 ? 'paper' : 'papers'}</span><button className={`icon-button ${view === 'grid' ? 'selected' : ''}`} aria-label="Grid view" onClick={() => setView('grid')}><Grid2X2 size={17}/></button><button className={`icon-button ${view === 'table' ? 'selected' : ''}`} aria-label="Table view" onClick={() => setView('table')}><Table2 size={17}/></button></div></div>
           {uploadTasks.length > 0 && <section className="upload-queue" aria-label="Upload queue"><div className="queue-heading"><div><p className="eyebrow">UPLOAD ACTIVITY</p><h2>Document processing</h2></div><button className="ghost icon-only" aria-label="Clear completed uploads" onClick={() => setUploadTasks((items) => items.filter((item) => !['ready', 'failed'].includes(item.status)))}><X size={17}/></button></div>{uploadTasks.map((task) => <div className="upload-task" key={task.id}><div className={`task-icon ${task.status}`}><FileText size={17}/></div><div className="task-main"><div className="task-title"><b>{task.name}</b><span>{formatBytes(task.size)}</span></div><progress className="task-progress-native" aria-label={`${task.name} upload progress`} value={task.progress} max="100"/><small>{task.error || taskStatus(task.status)}</small></div>{task.status === 'failed' && <button className="text-link" onClick={() => void retryUpload(task)}>{task.file ? 'Retry' : 'Upload again'}</button>}{task.status === 'ready' && <Check className="state-check" size={17}/>}</div>)}</section>}
-          {papers.length === 0 ? <div className="library-empty"><div className="empty-illustration"><Library size={28}/><span><Plus size={14}/></span></div><h2>Your research library starts here</h2><p>Upload one or more research PDFs. Processing status and source citations will appear as the documents are indexed.</p><button className="button primary" onClick={() => setUploadOpen(true)} disabled={!caps?.pdf_upload}><Upload size={16}/> Choose research PDFs</button><small>PDF · up to {formatBytes(maxBytes)} each · {caps?.pdf_upload?.max_pages || '—'} pages max</small></div> : visiblePapers.length === 0 ? <div className="empty-filter"><Search/><p>No papers match “{filter}”.</p><button className="text-link" onClick={() => setFilter('')}>Clear search</button></div> : view === 'grid' ? <div className="paper-grid">{visiblePapers.map((paper) => <PaperCard key={paper.id} paper={paper} jobs={jobs} selected={selectedComparison.includes(paper.id)} toggle={() => setSelectedComparison((rows) => rows.includes(paper.id) ? rows.filter((id) => id !== paper.id) : [...rows, paper.id])} open={() => openPaper(paper, setReaderPaper, setReaderPage, go)} ask={() => { setSelectedDocs([paper.document_id || ''].filter(Boolean)); setReaderPaper(paper); go('assistant'); }} remove={() => void deletePaper(paper)} />)}</div> : <div className="paper-table-wrap"><table className="paper-table"><thead><tr><th>Paper</th><th>Authors</th><th>Pages</th><th>Processing</th><th><span className="sr-only">Actions</span></th></tr></thead><tbody>{visiblePapers.map((paper) => <tr key={paper.id}><td><button className="paper-title-button" onClick={() => openPaper(paper, setReaderPaper, setReaderPage, go)}><span className="doc-icon"><FileText size={17}/></span><span><b>{paper.title || paper.filename}</b><small>{paper.doi || paper.filename}</small></span></button></td><td>{paper.authors || '—'}</td><td>{paper.page_count}</td><td><StatusBadge state={jobFor(paper, jobs)?.state || 'ready'}/></td><td><button className="icon-button" aria-label={`Delete ${paper.title || paper.filename}`} onClick={() => void deletePaper(paper)}><Trash2 size={16}/></button></td></tr>)}</tbody></table></div>}
+          {papers.length === 0 ? <div className="library-empty"><div className="empty-illustration"><Library size={28}/><span><Plus size={14}/></span></div><h2>Your research library starts here</h2><p>Upload one or more research PDFs. Processing status and source citations will appear as the documents are indexed.</p><button className="button primary" onClick={() => setUploadOpen(true)} disabled={!caps?.pdf_upload}><Upload size={16}/> Choose research PDFs</button><small>PDF · up to {formatBytes(maxBytes)} each · {caps?.pdf_upload?.max_pages || '—'} pages max</small></div> : visiblePapers.length === 0 ? <div className="empty-filter"><Search/><p>No papers match “{filter}”.</p><button className="text-link" onClick={() => setFilter('')}>Clear search</button></div> : view === 'grid' ? <div className="paper-grid">{visiblePapers.map((paper) => <PaperCard key={paper.id} paper={paper} jobs={jobs} semanticIndex={paper.document_id ? semanticIndexes[paper.document_id] : undefined} selected={selectedComparison.includes(paper.id)} toggle={() => setSelectedComparison((rows) => rows.includes(paper.id) ? rows.filter((id) => id !== paper.id) : [...rows, paper.id])} open={() => openPaper(paper, setReaderPaper, setReaderPage, go)} ask={() => { setSelectedDocs([paper.document_id || ''].filter(Boolean)); setReaderPaper(paper); go('assistant'); }} remove={() => void deletePaper(paper)} />)}</div> : <div className="paper-table-wrap"><table className="paper-table"><thead><tr><th>Paper</th><th>Authors</th><th>Pages</th><th>Processing</th>{bgeAvailable && <th>Semantic index</th>}<th><span className="sr-only">Actions</span></th></tr></thead><tbody>{visiblePapers.map((paper) => <tr key={paper.id}><td><button className="paper-title-button" onClick={() => openPaper(paper, setReaderPaper, setReaderPage, go)}><span className="doc-icon"><FileText size={17}/></span><span><b>{paper.title || paper.filename}</b><small>{paper.doi || paper.filename}</small></span></button></td><td>{paper.authors || '—'}</td><td>{paper.page_count}</td><td><StatusBadge state={jobFor(paper, jobs)?.state || 'ready'}/></td>{bgeAvailable && <td><SemanticIndexBadge index={paper.document_id ? semanticIndexes[paper.document_id] : undefined}/></td>}<td><button className="icon-button" aria-label={`Delete ${paper.title || paper.filename}`} onClick={() => void deletePaper(paper)}><Trash2 size={16}/></button></td></tr>)}</tbody></table></div>}
           {processingCount > 0 && <div className="processing-banner"><LoaderCircle size={16} className="spin"/> {processingCount} {processingCount === 1 ? 'paper is' : 'papers are'} being indexed. This page refreshes automatically.</div>}
         </section>}
 
         {page === 'assistant' && <section className="assistant-page"><div className="assistant-header"><div><p className="eyebrow">EVIDENCE-GROUNDED RESEARCH</p><h1>Research assistant</h1><p>Ask a question across your selected papers. Inspect each retrieved passage before drawing a conclusion.</p></div><button className="button secondary" onClick={newConversation}><Plus size={16}/> New conversation</button></div>
-          <div className="research-desk"><aside className="desk-sources"><div className="desk-pane-heading"><div><p className="eyebrow">SOURCE SET</p><h2>Research papers</h2></div><span className="count-pill">{papers.length}</span></div><label className="input-search small"><Search size={14}/><input aria-label="Filter source papers" placeholder="Find a paper" value={filter} onChange={(e) => setFilter(e.target.value)}/></label><div className="source-check-list">{papers.filter((paper) => `${paper.title || ''} ${paper.authors || ''}`.toLowerCase().includes(filter.toLowerCase())).map((paper) => <label key={paper.id} className="source-check"><input type="checkbox" checked={selectedDocs.includes(paper.document_id || '')} disabled={!paper.document_id} onChange={(event) => setSelectedDocs((rows) => event.target.checked ? [...rows, paper.document_id!].filter(Boolean) : rows.filter((id) => id !== paper.document_id))}/><span className="mini-doc"><FileText size={15}/></span><span className="source-check-title"><b>{paper.title || paper.filename}</b><small>{paper.authors || `${paper.page_count} pages`}</small></span></label>)}</div><button className="text-link source-manage" onClick={() => go('library')}>Manage paper library <ArrowRight size={14}/></button><div className="source-scope-note"><ShieldCheck size={15}/><span>Only this workspace’s documents are available as sources.</span></div></aside>
+          <div className="research-desk"><aside className="desk-sources"><div className="desk-pane-heading"><div><p className="eyebrow">SOURCE SET</p><h2>Research papers</h2></div><span className="count-pill">{papers.length}</span></div><label className="input-search small"><Search size={14}/><input aria-label="Filter source papers" placeholder="Find a paper" value={filter} onChange={(e) => setFilter(e.target.value)}/></label><div className="source-check-list">{papers.filter((paper) => `${paper.title || ''} ${paper.authors || ''}`.toLowerCase().includes(filter.toLowerCase())).map((paper) => <label key={paper.id} className="source-check"><input type="checkbox" checked={selectedDocs.includes(paper.document_id || '')} disabled={!paper.document_id} onChange={(event) => setSelectedDocs((rows) => event.target.checked ? [...rows, paper.document_id!].filter(Boolean) : rows.filter((id) => id !== paper.document_id))}/><span className="mini-doc"><FileText size={15}/></span><span className="source-check-title"><b>{paper.title || paper.filename}</b><small>{paper.authors || `${paper.page_count} pages`}</small>{bgeAvailable && <SemanticIndexBadge index={paper.document_id ? semanticIndexes[paper.document_id] : undefined}/>}</span></label>)}</div><button className="text-link source-manage" onClick={() => go('library')}>Manage paper library <ArrowRight size={14}/></button><div className="source-scope-note"><ShieldCheck size={15}/><span>Only this workspace’s documents are available as sources.</span></div></aside>
             <section className="conversation-pane"><div className="conversation-top"><div><span className={`provider-dot ${aiAvailable ? 'active' : ''}`}/><b>{aiAvailable ? `${providerName} configured` : 'External AI unavailable'}</b><small>{aiAvailable ? 'External processing requires your consent' : researchStatusCopy(providerStatus)}</small></div><button className="icon-button" aria-label="New conversation" onClick={newConversation}><Plus size={17}/></button></div><details className="mobile-source-picker"><summary><BookOpen size={14}/> Source set · {selectedDocs.length} selected <ChevronDown size={13}/></summary><div className="mobile-source-options">{papers.map((paper) => <label key={paper.id}><input type="checkbox" checked={selectedDocs.includes(paper.document_id || '')} disabled={!paper.document_id} onChange={(event) => setSelectedDocs((rows) => event.target.checked ? [...rows, paper.document_id!].filter(Boolean) : rows.filter((id) => id !== paper.document_id))}/><span><b>{paper.title || paper.filename}</b><small>{paper.authors || `${paper.page_count} pages`}</small></span></label>)}</div></details><div className="conversation-scroll">{!visibleTurns.length && !busy ? <div className="assistant-welcome"><div className="welcome-symbol"><Sparkles size={21}/></div><p className="eyebrow">ASK YOUR PAPERS</p><h2>What are you trying to understand?</h2><p>Ask about a method, result, limitation, or difference between studies. Answers are tied to exact passages from your library.</p><div className="suggestion-chips">{['What is the main objective?', 'Explain the methodology', 'What limitations are reported?'].map((suggestion) => <button key={suggestion} onClick={() => setQuery(suggestion)}>{suggestion}<ArrowRight size={13}/></button>)}</div></div> : <div className="turn-list">{visibleTurns.map((turn, index) => <article className="turn" key={`${turn.thread_id}-${turn.created_at}-${index}`}><div className="turn-question"><span className="profile-avatar tiny">R</span><p>{turn.question}</p></div>{turn.answer && <div className="turn-answer"><div className="answer-label"><Sparkles size={15}/><b>AI response</b><span>Unverified interpretation</span></div>
                 <Suspense fallback={<p>{turn.answer}</p>}>
                   <ResearchAnswer answer={turn.answer} citationIds={turn.citation_ids} inspect={inspectAnswerCitation}/>
@@ -576,7 +623,8 @@ function App() {
                   <button type="button" className="text-link" onClick={() => downloadAnswer(turn)}>Download Markdown</button>
                 </div>
               </div>}{turn.citation_ids.map((id, citationIndex) => { const found = citations.find((item) => item.id === id); return <button className="inline-citation" key={id} onClick={() => found ? selectCitation(found) : void openStoredCitation(id)}><BookOpen size={13}/> Evidence {citationIndex + 1}{found ? ` · p. ${found.page}` : ''}</button>; })}</article>)}</div>}
-              {busy && <article className="turn pending-turn"><div className="turn-question"><span className="profile-avatar tiny">R</span><p>{pendingQuestion}</p></div><div className="turn-pending"><LoaderCircle className="spin" size={15}/>{answerState || 'Retrieving evidence…'}</div></article>}{answerState && !busy && <p className="evidence-state"><ShieldCheck size={14}/>{answerState}</p>}
+          {busy && <article className="turn pending-turn"><div className="turn-question"><span className="profile-avatar tiny">R</span><p>{pendingQuestion}</p></div><div className="turn-pending"><LoaderCircle className="spin" size={15}/>{answerState || 'Retrieving evidence…'}</div></article>}{answerState && !busy && <p className="evidence-state"><ShieldCheck size={14}/>{answerState}</p>}
+          {retrievalDiagnostics && <section className="retrieval-diagnostics" aria-label="Retrieval diagnostics" role="status"><div><span>Actual retrieval method</span><code>{retrievalDiagnostics.method}</code></div><div><span>Keyword passages considered</span><b>{retrievalDiagnostics.keyword_results}</b></div><div><span>Semantic matches</span><b>{retrievalDiagnostics.semantic_results}</b></div><p>Fallback reason: {retrievalDiagnostics.fallback_reason || 'None'}</p></section>}
           {citations.length > 0 && <section className="evidence-results"><div className="evidence-results-heading"><div><p className="eyebrow">RETRIEVED SOURCES</p><h3>{citations.length} exact passages</h3></div><span className="candidate-badge">Candidates · review support</span></div>{citations.map((citation, index) => <article className={`evidence-quote ${activeCitation?.id === citation.id ? 'current' : ''}`} key={citation.id}><button className="evidence-open" onClick={() => selectCitation(citation)}><span className="evidence-number">{index + 1}</span><span><q>{citation.quote}</q><small>{papers.find((paper) => paper.id === citation.paper_id)?.title || 'Research paper'} · page {citation.page}{citation.section ? ` · ${citation.section}` : ''}</small></span><ChevronRight size={15}/></button>{semanticAvailable && provider === 'gemini' && !bgeAvailable && <button className="index-passage" onClick={() => void indexCitation(citation)} disabled={!externalConsent} title={externalConsent ? 'Send this verified passage to the external embedding provider' : 'First enable external processing consent'}>Add to semantic index</button>}</article>)}</section>}
               <div ref={conversationEnd}/></div>
               <form className="composer" onSubmit={(event) => void askResearch(event, aiAvailable ? assistantMode : 'evidence')}>
@@ -596,7 +644,7 @@ function App() {
                 <div className="composer-controls">
                   <div className="composer-options">
                     {aiAvailable && assistantMode === 'assistant' && <>
-                      {semanticAvailable && <label className="select-wrap"><Filter size={14}/><select value={retrieval} disabled={busy}
+                      {retrievalAvailable && <label className="select-wrap"><Filter size={14}/><select value={retrieval} disabled={busy}
                         onChange={(event) => setRetrieval(event.target.value as typeof retrieval)} aria-label="Retrieval strategy">
                         <option value="adaptive">Adaptive retrieval</option><option value="lexical">Keyword retrieval</option>
                         <option value="dense">Semantic retrieval</option><option value="hybrid">Hybrid retrieval</option>
@@ -686,7 +734,14 @@ function taskStatus(status: UploadTask['status']) { return ({ queued: 'Waiting t
 function formatBytes(bytes: number) { return bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(bytes % (1024 * 1024) ? 1 : 0)} MiB` : `${Math.ceil(bytes / 1024)} KiB`; }
 function StatusBadge({ state }: { state: string }) { const text = state === 'ready' ? 'Ready' : state === 'failed' ? 'Needs attention' : state === 'processing' || state === 'queued' ? 'Processing' : 'Indexed'; return <span className={`status-badge ${state}`}>{['queued', 'processing'].includes(state) && <LoaderCircle size={12} className="spin"/>}{text}</span>; }
 function PaperRow({ paper, open }: { paper: Paper; open: () => void; busyDelete: () => void }) { return <button className="recent-paper" onClick={open}><span className="doc-icon"><FileText size={18}/></span><span className="recent-paper-copy"><b>{paper.title || paper.filename}</b><small>{paper.authors || 'Research paper'} · {paper.page_count} pages</small></span><span className="recent-paper-date">{new Date(paper.created_at).toLocaleDateString()}</span><ChevronRight size={16}/></button>; }
-function PaperCard({ paper, jobs, selected, toggle, open, ask, remove }: { paper: Paper; jobs: Job[]; selected: boolean; toggle: () => void; open: () => void; ask: () => void; remove: () => void }) { const job = jobFor(paper, jobs); return <article className="paper-card"><div className="paper-card-top"><label className="comparison-check" title="Select for study comparison"><input type="checkbox" checked={selected} onChange={toggle}/><span className="sr-only">Select {paper.title || paper.filename} for comparison</span></label><button className="icon-button" aria-label={`Delete ${paper.title || paper.filename}`} onClick={remove}><Trash2 size={16}/></button></div><button className="paper-art" onClick={open} aria-label={`Open ${paper.title || paper.filename}`}><span className="doc-cover"><FileText size={26}/><i/><i/><i/></span><span className="page-count">{paper.page_count} pages</span></button><div className="paper-card-info"><StatusBadge state={job?.state || 'ready'}/><h2><button onClick={open}>{paper.title || paper.filename}</button></h2><p>{paper.authors || 'Author metadata unavailable'}</p>{paper.doi && <small className="doi">DOI · {paper.doi}</small>}<div className="paper-card-actions"><button className="button secondary" onClick={open}><BookOpen size={14}/> Open paper</button><button className="button quiet" onClick={ask}><Sparkles size={14}/> Ask</button></div></div></article>; }
+function SemanticIndexBadge({ index }: { index?: SemanticIndex }) {
+  if (!index) return <small className="semantic-index-status unavailable">Index status unavailable</small>;
+  const label = index.status === 'indexed' ? 'Semantic index ready' : index.status === 'partial' ? 'Semantic index incomplete' : 'Semantic index not created';
+  return <small className={`semantic-index-status ${index.status}`} title={`${index.indexed_chunks} of ${index.candidate_chunks} eligible passages · ${index.coverage_percent}% coverage`}>
+    {label} · {index.indexed_chunks}/{index.candidate_chunks} chunks · {index.coverage_percent}%
+  </small>;
+}
+function PaperCard({ paper, jobs, selected, toggle, open, ask, remove, semanticIndex }: { paper: Paper; jobs: Job[]; selected: boolean; toggle: () => void; open: () => void; ask: () => void; remove: () => void; semanticIndex?: SemanticIndex }) { const job = jobFor(paper, jobs); return <article className="paper-card"><div className="paper-card-top"><label className="comparison-check" title="Select for study comparison"><input type="checkbox" checked={selected} onChange={toggle}/><span className="sr-only">Select {paper.title || paper.filename} for comparison</span></label><button className="icon-button" aria-label={`Delete ${paper.title || paper.filename}`} onClick={remove}><Trash2 size={16}/></button></div><button className="paper-art" onClick={open} aria-label={`Open ${paper.title || paper.filename}`}><span className="doc-cover"><FileText size={26}/><i/><i/><i/></span><span className="page-count">{paper.page_count} pages</span></button><div className="paper-card-info"><StatusBadge state={job?.state || 'ready'}/><h2><button onClick={open}>{paper.title || paper.filename}</button></h2><p>{paper.authors || 'Author metadata unavailable'}</p>{paper.doi && <small className="doi">DOI · {paper.doi}</small>}{semanticIndex && <SemanticIndexBadge index={semanticIndex}/>}<div className="paper-card-actions"><button className="button secondary" onClick={open}><BookOpen size={14}/> Open paper</button><button className="button quiet" onClick={ask}><Sparkles size={14}/> Ask</button></div></div></article>; }
 function ReaderPanel({ paper, page, setPage, citation, workspace, caps, close, compact = false }: { paper: Paper | null; page: number; setPage: (page: number) => void; citation: Citation | null; workspace: string; caps: Capabilities | null; close: () => void; compact?: boolean }) {
   const [zoom, setZoom] = useState(100);
   if (!paper?.document_id) return <div className="reader-unavailable"><p>Original page preview is unavailable for this record.</p><button className="icon-button" onClick={close} aria-label="Close reader"><X/></button></div>;
