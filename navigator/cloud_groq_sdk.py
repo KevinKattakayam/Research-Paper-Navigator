@@ -6,7 +6,7 @@ from time import monotonic
 import groq
 import httpx
 
-from navigator.cloud_groq import ENDPOINT, groq_forbidden
+from navigator.cloud_groq import ENDPOINT, groq_bad_request, groq_forbidden
 from navigator.providers import MAX_RESPONSE_BYTES, ProviderBusy, ProviderFailure
 
 
@@ -64,8 +64,9 @@ def sdk_json(request):
                 raise ProviderBusy("Groq is temporarily unavailable.", code=code) from None
             code = {400: "provider_invalid_request", 401: "provider_authentication",
                     403: "provider_permission", 404: "provider_model_unavailable"}.get(status, "provider_error")
-            if status == 403:
-                code = groq_forbidden(error.response.content[:8192]) or code
+            classify = {400: groq_bad_request, 403: groq_forbidden}.get(status)
+            if classify is not None:
+                code = classify(error.response.content[:8192]) or code
             raise ProviderFailure("Groq rejected the request.", code=code) from None
         except (groq.APITimeoutError, httpx.TimeoutException):
             raise ProviderBusy("Groq timed out.", code="provider_timeout") from None
