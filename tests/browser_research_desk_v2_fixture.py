@@ -62,6 +62,7 @@ def run(screenshots: Path):
     origin = f"http://127.0.0.1:{server.server_port}"
     provider = "gemini"
     uploaded = []
+    calculations = []
     history = [{"id": "00000000-0000-0000-0000-000000000020", "thread_id": "00000000-0000-0000-0000-000000000021", "question": "Which studies reported calibration drift?", "answer": "The selected papers report different forms of calibration drift. This interpretation needs human review.", "citation_ids": ["a" * 64 + ".1.1"], "created_at": "2026-12-03T12:00:00Z"}]
     browser_errors = []
     citation_id = "a" * 64 + ".1.1"
@@ -86,7 +87,7 @@ def run(screenshots: Path):
         if path == "/api/cloud/session":
             return response(route, {"csrf": "fixture-csrf"})
         if path == "/api/cloud/capabilities":
-            return response(route, {"discovery": True, "lexical": True, "ingestion": True, "pdf_upload": {"max_bytes": 10485760, "max_pages": 24, "approved_files_only": False}, "citation_preview": True, "gemini": provider == "gemini", "research_ai": {"provider": provider, "status": "available", "embeddings": provider == "gemini"}, "pdf_reader": True, "research_desk": True, "saved_reports": True, "research_conversations": True, "paper_library": True, "account_entry": True})
+            return response(route, {"discovery": True, "lexical": True, "ingestion": True, "pdf_upload": {"max_bytes": 10485760, "max_pages": 24, "approved_files_only": False}, "citation_preview": True, "gemini": provider == "gemini", "research_ai": {"provider": provider, "status": "available", "embeddings": provider == "gemini"}, "pdf_reader": True, "research_desk": True, "saved_reports": True, "research_conversations": True, "paper_library": True, "account_entry": True, "numerical_records": True})
         if path == "/api/cloud/workspaces":
             return response(route, [{"id": WORKSPACE, "title": "Reproducibility project", "theme": "light", "created_at": "2026-12-01T12:00:00Z"}, {"id": WORKSPACE_B, "title": "Private field project", "theme": "light", "created_at": "2026-12-01T12:01:00Z"}])
         alt_workspace = WORKSPACE_B in path
@@ -145,6 +146,16 @@ def run(screenshots: Path):
             return response(route, {"id": path.rsplit("/", 1)[-1], "title": "Calibration evidence", "query": "Question", "source_count": 1, "created_at": "2026-12-03T12:00:00Z", "evidence": [{"id": citation_id, "paper_id": papers[0]["id"], "document_id": DOCS[0], "page": 1, "bbox": [10, 10, 120, 40], "section": "Results", "kind": "text", "quote": "The calibration error increased by 4.2% under the high-humidity condition.", "provenance": "server_verified"}]})
         if path.endswith("/numbers"):
             return response(route, {"citation_id": citation_id, "page": 1, "tokens": ["4.2%"], "truncated": False})
+        if path.endswith("/numerical-records") and method == "GET":
+            return response(route, calculations)
+        if path.endswith("/numerical-records") and method == "POST":
+            assert data["operation"] == "convert" and data["target_unit"] == "fraction"
+            assert data["operands"] == [{"source_id": citation_id, "original": "4.2%", "unit": "%"}]
+            calculations.append({"id": "00000000-0000-0000-0000-000000000040", "operation": "convert",
+                "formula": "value × source scale / target scale", "result": {"value": "0.042", "unit": "fraction"},
+                "operands": [{"original": "4.2%", "source": {"id": citation_id, "page": 1}}],
+                "limitations": ["Arithmetic uses the reported point value."]})
+            return response(route, calculations[-1], 201)
         if path.endswith("/sign-out"):
             return response(route, {}, 204)
         if method == "DELETE":
@@ -235,6 +246,10 @@ def run(screenshots: Path):
                     page.locator(".turn").filter(has=page.get_by_role("heading", name="Contribution")).get_by_role(
                         "button", name="Download Markdown", exact=True).click()
                 assert exported.value.suggested_filename == "research-answer.md"
+                contents = exported.value.path().read_text()
+                assert "Rivera and Singh" in contents and "Field study of calibration methods" in contents
+                assert "https://doi.org/10.1000/example.1" in contents and "[Source 1](#reference-1)" in contents
+                assert citation_id not in contents and DOCS[0] not in contents
                 question.fill("Exercise the rolling limit")
                 page.get_by_role("button", name="Ask Groq").click()
                 expect(page.get_by_role("button", name="Ask Groq")).to_be_disabled()
@@ -283,12 +298,12 @@ def run(screenshots: Path):
             expect(page.get_by_role("heading", name="Calibration evidence")).to_be_visible()
             if width == 1440:
                 page.screenshot(path=str(screenshots / "fixture-reports.png"), full_page=True)
-                with page.expect_download() as download_info:
-                    page.get_by_role("button", name="Markdown").click()
-                assert download_info.value.suggested_filename.endswith(".md")
-                with page.expect_download() as download_info:
-                    page.get_by_role("button", name="JSON").click()
-                assert download_info.value.suggested_filename.endswith(".json")
+                for extension in ("md", "json", "html", "csv", "bib", "ris"):
+                    with page.expect_download() as download_info:
+                        page.get_by_label("Export Calibration evidence").select_option(extension)
+                    assert download_info.value.suggested_filename.endswith("." + extension)
+                    contents = download_info.value.path().read_text()
+                    assert "Field study of calibration methods" in contents and citation_id not in contents
             if width == 390:
                 page.get_by_role("button", name="Open navigation").click()
             page.get_by_role("button", name="Research history").click()
@@ -304,6 +319,18 @@ def run(screenshots: Path):
             if width == 390:
                 page.get_by_role("button", name="Open navigation").click()
             page.get_by_role("button", name="Numerical inspection").click()
+            expect(page.get_by_role("heading", name="Numerical verification")).to_be_visible()
+            if width == 1440:
+                page.get_by_role("textbox", name="Search source passages").fill("calibration error")
+                page.get_by_role("button", name="Find passages").click()
+                page.get_by_label("Calculation", exact=True).select_option("convert")
+                page.get_by_label("Passage", exact=True).select_option(citation_id)
+                page.get_by_label("Exact written number").fill("4.2%")
+                page.get_by_label("Unit", exact=True).select_option("%")
+                page.get_by_label("Convert to", exact=True).select_option("fraction")
+                page.get_by_role("button", name="Verify and save").click()
+                expect(page.get_by_role("heading", name="Unit conversion · 0.042 fraction")).to_be_visible()
+            page.screenshot(path=str(screenshots / f"fixture-numerical-{width}.png"), full_page=True)
             if width == 1440:
                 page.get_by_role("button", name="Account menu").click()
                 page.get_by_role("button", name="Account & workspace").click()

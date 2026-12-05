@@ -3,7 +3,7 @@
 import logging
 import os
 import re
-from asyncio import Event, Semaphore, create_task, wait_for
+from asyncio import Event, Semaphore, create_task, gather, wait_for
 from base64 import urlsafe_b64encode
 from collections import deque
 from contextlib import asynccontextmanager
@@ -27,9 +27,11 @@ from starlette.exceptions import HTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from navigator.cloud_auth import OAUTH_PROVIDERS, OPAQUE_TOKEN, CloudAuthUnavailable, CloudSession, SupabaseAuth
+from navigator.cloud_bge import CloudBge
 from navigator.cloud_discovery import CloudDiscovery
 from navigator.cloud_gemini import CloudGemini
 from navigator.cloud_groq import CloudGroq, MODEL as DEFAULT_GROQ_MODEL
+from navigator.cloud_numerical import CloudCalculation, verify_calculation
 from navigator.cloud_research import CloudBudgetExceeded, allows_external_evidence
 from navigator.cloud_ingestion import (
     ConfinedExtractionFailed, process_ingestion_job, render_document_page, render_stored_citation,
@@ -87,6 +89,7 @@ class EvidenceQuery(BaseModel):
 class ResearchQuestion(EvidenceQuery):
     allow_external: StrictBool
     external_provider: Literal["gemini", "groq"] | None = None
+    embedding_provider: Literal["cloudflare"] | None = None
     retrieval: Literal["lexical", "dense", "hybrid", "adaptive"] = "lexical"
     document_ids: list[UUID] = Field(default_factory=list, max_length=16)
     save_turn: StrictBool = False
@@ -106,7 +109,12 @@ class EmbeddingRequest(BaseModel):
     allow_external: StrictBool
 
 
-def research_question_intent(query: str) -> str | None:
+class DocumentEmbeddingRequest(BaseModel):
+    embedding_provider: Literal["cloudflare"]
+    allow_external: StrictBool
+
+
+def research_question_intents(query: str) -> tuple[str, ...]:
     """Return a bounded lexical expansion for common document-level questions."""
     text = " ".join(re.findall(r"[a-z]+", query.lower()))
     groups = (
@@ -118,18 +126,22 @@ def research_question_intent(query: str) -> str | None:
                      "algorithm", "algorithms", "architecture", "dataset", "datasets", "reproducibility", "reproduce"),
          'method OR methods OR methodology OR approach OR procedure OR design OR architecture OR algorithm OR dataset OR experiment OR protocol OR "data availability" OR "code availability"'),
         ("findings", ("finding", "findings", "result", "results", "outcome", "outcomes", "conclusion", "conclusions",
-                      "compare", "compared", "comparison", "versus", "difference", "differences"),
-         "result OR results OR finding OR findings OR outcome OR outcomes OR comparison OR baseline OR conclusion"),
+                      "compare", "compared", "comparison", "versus", "difference", "differences", "evaluation",
+                      "baseline", "baselines", "quantitative", "metric", "metrics", "benchmark", "benchmarks"),
+         "result OR results OR finding OR outcome OR evaluation OR benchmark OR metrics OR baseline OR conclusion"),
         ("limitations", ("limitation", "limitations", "weakness", "weaknesses", "caveat", "bias"),
          "limitation OR limitations OR weakness OR caveat OR bias OR constraint"),
         ("gaps", ("gap", "gaps", "future", "unanswered", "unaddressed", "remaining"),
          "future OR limitation OR gap OR unanswered OR unaddressed OR further research"),
     )
     tokens = set(text.split())
-    for intent, words, query_text in groups:
-        if tokens.intersection(words) or (intent == "summary" and "paper" in tokens and tokens.intersection({"main", "explain", "describe"})):
-            return query_text
-    return None
+    return tuple(query_text for intent, words, query_text in groups
+                 if tokens.intersection(words) or (intent == "summary" and "paper" in tokens
+                                                    and tokens.intersection({"main", "explain", "describe"})))[:3]
+
+
+def research_question_intent(query: str) -> str | None:
+    return next(iter(research_question_intents(query)), None)
 
 
 FOLLOW_UP_REFERENCE = re.compile(
@@ -177,7 +189,8 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                      research_provider=None, saved_reports_enabled=False, inline_pdf_hashes=None,
                      oauth_providers=(), guest_snapshot=None, account_entry=False, qualified_uploads=False,
                      research_desk=False, research_test_users=None, conversations_enabled=False,
-                     research_provider_unavailable_reason=None, research_provider_name="gemini"):
+                     research_provider_unavailable_reason=None, research_provider_name="gemini", document_embedder=None,
+                     numerical_enabled=False):
     address = urlsplit(origin)
     if address.scheme != "https" or not address.hostname or origin != f"https://{address.netloc}" or address.username:
         raise ValueError("Set the exact HTTPS application origin.")
@@ -193,7 +206,8 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
         raise ValueError("Choose either the qualified upload policy or a fixed fixture allowlist.")
     upload_hashes = None if qualified_uploads else allowed_upload_hashes
     max_pdf_bytes = QUALIFIED_PDF_BYTES if qualified_uploads else MAX_PDF_BYTES
-    if pdf_repository is None and (ingestion_enabled or preview_interpreter is not None or research_provider is not None):
+    if pdf_repository is None and (ingestion_enabled or preview_interpreter is not None
+                                   or research_provider is not None or document_embedder is not None or numerical_enabled):
         raise ValueError("PDF ingestion, previews and external inference require an approved backend repository.")
     if conversations_enabled and (pdf_repository is None or not lexical_enabled):
         raise ValueError("Research conversations require the private research backend.")
@@ -458,7 +472,11 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                 "gemini": research_provider_name == "gemini" and can_use_research_provider(request),
                 "gemini_status": research_provider_status(request) if research_provider_name == "gemini" else "provider_not_configured",
                 "research_ai": {"provider": research_provider_name, "status": research_provider_status(request),
-                                "embeddings": embeddings_enabled and can_use_research_provider(request)},
+                                "embeddings": (embeddings_enabled or document_embedder is not None)
+                                and can_use_research_provider(request)},
+                "document_embeddings": "cloudflare" if document_embedder is not None
+                and can_use_research_provider(request) else None,
+                "numerical_records": numerical_enabled and current(request) is not None,
                 "pdf_reader": preview_interpreter is not None, "research_desk": research_desk,
                 "saved_reports": saved_reports_enabled, "oauth_providers": oauth_providers,
                 "guest_available": guest_available, "paper_library": pdf_repository is not None,
@@ -586,6 +604,48 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                 raise HTTPException(404, "Citation not found.")
             return source
 
+    if numerical_enabled:
+        async def numerical_call(request, workspace, **params):
+            try:
+                actor = await run_in_threadpool(pdf_repository.identity, token(request))
+                if actor is None:
+                    raise HTTPException(401, "Sign in to continue.")
+                return await run_in_threadpool(pdf_repository.numerical_records, actor, workspace, **params)
+            except DeliveryUnavailable:
+                raise HTTPException(503, "Numerical verification records are unavailable.") from None
+
+        @app.get("/api/cloud/workspaces/{workspace}/numerical-records")
+        async def list_numerical_records(request: Request, workspace: UUID):
+            result = await numerical_call(request, workspace)
+            if result is None:
+                raise HTTPException(404, "Workspace not found.")
+            return result
+
+        @app.post("/api/cloud/workspaces/{workspace}/numerical-records", status_code=201)
+        async def create_numerical_record(request: Request, workspace: UUID, data: CloudCalculation):
+            evidence = []
+            for operand in data.operands:
+                if not CITATION_ID.fullmatch(operand.source_id):
+                    raise HTTPException(404, "Source passage not found.")
+                row = await workspace_call(request, workspaces.citation, workspace, operand.source_id)
+                if row is None:
+                    raise HTTPException(404, "Source passage not found.")
+                evidence.append(row)
+            try:
+                calculation = verify_calculation(data, evidence)
+            except ValueError as error:
+                raise HTTPException(422, str(error)) from None
+            saved = await numerical_call(request, workspace, snapshot=calculation, sources=[row.id for row in evidence])
+            if saved is None:
+                raise HTTPException(409, "The source changed or the saved calculation limit was reached.")
+            return calculation | saved
+
+        @app.delete("/api/cloud/workspaces/{workspace}/numerical-records/{record}", status_code=204)
+        async def delete_numerical_record(request: Request, workspace: UUID, record: UUID):
+            if not await numerical_call(request, workspace, remove_id=str(record)):
+                raise HTTPException(404, "Saved calculation not found.")
+            return Response(status_code=204)
+
     if saved_reports_enabled:
         @app.post("/api/cloud/workspaces/{workspace}/evidence-reports", status_code=201)
         async def save_report(request: Request, workspace: UUID, data: EvidenceReportRequest):
@@ -668,8 +728,10 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                 consent_provider = data.external_provider or "gemini"
                 if consent_provider != research_provider_name:
                     raise HTTPException(409, "The research provider differs from your consent. Reload and review the provider notice.")
-                if data.retrieval in {"dense", "hybrid"} and not embeddings_enabled:
-                    raise HTTPException(422, "This provider configuration supports keyword retrieval only.")
+                if data.embedding_provider and document_embedder is None:
+                    raise HTTPException(422, "Cloudflare document embeddings are unavailable.")
+                if data.retrieval in {"dense", "hybrid"} and not (embeddings_enabled or data.embedding_provider):
+                    raise HTTPException(422, "Enable the configured embedding provider and approve query processing.")
             result = await answer_research_question(request, workspace, data, previous)
             if data.save_turn and (not data.allow_external or result["mode"] == "external"):
                 try:
@@ -705,12 +767,23 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
             if data.document_ids:
                 if not research_desk:
                     raise HTTPException(422, "Source selection is unavailable.")
-                intent_query = research_question_intent(data.query)
+                intents = research_question_intents(data.query)
                 direct = await workspace_call(request, workspaces.search_selected_evidence,
                                               workspace, data.query.strip(), data.document_ids)
-                expanded = (await workspace_call(request, workspaces.search_selected_evidence,
-                                                 workspace, intent_query, data.document_ids)) if intent_query else []
-                evidence = rank_selected_evidence(data.query, direct, expanded, intent_query)
+                expansions = await gather(*(workspace_call(request, workspaces.search_selected_evidence,
+                    workspace, intent, data.document_ids) for intent in intents))
+                intent_query = intents[0] if intents else None
+                evidence = rank_selected_evidence(data.query, direct, expansions[0] if expansions else [], intent_query)
+                if len(intents) > 1:
+                    used_sections = {(row.paper_id, row.section) for row in evidence[:2]}
+                    supplemental = []
+                    for intent, rows in zip(intents[1:], expansions[1:], strict=True):
+                        candidates = rank_selected_evidence(data.query, [], rows, intent)
+                        candidate = next((row for row in candidates if (row.paper_id,row.section) not in used_sections), None)
+                        if candidate is not None:
+                            supplemental.append(candidate)
+                            used_sections.add((candidate.paper_id,candidate.section))
+                    evidence = list({row.id: row for row in [*evidence[:2], *supplemental, *evidence[2:]]}.values())[:8]
                 if NOVELTY_QUESTIONS.search(data.query):
                     focus = await workspace_call(request, workspaces.novelty_evidence, workspace, data.document_ids)
                     ordered = {}
@@ -744,20 +817,35 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
             if not external:
                 return {"mode": "evidence", "answer": "", "evidence": evidence,
                         "evidence_state": evidence_state(evidence), "ai_state": "not_requested"}
-            retrieval = "adaptive_lexical" if data.retrieval == "adaptive" and len(evidence) >= 3 else "lexical"
+            retrieval = "adaptive_lexical" if data.retrieval == "adaptive" else "lexical"
             semantic_results = 0
             actor = None
-            if embeddings_enabled and data.allow_external and data.retrieval != "lexical" and (data.retrieval != "adaptive" or len(evidence) < 3):
+            cloudflare = document_embedder is not None and data.embedding_provider == "cloudflare"
+            covered = len(evidence) >= 3
+            if cloudflare:
+                covered = (covered and len({row.section for row in evidence if row.section}) >= 2
+                           and len({row.document_id for row in evidence}) >= min(2, len(data.document_ids)))
+            needs_dense = data.retrieval in {"dense", "hybrid"} or (data.retrieval == "adaptive" and not covered)
+            if (embeddings_enabled or cloudflare) and needs_dense:
                 try:
                     actor = await run_in_threadpool(pdf_repository.identity, token(request))
                     if actor is None:
                         raise HTTPException(401, "Sign in to continue.")
-                    vector = await run_in_threadpool(lambda: research_provider.embed(
-                        actor, workspace, question, purpose="query", consent=data.allow_external,
-                    ))
-                    rows = await run_in_threadpool(
-                        pdf_repository.search_workspace_vectors, actor, workspace, vector, data.document_ids,
-                    )
+                    if cloudflare:
+                        documents = [str(identity) for identity in data.document_ids]
+                        indexed = await run_in_threadpool(pdf_repository.bge_call, actor, workspace, "index_state",
+                                                          source_documents=documents)
+                        rows = []
+                        if indexed:
+                            vector, = await run_in_threadpool(lambda: document_embedder.embed(
+                                actor, workspace, [question], purpose="query", consent=True))
+                            rows = await run_in_threadpool(pdf_repository.bge_call, actor, workspace, "search",
+                                                           vector=vector, source_documents=documents)
+                    else:
+                        vector = await run_in_threadpool(lambda: research_provider.embed(
+                            actor, workspace, question, purpose="query", consent=data.allow_external))
+                        rows = await run_in_threadpool(
+                            pdf_repository.search_workspace_vectors, actor, workspace, vector, data.document_ids)
                     dense = [row for row in rows if allows_external_evidence(row, consent=data.allow_external)]
                     semantic_results = len(dense)
                     if data.retrieval == "dense":
@@ -769,9 +857,6 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                                       [row.model_dump() for row in dense], limit=8)
                         evidence = [rows_by_id[item["id"]] for item in ranked]
                         retrieval = "hybrid"
-                    elif data.retrieval == "dense":
-                        evidence = []
-                        retrieval = "dense"
                     elif data.retrieval == "adaptive":
                         retrieval = "adaptive_lexical"
                     elif data.retrieval == "hybrid":
@@ -782,7 +867,7 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                             "ai_state": "budget_exhausted",
                             "evidence_state": evidence_state(evidence)}
                 except ProviderFailure as error:
-                    LOGGER.warning("cloud_%s stage=query_embedding code=%s", research_provider_name, error.code)
+                    LOGGER.warning("cloud_%s stage=query_embedding code=%s", "cloudflare" if cloudflare else research_provider_name, error.code)
                     return {"mode": "evidence", "answer": "", "evidence": evidence,
                             "external_unavailable": True, "retrieval": "lexical", "ai_stage": "query_embedding",
                             "ai_state": error.code, "evidence_state": evidence_state(evidence)}
@@ -852,6 +937,51 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                 if not await conversation_call(request, workspace, "delete", target=str(thread)):
                     raise HTTPException(404, "Conversation not found.")
                 return Response(status_code=204)
+
+        @app.post("/api/cloud/workspaces/{workspace}/pdfs/{document}/semantic-index")
+        async def index_document(request: Request, workspace: UUID, document: UUID, data: DocumentEmbeddingRequest):
+            if document_embedder is None or not can_use_research_provider(request):
+                raise HTTPException(404, "Document indexing is unavailable.")
+            if not data.allow_external:
+                raise HTTPException(422, "Approve sending representative paper passages to Cloudflare.")
+            try:
+                actor = await run_in_threadpool(pdf_repository.identity, token(request))
+                if actor is None:
+                    raise HTTPException(401, "Sign in to continue.")
+                manifest = await run_in_threadpool(pdf_repository.bge_call, actor, workspace, "sources", target=str(document))
+                if manifest is None:
+                    raise HTTPException(404, "Verified paper not found in this workspace.")
+                if manifest["indexed"]:
+                    return {"indexed_chunks": manifest["indexed"], "provider": "cloudflare"}
+                sources = manifest["sources"]
+                if not sources:
+                    raise HTTPException(409, "This paper has no eligible text passages to index.")
+                vectors = await run_in_threadpool(lambda: document_embedder.embed(
+                    actor, workspace, [row["text"] for row in sources], purpose="document", consent=True))
+                stored = await run_in_threadpool(pdf_repository.bge_call, actor, workspace, "store", target=str(document),
+                    vectors={row["id"]: vector for row, vector in zip(sources, vectors, strict=True)},
+                    started_at=manifest["started_at"], external_consent=True)
+            except ProviderBudgetExceeded:
+                raise HTTPException(429, "The application’s embedding allowance is temporarily exhausted.") from None
+            except ProviderFailure as error:
+                raise HTTPException(503, f"Document indexing failed [{error.code}].") from None
+            except (DeliveryUnavailable, ValueError, KeyError, TypeError):
+                raise HTTPException(503, "Could not complete the document index. Try again after refreshing.") from None
+            if stored is not True:
+                raise HTTPException(409, "The paper changed or the semantic index reached its capacity.")
+            return {"indexed_chunks": len(sources), "provider": "cloudflare"}
+
+        @app.delete("/api/cloud/workspaces/{workspace}/pdfs/{document}/semantic-index")
+        async def remove_document_index(request: Request, workspace: UUID, document: UUID):
+            try:
+                actor = await run_in_threadpool(pdf_repository.identity, token(request))
+                if actor is None:
+                    raise HTTPException(401, "Sign in to continue.")
+                if not await run_in_threadpool(pdf_repository.bge_call, actor, workspace, "remove", target=str(document)):
+                    raise HTTPException(404, "Paper not found in this workspace.")
+            except DeliveryUnavailable:
+                raise HTTPException(503, "Could not remove the document index.") from None
+            return Response(status_code=204)
 
         if embeddings_enabled:
             @app.post("/api/cloud/workspaces/{workspace}/embeddings")
@@ -1006,6 +1136,12 @@ def staging_app():
                 research = CloudGemini(key, pdfs.reserve_cloud_ai)
     else:
         research_provider_unavailable_reason = "free_tier_not_confirmed"
+    document_embedder = None
+    account = os.environ.get("RPN_STAGING_CLOUDFLARE_ACCOUNT_ID")
+    embedding_key = os.environ.get("RPN_STAGING_CLOUDFLARE_AI_TOKEN")
+    if research is not None and os.environ.get("RPN_CLOUD_BGE_FREE_CONFIRMED") == "1" and account and embedding_key:
+        document_embedder = CloudBge(account, embedding_key,
+            lambda actor, workspace, units: pdfs.bge_call(actor, workspace, "reserve", units=units) is True)
     return create_cloud_app(SupabaseAuth(origin, publishable), SupabaseWorkspaces(origin, publishable),
                             pdfs, origin=os.environ["RPN_CLOUD_WEB_ORIGIN"],
                             discovery=discovery, lexical_enabled=os.environ.get("RPN_CLOUD_LEXICAL_ENABLED") == "1",
@@ -1021,7 +1157,8 @@ def staging_app():
                             research_test_users=research_test_users,
                             conversations_enabled=os.environ.get("RPN_CLOUD_CONVERSATIONS_ENABLED") == "1",
                             research_provider_unavailable_reason=research_provider_unavailable_reason,
-                            research_provider_name=research_provider_name)
+                            research_provider_name=research_provider_name, document_embedder=document_embedder,
+                            numerical_enabled=os.environ.get("RPN_CLOUD_NUMERICAL_RECORDS", "1") == "1")
 
 
 def workspace_release_app():

@@ -151,6 +151,8 @@ The hosted research desk preserves direct keyword matches when it expands docume
 
 Groq staging displays the effective application request and token allowance, the reset time, and the cause of a temporary block. Confirmed usage reconciles both rolling-minute and daily budgets. Novelty questions prioritize contributions, mechanisms, quantitative evaluation and limitations. Each neighboring passage retains its own exact PDF citation. Answers render Markdown and math with inline source controls, copy and Markdown export.
 
+Staging now supports saved numerical verification over exact PDF values, including unit conversions, relative changes and ratios. Research answers and evidence reports export human-readable references and supporting passages. Evidence reports also support JSON, HTML, CSV, BibTeX and RIS. Missing bibliographic fields remain blank or explicitly unavailable. The document-level Cloudflare BGE integration requires a separately approved Free account and separate consent before it appears in the workspace. See the [provider setup](docs/GEMINI_REGION_AND_PROVIDER_RUNBOOK.md#cloudflare-document-index) and [release validation](docs/VALIDATION_LOG.md).
+
 [Security audit](docs/SECURITY_AUDIT.md) · [Repository privacy audit](docs/REPOSITORY_PRIVACY_AUDIT.md)
 
 ## Remaining release work

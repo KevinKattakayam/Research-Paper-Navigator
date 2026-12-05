@@ -116,7 +116,10 @@ def _number(source, original, unit, *, interval=False):
 
 
 def _operand(db, operand, scope):
-    source = _source(db, operand.source_id, scope)
+    return source_operand(_source(db, operand.source_id, scope), operand)
+
+
+def source_operand(source, operand):
     value = _number(source, operand.original, operand.unit)
     family, scale = UNITS[operand.unit]
     return {"source": source, "original": operand.original, "value": str(value), "unit": operand.unit,
@@ -205,7 +208,6 @@ def _calculate(db, request, claims):
         return {"operands": operands, "result": {"value": format(converted, "f"), "unit": request.target_unit},
                 "formula": "value × source scale / target scale"}
     b = operands[1]
-    first, second = Decimal(a["normalized"]), Decimal(b["normalized"])
     if (a["source"]["id"], a["original"]) == (b["source"]["id"], b["original"]):
         raise ValueError("Select distinct reported operands.")
     if a["family"] != b["family"]:
@@ -218,6 +220,24 @@ def _calculate(db, request, claims):
         raise ValueError("Record why these two values have comparable dataset, metric, method and evaluation settings.")
     else:
         context = {"status": "researcher_attested_single_paper", "note": request.context_note}
+    result = compare_reported_points(request, operands, context)
+    value = Decimal(result["result"]["value"])
+    if request.reported_change:
+        source = _operand(db, request.reported_change, request.paper_ids)
+        if source["unit"] != "%" or source["source"]["paper_id"] != b["source"]["paper_id"]:
+            raise ValueError("The reported change must be a percentage from the candidate paper.")
+        reported = Decimal(source["value"])
+        precision = reported.as_tuple().exponent
+        result["reported_change"] = source | {"matches_at_reported_precision": value.quantize(Decimal(1).scaleb(precision)) == reported}
+    return result
+
+
+
+def compare_reported_points(request, operands, context):
+    """Apply the same point-value arithmetic to prevalidated scoped operands."""
+    a, b = operands
+    operation = request.operation
+    first, second = Decimal(a["normalized"]), Decimal(b["normalized"])
     delta = second - first
     unit = a["unit"]
     scale = Decimal(UNITS[unit][1])
@@ -247,13 +267,6 @@ def _calculate(db, request, claims):
     result = {"operands": operands, "compatibility": context, "formula": formula,
               "result": {"value": str(value), "unit": unit, "metric_direction": request.direction, "direction_outcome": direction},
               "intermediate": {"normalized_difference": str(delta)}}
-    if request.reported_change:
-        source = _operand(db, request.reported_change, request.paper_ids)
-        if source["unit"] != "%" or source["source"]["paper_id"] != b["source"]["paper_id"]:
-            raise ValueError("The reported change must be a percentage from the candidate paper.")
-        reported = Decimal(source["value"])
-        precision = reported.as_tuple().exponent
-        result["reported_change"] = source | {"matches_at_reported_precision": value.quantize(Decimal(1).scaleb(precision)) == reported}
     return result
 
 
