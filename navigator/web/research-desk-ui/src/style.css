@@ -111,6 +111,11 @@
 .claim-panel { display: grid; gap: .8rem; background: var(--surface); padding: clamp(.8rem, 2vw, 1.4rem); border: 1px solid var(--line); border-radius: var(--radius); }
 .claim-panel :is(h2, h3, p, blockquote) { margin: 0; }
 .claim-panel .button { justify-self: start; }
+.counterevidence-panel { display: grid; gap: .8rem; border-top: 1px solid var(--line); padding-top: 1rem; }
+.counterevidence-panel > p { max-width: 75ch; color: var(--muted); }
+.counterevidence-panel fieldset { display: grid; gap: .45rem; border: 1px solid var(--line); border-radius: .65rem; padding: .8rem; }
+.counterevidence-panel fieldset label { display: flex; align-items: center; gap: .55rem; }
+.counterevidence-panel input[type="checkbox"] { accent-color: var(--accent); }
 .claim-paper-choices, .claim-context-grid, .claim-node-list { display: grid; gap: .65rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); }
 .claim-paper-choices label { display: flex; gap: .5rem; align-items: center; }
 .claim-context-grid select { max-width: 100%; }

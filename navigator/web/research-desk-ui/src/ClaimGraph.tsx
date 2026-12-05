@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, BookOpen, GitBranch, Search, Trash2 } from 'lucide-react';
 
 type Paper = {id: string; title: string | null; filename: string; provenance: string};
@@ -30,6 +30,11 @@ export default function ClaimGraph({ workspace, papers, api, inspect }: Props) {
   const [scoped, setScoped] = useState<string[]>([]);
   const [candidates, setCandidates] = useState<Candidate[]>([]);
   const [draft, setDraft] = useState<Candidate | null>(null);
+  const [challengeClaim, setChallengeClaim] = useState('');
+  const [challengePapers, setChallengePapers] = useState<string[]>([]);
+  const [challengeResults, setChallengeResults] = useState<Candidate[]>([]);
+  const [challengeLimitation, setChallengeLimitation] = useState('');
+  const [challengeOrigin, setChallengeOrigin] = useState<string | null>(null);
   const [context, setContext] = useState<Record<string, string>>({});
   const [review, setReview] = useState<string | null>(null);
   const [decision, setDecision] = useState('needs_review');
@@ -41,6 +46,7 @@ export default function ClaimGraph({ workspace, papers, api, inspect }: Props) {
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const draftRef = useRef<HTMLFormElement>(null);
   const describe = (cause: unknown) => cause instanceof Error ? cause.message : 'The claim operation failed.';
   useEffect(() => {
     let active = true;
@@ -51,7 +57,14 @@ export default function ClaimGraph({ workspace, papers, api, inspect }: Props) {
     setError(''); setStatus(''); setBusy(true);
     try { await work(); } catch (cause) { setError(describe(cause)); } finally { setBusy(false); }
   };
-  const reload = async () => setGraph(await api<Graph>(graphPath));
+  const reload = async () => {
+    const next = await api<Graph>(graphPath);
+    setGraph(next);
+    return next;
+  };
+  useEffect(() => {
+    if (draft) draftRef.current?.scrollIntoView({behavior: 'smooth', block: 'center'});
+  }, [draft]);
   const paperName = (id: string) => {
     const paper = papers.find(item => item.id === id);
     return paper?.title || paper?.filename || 'Research paper';
@@ -84,10 +97,19 @@ export default function ClaimGraph({ workspace, papers, api, inspect }: Props) {
         <div className="report-actions"><button className="text-link" onClick={() => inspect(candidate.citation_id)}><BookOpen size={14}/> Open source</button>
           <button className="button quiet" onClick={() => { setDraft(candidate); setContext({}); }}>Prepare claim {index + 1}</button></div>
       </article>)}
-      {draft && <form className="numerical-form claim-draft" onSubmit={event => { event.preventDefault(); void action(async () => {
+      {draft && <form ref={draftRef} className="numerical-form claim-draft" onSubmit={event => { event.preventDefault(); void action(async () => {
         await api(graphPath, 'POST', {citation_id: draft.citation_id, statement: draft.statement,
           context: Object.fromEntries(Object.entries(context).filter(([, value]) => value.trim()))});
-        await reload(); setDraft(null); setStatus('Claim saved with its exact passage.');
+        const next = await reload();
+        if (challengeOrigin) {
+          const target = next.claims.find(item => item.citation_id === draft.citation_id && item.statement === draft.statement);
+          if (target) {
+            setPair({source_id: challengeOrigin, target_id: target.id}); setRelation('contradicts'); setComparison(null);
+            setStatus('Counterevidence claim saved. Review its context, then add a researcher-labeled relationship below.');
+          } else setStatus('Claim saved with its exact passage. Refresh the graph to compare it.');
+          setChallengeOrigin(null);
+        } else setStatus('Claim saved with its exact passage.');
+        setDraft(null);
       }); }}>
         <h3>Save exact claim</h3><blockquote>{draft.statement}</blockquote>
         <details><summary>Record disclosed study context</summary>
@@ -126,6 +148,39 @@ export default function ClaimGraph({ workspace, papers, api, inspect }: Props) {
       {graph.edges.length > 0 && <ul className="claim-edge-list">{graph.edges.map(edge => <li key={edge.id}>
         <GitBranch size={16}/><div><b>{label(edge.relationship)} · researcher judgment</b><p>{edge.note}</p>
           <small>{lookupClaim(edge.source_id)?.statement} → {lookupClaim(edge.target_id)?.statement}</small></div></li>)}</ul>}
+      <div className="counterevidence-panel">
+        <h3>Find possible counterevidence</h3>
+        <p>Search selected papers’ stored text using a saved claim. Matches are keyword results, not verified contradictions.</p>
+        <div className="numerical-form">
+          <label>Claim to challenge<select value={challengeClaim} aria-label="Claim to challenge" onChange={event => {
+            setChallengeClaim(event.target.value); setChallengePapers([]); setChallengeResults([]); setChallengeLimitation('');
+          }}><option value="">Select a saved claim</option>{graph.claims.filter(item => item.reviews[0]?.decision !== 'rejected').map(item =>
+            <option key={item.id} value={item.id}>{paperName(item.paper_id)} · {item.statement.slice(0, 100)}</option>)}</select></label>
+          {challengeClaim && <fieldset><legend>Search other papers in this workspace</legend>
+            {papers.filter(item => item.provenance === 'server_verified' && item.id !== lookupClaim(challengeClaim)?.paper_id).map(paper =>
+              <label key={paper.id}><input type="checkbox" checked={challengePapers.includes(paper.id)}
+                disabled={!challengePapers.includes(paper.id) && challengePapers.length >= 4}
+                onChange={event => setChallengePapers(rows => event.target.checked ? [...rows, paper.id] : rows.filter(id => id !== paper.id))}/>
+                {paperName(paper.id)}</label>)}
+          </fieldset>}
+          <button className="button secondary" disabled={busy || !challengeClaim || !challengePapers.length} onClick={() => void action(async () => {
+            const result = await api<{method: string; candidates: Candidate[]; limitation: string}>(
+              base + '/claim-challenge-search', 'POST', {claim_id: challengeClaim, paper_ids: challengePapers});
+            setChallengeResults(result.candidates); setChallengeLimitation(`${result.method} retrieval · ${result.limitation}`);
+          })}><Search size={15}/> Search selected papers</button>
+        </div>
+        {challengeLimitation && <p className="note" role="status">{challengeLimitation}</p>}
+        {challengeResults.map((candidate, index) => <article className="claim-candidate" key={candidate.citation_id}>
+          <small>{paperName(candidate.paper_id)} · page {candidate.page}{candidate.section ? ` · ${candidate.section}` : ''}</small>
+          <blockquote>{candidate.statement}</blockquote>
+          <div className="report-actions"><button className="text-link" onClick={() => inspect(candidate.citation_id)}><BookOpen size={14}/> Inspect passage</button>
+            <button className="button quiet" onClick={() => {
+              setChallengeOrigin(challengeClaim); setDraft(candidate); setContext({});
+              setStatus(`Review candidate ${index + 1} as an exact, separate claim before linking it.`);
+            }}>Review as claim</button></div>
+        </article>)}
+        {challengeClaim && challengeResults.length === 0 && challengeLimitation && <p>No claim-like passages matched the selected papers.</p>}
+      </div>
     </section>
     {graph.claims.length >= 2 && <section className="claim-panel">
       <h2>Compare claim context</h2>
