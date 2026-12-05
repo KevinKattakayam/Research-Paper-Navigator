@@ -103,7 +103,7 @@ def openai_json(resource: str, key: str, payload: dict) -> dict:
     return bounded_json(request)
 
 
-def bounded_json(request: Request, *, classify_bad_request=None) -> dict:
+def bounded_json(request: Request, *, classify_bad_request=None, classify_forbidden=None) -> dict:
     opener = build_opener(ProxyHandler({}), NoRedirect())
     try:
         deadline = monotonic() + 10
@@ -120,10 +120,11 @@ def bounded_json(request: Request, *, classify_bad_request=None) -> dict:
         retry_after = exc.headers.get("Retry-After", "")
         code = {400: "provider_invalid_request", 401: "provider_authentication",
                 403: "provider_permission", 404: "provider_model_unavailable"}.get(exc.code, "provider_error")
+        classify = {400: classify_bad_request, 403: classify_forbidden}.get(exc.code)
         with exc:
-            if exc.code == 400 and classify_bad_request is not None:
+            if classify is not None:
                 try:
-                    code = classify_bad_request(exc.read(8192))
+                    code = classify(exc.read(8192)) or code
                 except (OSError, HTTPException):
                     pass
         if exc.code == 429 or 500 <= exc.code < 600:

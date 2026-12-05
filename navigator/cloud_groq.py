@@ -10,6 +10,23 @@ MODEL = "openai/gpt-oss-20b"
 ENDPOINT = "https://api.groq.com/openai/v1/chat/completions"
 
 
+def groq_forbidden(body: bytes) -> str | None:
+    try:
+        error = json.loads(body)["error"]
+        if error["type"] == "permissions_error":
+            return {
+                "model_permission_blocked_org": "provider_model_blocked_org",
+                "model_permission_blocked_project": "provider_model_blocked_project",
+            }.get(error["code"])
+    except (KeyError, TypeError, ValueError, RecursionError):
+        pass
+    return None
+
+
+def groq_json(request):
+    return bounded_json(request, classify_forbidden=groq_forbidden)
+
+
 class CloudGroq(CloudResearchProvider):
     model = MODEL
     # Shared rolling limiter permits two calls per minute. Keep each reservation
@@ -18,7 +35,7 @@ class CloudGroq(CloudResearchProvider):
     max_input_bytes = 4000 - MAX_OUTPUT - reservation_margin
     max_excerpt_bytes = 280
 
-    def __init__(self, key, reserve, *, send=bounded_json):
+    def __init__(self, key, reserve, *, send=groq_json):
         super().__init__(key, reserve, send=send)
 
     def answer_payload(self, question, selected):

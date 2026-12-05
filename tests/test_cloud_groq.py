@@ -1,10 +1,13 @@
 import json
+from io import BytesIO
 from types import SimpleNamespace
+from urllib.error import HTTPError
 from uuid import UUID
 
 import pytest
 
 from navigator.cloud_groq import ENDPOINT, MODEL, CloudGroq
+from navigator import providers
 from navigator.providers import ProviderBudgetExceeded, ProviderFailure
 
 
@@ -56,3 +59,23 @@ def test_groq_never_sends_when_budget_is_denied_and_refuses_invented_citation():
     with pytest.raises(ProviderFailure) as caught:
         provider.answer(ACTOR, WORKSPACE, "Temperature?", [SOURCE], consent=True)
     assert caught.value.code == "citation_validation_failed"
+
+
+@pytest.mark.parametrize(("body", "expected"), [
+    (b'{"error":{"type":"permissions_error","code":"model_permission_blocked_org",'
+     b'"message":"provider detail"}}', "provider_model_blocked_org"),
+    (b'{"error":{"type":"permissions_error","code":"model_permission_blocked_project"}}',
+     "provider_model_blocked_project"),
+    (b'{"error":{"type":"permissions_error","code":"unexpected value"}}', "provider_permission"),
+    (b'<html>provider detail</html>', "provider_permission"),
+])
+def test_groq_only_exposes_allowlisted_permission_diagnostics(monkeypatch, body, expected):
+    def reject(request, timeout):
+        raise HTTPError(request.full_url, 403, "Forbidden", {}, BytesIO(body))
+
+    monkeypatch.setattr(providers, "build_opener", lambda *args: SimpleNamespace(open=reject))
+    provider = CloudGroq("fixture-key", lambda *args: True)
+    with pytest.raises(ProviderFailure) as caught:
+        provider.answer(ACTOR, WORKSPACE, "Temperature?", [SOURCE], consent=True)
+    assert caught.value.code == expected
+    assert str(caught.value) == "The provider rejected the request."
