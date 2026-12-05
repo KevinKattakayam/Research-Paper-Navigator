@@ -196,7 +196,13 @@ class PrivatePdfRepository(SupabaseProject):
             "operation": operation, "options": options})
 
     def scientific_records(self, actor, workspace, operation, options):
-        return self._server_rpc("rpn_scientific_records", {"actor_id": str(actor.user_id),
+        if operation in {"list_challenges", "challenge_gap", "screen_gap"}:
+            function = "rpn_gap_challenges"
+        elif operation in {"list_comparisons", "save_comparison", "review_comparison"}:
+            function = "rpn_claim_comparisons"
+        else:
+            function = "rpn_scientific_records"
+        return self._server_rpc(function, {"actor_id": str(actor.user_id),
             "actor_session": str(actor.session_id), "corpus_id": str(workspace),
             "operation": operation, "options": options})
 

@@ -1317,3 +1317,131 @@ def test_research_gap_proposal_persists_scoped_exact_source_and_review():
         restored_headers = {"Origin": ORIGIN, "X-RPN-CSRF": restored.json()["csrf"]}
         assert client.delete(f"{path}/{UUID(int=43)}", headers=restored_headers).status_code == 204
         assert client.get(path).json() == []
+
+
+def test_private_gap_challenge_persists_exact_candidates_and_screenings():
+    from navigator.cloud_workspaces import ResearchPaper, SearchCitation
+
+    source_paper, other_paper = "a" * 64, "b" * 64
+    exact = SearchCitation(id=f"{other_paper}.200.1", paper_id=other_paper, page=2,
+                           bbox=(40, 100, 500, 140), section="Evaluation", kind="text",
+                           quote="A replication on another dataset found that cache latency increases under load.",
+                           provenance="server_verified", document_id=UUID(int=12))
+    workspaces, pdfs = Workspaces(), Pdfs()
+    workspaces.research_papers = lambda actor, workspace: [
+        ResearchPaper(id=source_paper, title="Source", authors=None, filename="source.pdf", doi=None,
+                      document_id=PAPER, page_count=3, provenance="server_verified", created_at="2026-12-05T08:00:00Z"),
+        ResearchPaper(id=other_paper, title="Replication", authors=None, filename="other.pdf", doi=None,
+                      document_id=UUID(int=12), page_count=3, provenance="server_verified", created_at="2026-12-05T08:00:00Z"),
+    ] if actor == "owner-token" else []
+    searched = []
+    def search(actor, workspace, query, documents):
+        searched.append((actor, workspace, documents))
+        return [exact]
+    workspaces.search_selected_evidence = search
+    workspaces.reporting_sources = lambda actor, workspace, paper: [exact]
+    gap_id, candidate_id = str(UUID(int=43)), str(UUID(int=44))
+    gap = {"id": gap_id, "citation_id": f"{source_paper}.100.1",
+           "source": {"paper_id": source_paper}, "scope": [source_paper, other_paper],
+           "proposal": {"domain_terms": ["cache", "latency", "dataset"]}}
+    runs = []
+    def records(actor, workspace, operation, options):
+        if actor.user != "owner-token" or workspace != WORKSPACE:
+            return None
+        if operation == "list_gaps":
+            return [gap]
+        if operation == "list_challenges":
+            return runs
+        if operation == "challenge_gap":
+            assert options["candidates"] == [{"citation_id": exact.id,
+                "matched_terms": ["cache", "dataset", "latency"], "screening_hint": "requires_full_text_review"}]
+            runs.append({"id": str(UUID(int=45)), "gap_id": gap_id, "query": options["query"],
+                         "candidates": [{"id": candidate_id, "citation_id": exact.id,
+                                         "source": {"quote": exact.quote, "page": exact.page,
+                                                    "paper_id": exact.paper_id}, "screenings": []}]})
+            return {"id": runs[-1]["id"], "candidate_count": 1}
+        if operation == "screen_gap":
+            if options["candidate_id"] != candidate_id:
+                return False
+            runs[0]["candidates"][0]["screenings"].append(options)
+            return True
+    pdfs.scientific_records = records
+    pdfs.claim_graph = lambda actor, workspace, operation, options: (
+        {"claims": [{"id": str(UUID(int=42)), "citation_id": gap["citation_id"]}], "edges": []}
+        if actor.user == "owner-token" and workspace == WORKSPACE and operation == "list" else None)
+    app = create_cloud_app(Auth(), workspaces, pdfs, origin=ORIGIN, lexical_enabled=True,
+                           research_desk=True, claim_graph_enabled=True, research_gaps_enabled=True)
+    base = f"/api/cloud/workspaces/{WORKSPACE}"
+    with TestClient(app, base_url=ORIGIN) as client:
+        login = sign_in(client)
+        headers = {"Origin": ORIGIN, "X-RPN-CSRF": login.json()["csrf"]}
+        result = client.post(f"{base}/research-gaps/{gap_id}/challenges", headers=headers, json={})
+        assert result.status_code == 201, result.text
+        assert result.json()["candidate_count"] == 1
+        assert searched == [("owner-token", WORKSPACE, [UUID(int=12)])]
+        assert client.get(f"{base}/research-gap-challenges").json()[0]["candidates"][0]["citation_id"] == exact.id
+        dependencies = client.get(f"{base}/research-gap-dependencies")
+        assert dependencies.status_code == 200
+        assert any(edge["role"] == "exact_candidate_evidence" for edge in dependencies.json()["edges"])
+        screened = client.post(f"{base}/research-gap-challenges/{candidate_id}/screenings", headers=headers,
+                               json={"verdict": "requires_full_text_review", "note": "Compare methods."})
+        assert screened.status_code == 204
+        assert len(runs[0]["candidates"][0]["screenings"]) == 1
+        other = sign_in(client, "b@example.test")
+        other_headers = {"Origin": ORIGIN, "X-RPN-CSRF": other.json()["csrf"]}
+        assert client.get(f"{base}/research-gap-challenges").status_code == 404
+        assert client.get(f"{base}/research-gap-dependencies").status_code == 404
+        assert client.post(f"{base}/research-gaps/{gap_id}/challenges", headers=other_headers, json={}).status_code == 404
+
+
+def test_scoped_claim_comparison_run_persists_original_deterministic_analysis():
+    from navigator.cloud_workspaces import SearchCitation
+
+    paper_a, paper_b = "a" * 64, "b" * 64
+    left_id, right_id = str(UUID(int=51)), str(UUID(int=52))
+    left = SearchCitation(id=f"{paper_a}.1.1", paper_id=paper_a, page=1, bbox=(1, 2, 100, 20),
+                          section="Results", kind="text",
+                          quote="Our results show cache latency decreased by 12 percent.",
+                          provenance="server_verified", document_id=PAPER)
+    right = SearchCitation(id=f"{paper_b}.1.1", paper_id=paper_b, page=1, bbox=(1, 2, 100, 20),
+                           section="Results", kind="text",
+                           quote="Our results show cache latency increased by 8 percent.",
+                           provenance="server_verified", document_id=UUID(int=12))
+    nodes = [{"id": left_id, "citation_id": left.id, "statement": left.quote, "context": {}, "reviews": []},
+             {"id": right_id, "citation_id": right.id, "statement": right.quote, "context": {}, "reviews": []}]
+    workspaces, pdfs = Workspaces(), Pdfs()
+    workspaces.citation = lambda actor, workspace, identity: (
+        {left.id: left, right.id: right}.get(identity) if actor == "owner-token" else None)
+    pdfs.claim_graph = lambda actor, workspace, operation, options: (
+        {"claims": nodes, "edges": []} if actor.user == "owner-token" and operation == "list" else None)
+    saved = []
+    def records(actor, workspace, operation, options):
+        if actor.user != "owner-token" or workspace != WORKSPACE:
+            return None
+        if operation == "list_comparisons":
+            return saved
+        if operation == "save_comparison":
+            assert options["left_citation_id"] == left.id and options["right_citation_id"] == right.id
+            assert options["result"]["relationship"] == "insufficient_evidence"
+            saved.append({"id": str(UUID(int=53)), "left_id": left_id, "right_id": right_id,
+                          "result": options["result"], "reviews": []})
+            return {"id": saved[-1]["id"]}
+        if operation == "review_comparison":
+            saved[0]["reviews"].append(options)
+            return True
+    pdfs.scientific_records = records
+    app = create_cloud_app(Auth(), workspaces, pdfs, origin=ORIGIN, lexical_enabled=True,
+                           research_desk=True, claim_graph_enabled=True, research_gaps_enabled=True)
+    base = f"/api/cloud/workspaces/{WORKSPACE}/claim-comparison-runs"
+    with TestClient(app, base_url=ORIGIN) as client:
+        login = sign_in(client)
+        headers = {"Origin": ORIGIN, "X-RPN-CSRF": login.json()["csrf"]}
+        result = client.post(base, json={"source_id": left_id, "target_id": right_id}, headers=headers)
+        assert result.status_code == 201, result.text
+        assert result.json()["result"]["verification_status"] == "citation_validated"
+        assert client.get(base).json()[0]["result"]["left_citation_id"] == left.id
+        review = client.post(base + "/" + saved[0]["id"] + "/reviews", headers=headers,
+                             json={"decision": "needs_review", "note": "Different contexts."})
+        assert review.status_code == 204
+        sign_in(client, "b@example.test")
+        assert client.get(base).status_code == 404

@@ -8,7 +8,11 @@ type Claim = Candidate & {id: string; context: Record<string, string>; reviews: 
 type Edge = {id: string; source_id: string; target_id: string; relationship: string; note: string};
 type Graph = {claims: Claim[]; edges: Edge[]};
 type Comparison = {relationship: string; explanation: string; required_information: string[];
-  numeric: {status: string; absolute_difference?: string; unit?: string}; limitation: string};
+  numeric: {status: string; absolute_difference?: string; unit?: string}; limitation: string;
+  compatibility_state?: string; verification_status?: string;
+  findings?: {facet: string; state: string}[]; left_citation_id?: string; right_citation_id?: string};
+type ComparisonRun = {id: string; left_id: string; right_id: string; result: Comparison;
+  reviews: {decision: string; note: string; created_at: string}[]};
 type Props = {
   workspace: string; papers: Paper[];
   api: <T>(path: string, method?: string, body?: unknown) => Promise<T>;
@@ -44,6 +48,9 @@ export default function ClaimGraph({ workspace, papers, api, inspect }: Props) {
   const [relation, setRelation] = useState('insufficient_evidence');
   const [linkNote, setLinkNote] = useState('');
   const [comparison, setComparison] = useState<Comparison | null>(null);
+  const [comparisonRuns, setComparisonRuns] = useState<ComparisonRun[]>([]);
+  const [comparisonNote, setComparisonNote] = useState<Record<string, string>>({});
+  const [comparisonDecision, setComparisonDecision] = useState<Record<string, string>>({});
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -52,6 +59,8 @@ export default function ClaimGraph({ workspace, papers, api, inspect }: Props) {
   useEffect(() => {
     let active = true;
     api<Graph>(graphPath).then(data => { if (active) setGraph(data); }).catch(cause => { if (active) setError(describe(cause)); });
+    api<ComparisonRun[]>(base + '/claim-comparison-runs').then(data => { if (active) setComparisonRuns(data); })
+      .catch(cause => { if (active) setError(describe(cause)); });
     return () => { active = false; };
   }, [api, graphPath]);
   const action = async (work: () => Promise<void>) => {
@@ -194,13 +203,38 @@ export default function ClaimGraph({ workspace, papers, api, inspect }: Props) {
         </select></label>
       </div>
       <button className="button secondary" disabled={busy || !pairReady} onClick={() => void action(async () => {
-        setComparison(await api<Comparison>(base + '/claim-comparison', 'POST', pair));
-      })}>Check disclosed context</button>
+        const saved = await api<{result: Comparison}>(base + '/claim-comparison-runs', 'POST', pair);
+        setComparison(saved.result);
+        setComparisonRuns(await api<ComparisonRun[]>(base + '/claim-comparison-runs'));
+      })}>Analyze and save disclosed context</button>
       {comparison && <div className="claim-comparison" role="status"><b>{label(comparison.relationship)}</b>
         <p>{comparison.explanation}</p>
         {comparison.required_information.length > 0 && <p>Required context: {comparison.required_information.map(label).join(', ')}.</p>}
         {comparison.numeric.status === 'compared' && <p>Reported difference: {comparison.numeric.absolute_difference} {comparison.numeric.unit}.</p>}
+        {comparison.findings && <details><summary>Compared scientific facets</summary><ul>{comparison.findings.map(item =>
+          <li key={item.facet}>{label(item.facet)} · {item.state}</li>)}</ul></details>}
         <small>{comparison.limitation}</small></div>}
+      {comparisonRuns.length > 0 && <details><summary>{comparisonRuns.length} saved comparison runs</summary>
+        {comparisonRuns.map(run => <article className="claim-comparison" key={run.id}>
+          <b>{label(run.result.relationship)} · {label(run.result.compatibility_state || 'undetermined')}</b>
+          <p>{run.result.explanation}</p><p>{run.result.limitation}</p>
+          <div className="report-actions">
+            <button className="text-link" onClick={() => inspect(run.result.left_citation_id!)}>Inspect first source</button>
+            <button className="text-link" onClick={() => inspect(run.result.right_citation_id!)}>Inspect second source</button>
+          </div>
+          <label>Review note<input maxLength={600} value={comparisonNote[run.id] || ''}
+            onChange={event => setComparisonNote(items => ({...items, [run.id]: event.target.value}))}/></label>
+          <label>Review decision<select value={comparisonDecision[run.id] || 'needs_review'}
+            onChange={event => setComparisonDecision(items => ({...items, [run.id]: event.target.value}))}>
+            {['needs_review', 'confirmed', 'corrected', 'rejected'].map(value =>
+              <option key={value} value={value}>{label(value)}</option>)}</select></label>
+          <button className="button secondary" disabled={busy || !comparisonNote[run.id]?.trim()} onClick={() => void action(async () => {
+            await api(base + '/claim-comparison-runs/' + run.id + '/reviews', 'POST',
+              {decision: comparisonDecision[run.id] || 'needs_review', note: comparisonNote[run.id].trim()});
+            setComparisonRuns(await api<ComparisonRun[]>(base + '/claim-comparison-runs'));
+          })}>Save comparison review</button>
+          {run.reviews.map((review, index) => <p key={index}>{label(review.decision)} · {review.note}</p>)}
+        </article>)}</details>}
       <label>Researcher relationship<select aria-label="Researcher relationship" value={relation} onChange={event => setRelation(event.target.value)}>
         {relationships.map(item => <option key={item} value={item}>{label(item)}</option>)}</select></label>
       <label>Relationship rationale<textarea value={linkNote} onChange={event => setLinkNote(event.target.value)} maxLength={600}/></label>

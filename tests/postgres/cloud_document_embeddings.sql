@@ -25,6 +25,11 @@ declare
     claim_left uuid;
     claim_right uuid;
     gap_id uuid;
+    challenge_document uuid;
+    challenge_citation text;
+    run_id uuid;
+    candidate_id uuid;
+    comparison_id uuid;
 begin
     document := public.rpn_private_pdf_put(actor,session,workspace,encode(pdf,'base64'));
     perform public.rpn_publish_private_pdf_evidence(actor,session,workspace,document,
@@ -102,6 +107,18 @@ begin
     if jsonb_array_length(public.rpn_cloud_claim_graph(actor,session,workspace,'list','{}')->'edges') <> 1 then
         raise exception 'claim relationship did not persist';
     end if;
+    comparison_id := (public.rpn_claim_comparisons(actor,session,workspace,'save_comparison',jsonb_build_object(
+        'left_id',claim_left,'right_id',claim_right,'left_citation_id',citation,
+        'right_citation_id',citation,'algorithm','context-v1',
+        'result','{"relationship":"insufficient_evidence","limitation":"Literal context only."}'::jsonb))->>'id')::uuid;
+    if comparison_id is null or public.rpn_claim_comparisons(other_actor,other_session,workspace,
+        'list_comparisons','{}') is not null
+        or has_function_privilege('authenticated','public.rpn_claim_comparisons(uuid,uuid,uuid,text,jsonb)','execute')
+        or public.rpn_claim_comparisons(actor,session,workspace,'review_comparison',jsonb_build_object(
+            'run_id',comparison_id,'decision','needs_review','note','Inspect full study context.')) is distinct from 'true'::jsonb
+        or jsonb_array_length(public.rpn_claim_comparisons(actor,session,workspace,'list_comparisons','{}')) <> 1 then
+        raise exception 'comparison persistence, review or isolation failed';
+    end if;
     gap_id := (public.rpn_scientific_records(actor,session,workspace,'save_gap',jsonb_build_object(
         'claim_id',claim_left,'citation_id',citation,'scope',jsonb_build_array(split_part(citation,'.',1)),
         'proposal',jsonb_build_object('basis','limitation','reported_wording','controlled trial',
@@ -117,6 +134,43 @@ begin
         jsonb_build_object('record_id',gap_id)) is not null then
         raise exception 'foreign account removed a gap';
     end if;
+    challenge_document := public.rpn_private_pdf_put(actor,session,workspace,
+        encode(convert_to('%PDF-1.4 independent replication','UTF8'),'base64'));
+    perform public.rpn_publish_private_pdf_evidence(actor,session,workspace,challenge_document,
+        jsonb_build_object('sha256',encode(sha256(convert_to('%PDF-1.4 independent replication','UTF8')),'hex'),
+        'pages','[{"page":1,"size":[300,200]}]'::jsonb,
+        'passages','[{"ordinal":1,"page":1,"quote":"The independent controlled trial reported a different baseline temperature.","bbox":[1,2,150,20],"kind":"text"}]'::jsonb));
+    challenge_citation := public.rpn_bge_document_sources(actor,session,workspace,challenge_document) #>> '{sources,0,id}';
+    -- The source gap was deliberately scoped to one paper, so a second-paper candidate must be rejected.
+    if public.rpn_gap_challenges(actor,session,workspace,'challenge_gap',jsonb_build_object(
+        'gap_id',gap_id,'query','"controlled" OR "trial"',
+        'candidates',jsonb_build_array(jsonb_build_object('citation_id',challenge_citation,
+            'matched_terms',jsonb_build_array('trial'))))) is not null then
+        raise exception 'out-of-scope challenge citation accepted';
+    end if;
+    -- A separately scoped hypothesis can now persist an exact challenge and append-only verdict.
+    gap_id := (public.rpn_scientific_records(actor,session,workspace,'save_gap',jsonb_build_object(
+        'claim_id',claim_left,'citation_id',citation,
+        'scope',jsonb_build_array(split_part(citation,'.',1),split_part(challenge_citation,'.',1)),
+        'proposal',jsonb_build_object('basis','limitation','reported_wording','controlled trial',
+            'source_quotation','The thermal experiment reports the exact baseline temperature for the controlled trial.')))->>'id')::uuid;
+    run_id := (public.rpn_gap_challenges(actor,session,workspace,'challenge_gap',jsonb_build_object(
+        'gap_id',gap_id,'query','"controlled" OR "trial"',
+        'candidates',jsonb_build_array(jsonb_build_object('citation_id',challenge_citation,
+            'matched_terms',jsonb_build_array('trial')))))->>'id')::uuid;
+    candidate_id := (public.rpn_gap_challenges(actor,session,workspace,'list_challenges','{}')
+        #>> '{0,candidates,0,id}')::uuid;
+    if run_id is null or candidate_id is null
+        or public.rpn_gap_challenges(other_actor,other_session,workspace,'list_challenges','{}') is not null
+        or public.rpn_gap_challenges(other_actor,other_session,workspace,'screen_gap',jsonb_build_object(
+            'candidate_id',candidate_id,'verdict','not_relevant','note','Foreign review.')) is not null
+        or has_function_privilege('authenticated','public.rpn_gap_challenges(uuid,uuid,uuid,text,jsonb)','execute')
+        or public.rpn_gap_challenges(actor,session,workspace,'screen_gap',jsonb_build_object(
+            'candidate_id',candidate_id,'verdict','requires_full_text_review','note','Check methods.')) is distinct from 'true'::jsonb
+        or jsonb_array_length(public.rpn_gap_challenges(actor,session,workspace,'list_challenges','{}')
+            #> '{0,candidates,0,screenings}') <> 1 then
+        raise exception 'challenge persistence, screening, provenance or isolation failed';
+    end if;
     if not public.rpn_private_pdf_delete(actor,session,workspace,document) then
         raise exception 'indexed paper could not be deleted';
     end if;
@@ -128,6 +182,12 @@ begin
     end if;
     if jsonb_array_length(public.rpn_scientific_records(actor,session,workspace,'list_gaps','{}')) <> 0 then
         raise exception 'gap source deletion cascade failed';
+    end if;
+    if jsonb_array_length(public.rpn_gap_challenges(actor,session,workspace,'list_challenges','{}')) <> 0 then
+        raise exception 'challenge source deletion cascade failed';
+    end if;
+    if jsonb_array_length(public.rpn_claim_comparisons(actor,session,workspace,'list_comparisons','{}')) <> 0 then
+        raise exception 'comparison source deletion cascade failed';
     end if;
 end $$;
 rollback;

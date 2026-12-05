@@ -136,3 +136,7 @@
 .gap-review { display: grid; gap: .35rem; margin: 1rem 0; font-weight: 600; }
 .gap-review input { width: 100%; padding: .65rem .8rem; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); color: var(--ink); font: inherit; font-weight: 400; }
 .gap-actions { display: flex; flex-wrap: wrap; gap: .45rem; }
+.gap-run { margin: 1.2rem 0; padding: 1rem; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); }
+.gap-run h3 { margin: 0 0 .4rem; }
+.gap-candidate { margin-top: 1rem; padding: 1rem; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.gap-candidate .gap-select { width: auto; max-width: 100%; margin: 0 .5rem .5rem 0; }
