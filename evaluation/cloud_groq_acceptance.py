@@ -20,6 +20,7 @@ def main():
         raise SystemExit("No request made. Confirm the Free plan and configure the protected Groq key.")
     if args.model not in MODELS:
         parser.error("Choose a supported Groq research model.")
+    from navigator.cloud_groq_sdk import sdk_json
     used = False
 
     def reserve(actor, workspace, units):
@@ -31,7 +32,7 @@ def main():
 
     excerpt = SimpleNamespace(id="synthetic.1", provenance="authored_fixture",
                               quote="The generated calibration example recorded a final temperature of 23 °C.")
-    provider = CloudGroq(key, reserve, model=args.model)
+    provider = CloudGroq(key, reserve, model=args.model, send=sdk_json)
     try:
         result = provider.answer(SimpleNamespace(user_id=UUID(int=1)), UUID(int=2),
                                  "What final temperature did the example record?", [excerpt], consent=True)

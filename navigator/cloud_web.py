@@ -943,8 +943,11 @@ def staging_app():
             research_provider_unavailable_reason = "provider_key_missing"
         else:
             if research_provider_name == "groq":
+                from navigator.cloud_groq_sdk import sdk_json
+
                 research = CloudGroq(key, pdfs.reserve_cloud_ai,
-                                     model=os.environ.get("RPN_CLOUD_GROQ_MODEL", DEFAULT_GROQ_MODEL))
+                                     model=os.environ.get("RPN_CLOUD_GROQ_MODEL", DEFAULT_GROQ_MODEL),
+                                     send=sdk_json)
             else:
                 research = CloudGemini(key, pdfs.reserve_cloud_ai)
     else:
