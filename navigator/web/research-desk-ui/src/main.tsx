@@ -11,6 +11,7 @@ import './style.css';
 import { evidenceFormats, formatAnswerReferences, formatEvidenceReport, type EvidenceFormat } from './referenceExport';
 
 const ClaimGraph = lazy(() => import('./ClaimGraph'));
+const ResearchGaps = lazy(() => import('./ResearchGaps'));
 const NumericalVerification = lazy(() => import('./NumericalVerification'));
 const ResearchAnswer = lazy(() => import('./ResearchAnswer'));
 
@@ -23,10 +24,10 @@ type ResearchProvider = 'gemini' | 'groq';
 type ResearchBudget = { reason: string | null; retry_at: string | null; reset_at: string; requests_remaining: number; tokens_remaining: number; minute_tokens_remaining: number };
 type SemanticIndex = { status: 'indexed' | 'partial' | 'not_indexed' | 'reindex_required' | 'inconsistent'; indexed_chunks: number; candidate_chunks: number; coverage_percent: number | null; excluded_page_furniture?: number; reindex_required?: boolean; manifest_indexed_chunks?: number; searchable_indexed_chunks?: number; stale_indexed_chunks?: number; counts_consistent?: boolean; diagnostic_code?: string | null; provider: 'cloudflare' };
 type RetrievalDiagnostics = { method: string; keyword_results: number; semantic_results: number; fallback_reason: string | null };
-type Capabilities = { discovery: boolean; lexical: boolean; ingestion: boolean; pdf_upload: null | { max_bytes: number; max_pages: number; approved_files_only: boolean }; citation_preview: boolean; gemini: boolean; claim_graph?: boolean; numerical_records?: boolean; document_embeddings?: 'cloudflare' | null; research_ai?: { provider: ResearchProvider; status: string; embeddings: boolean }; gemini_status?: 'available' | 'sign_in_required' | 'provider_not_configured' | 'provider_key_missing' | 'free_tier_not_confirmed' | 'tester_allowlist_not_configured' | 'account_not_eligible'; pdf_reader: boolean; research_desk: boolean; saved_reports: boolean; research_conversations: boolean; paper_library: boolean; account_entry: boolean };
+type Capabilities = { discovery: boolean; lexical: boolean; ingestion: boolean; pdf_upload: null | { max_bytes: number; max_pages: number; approved_files_only: boolean }; citation_preview: boolean; gemini: boolean; claim_graph?: boolean; research_gaps?: boolean; numerical_records?: boolean; document_embeddings?: 'cloudflare' | null; research_ai?: { provider: ResearchProvider; status: string; embeddings: boolean }; gemini_status?: 'available' | 'sign_in_required' | 'provider_not_configured' | 'provider_key_missing' | 'free_tier_not_confirmed' | 'tester_allowlist_not_configured' | 'account_not_eligible'; pdf_reader: boolean; research_desk: boolean; saved_reports: boolean; research_conversations: boolean; paper_library: boolean; account_entry: boolean };
 type Report = { id: string; title: string; query: string; source_count: number; created_at: string };
 type UploadTask = { id: string; name: string; size: number; progress: number; file?: File; status: 'queued' | 'uploading' | 'processing' | 'ready' | 'failed'; documentId?: string; error?: string };
-type PageKey = 'overview' | 'library' | 'assistant' | 'discovery' | 'reproducibility' | 'numbers' | 'reports' | 'history' | 'engine' | 'settings';
+type PageKey = 'overview' | 'library' | 'assistant' | 'discovery' | 'reproducibility' | 'numbers' | 'gaps' | 'reports' | 'history' | 'engine' | 'settings';
 
 class ApiError extends Error {
   constructor(message: string, readonly status: number) { super(message); }
@@ -130,7 +131,7 @@ function LockIcon() { return <ShieldCheck/>; }
 const Icon = ({ children, size = 18 }: { children: React.ReactNode; size?: number }) => <span className="icon" aria-hidden="true">{React.cloneElement(children as React.ReactElement<{size?: number}>, { size })}</span>;
 const NAV: { group: string; items: { key: PageKey; label: string; icon: React.ReactNode; capability?: keyof Capabilities }[] }[] = [
   { group: 'Workspace', items: [{ key: 'overview', label: 'Overview', icon: <House /> }, { key: 'library', label: 'Paper library', icon: <Library />, capability: 'paper_library' }, { key: 'discovery', label: 'Literature discovery', icon: <GraduationCap />, capability: 'discovery' }] },
-  { group: 'Research', items: [{ key: 'assistant', label: 'Research assistant', icon: <MessageSquareText />, capability: 'lexical' }, { key: 'reproducibility', label: 'Study comparison', icon: <Table2 />, capability: 'research_desk' }, { key: 'numbers', label: 'Numerical inspection', icon: <FlaskConical />, capability: 'lexical' }] },
+  { group: 'Research', items: [{ key: 'assistant', label: 'Research assistant', icon: <MessageSquareText />, capability: 'lexical' }, { key: 'reproducibility', label: 'Study comparison', icon: <Table2 />, capability: 'research_desk' }, { key: 'numbers', label: 'Numerical inspection', icon: <FlaskConical />, capability: 'lexical' }, { key: 'gaps', label: 'Research gaps', icon: <FlaskConical />, capability: 'research_gaps' }] },
   { group: 'Your work', items: [{ key: 'reports', label: 'Evidence reports', icon: <FileText />, capability: 'saved_reports' }, { key: 'history', label: 'Research history', icon: <History />, capability: 'research_conversations' }, { key: 'engine', label: 'Scientific engine', icon: <FlaskConical />, capability: 'research_desk' }] },
 ];
 
@@ -721,6 +722,10 @@ function App() {
             inspect={(id) => { go('assistant'); void openStoredCitation(id); }}/>
         </Suspense>}
         {page === 'engine' && <ScientificEngineStatus caps={caps} />}
+        {page === 'gaps' && caps?.research_gaps && <Suspense fallback={<p>Loading research gaps…</p>}>
+          <ResearchGaps key={workspace} workspace={workspace} papers={papers} api={api}
+            inspect={(id) => { go('assistant'); void openStoredCitation(id); }}/>
+        </Suspense>}
         {page === 'settings' && <section className="settings-page"><div className="page-intro compact"><div><p className="eyebrow">PREFERENCES</p><h1>Workspace settings</h1><p>Manage this workspace and your secure session.</p></div></div><div className="settings-panel"><div className="setting-row"><span><b>Current workspace</b><small>{activeWorkspace?.title || 'No workspace selected'}</small></span><button className="button secondary" onClick={() => setCreateWorkspaceOpen(true)}>Create workspace</button></div><div className="setting-row"><span><b>Appearance</b><small>Saved as a preference for this workspace</small></span><button className="button secondary" onClick={() => void changeTheme()}>{dark ? <Sun size={15}/> : <Moon size={15}/>} Switch to {dark ? 'light' : 'dark'} theme</button></div><div className="setting-row"><span><b>External research processing</b><small>Gemini access: {aiAvailable ? 'eligible for this signed-in session' : 'unavailable for this session'}. Each request still requires explicit consent.</small></span><ShieldCheck size={18}/></div><div className="setting-row"><span><b>Sign out</b><small>End this browser session and return to sign in.</small></span><button className="button secondary" onClick={() => void signOut()}><LogOut size={15}/> Sign out</button></div></div></section>}
       </div></div>
     </main>
@@ -748,11 +753,12 @@ function ScientificEngineStatus({ caps }: { caps: Capabilities | null }) {
       'Disclosed-context comparison and researcher-labeled claim relationships',
       'Keyword search for possible counterevidence in selected workspace papers; matches are not verified contradictions',
     ] : []),
+    ...(caps?.research_gaps ? ['Persistent cited research-gap hypotheses and append-only researcher reviews'] : []),
     'Saved evidence reports with human-readable references and source navigation',
   ];
   const pending = [
     'Automatic contradiction classification across claims',
-    'Persistent research-gap hypotheses with challenge searches and review history',
+    ...(!caps?.research_gaps ? ['Persistent research-gap hypotheses and review history'] : []),
     'Full reproducibility scoring rubric and researcher revision history',
     'Multi-paper synthesis beyond source-reporting comparison',
     'Conclusion stress testing and evidence-lane review',

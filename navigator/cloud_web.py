@@ -32,6 +32,7 @@ from navigator.cloud_claims import (
     CloudClaimChallengeSearch, CloudClaimEdge, CloudClaimPair, CloudClaimReview, CloudClaimSave,
     claim_candidates, compare_cloud_claims,
 )
+from navigator.cloud_scientific_records import GapCreate, GapReview, cloud_gap_proposal
 from navigator.cloud_discovery import CloudDiscovery
 from navigator.cloud_gemini import CloudGemini
 from navigator.cloud_groq import CloudGroq, MODEL as DEFAULT_GROQ_MODEL
@@ -302,7 +303,7 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                      oauth_providers=(), guest_snapshot=None, account_entry=False, qualified_uploads=False,
                      research_desk=False, research_test_users=None, conversations_enabled=False,
                      research_provider_unavailable_reason=None, research_provider_name="gemini", document_embedder=None,
-                     numerical_enabled=False, claim_graph_enabled=False):
+                     numerical_enabled=False, claim_graph_enabled=False, research_gaps_enabled=False):
     address = urlsplit(origin)
     if address.scheme != "https" or not address.hostname or origin != f"https://{address.netloc}" or address.username:
         raise ValueError("Set the exact HTTPS application origin.")
@@ -320,7 +321,7 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
     max_pdf_bytes = QUALIFIED_PDF_BYTES if qualified_uploads else MAX_PDF_BYTES
     if pdf_repository is None and (ingestion_enabled or preview_interpreter is not None
                                    or research_provider is not None or document_embedder is not None
-                                   or numerical_enabled or claim_graph_enabled):
+                                   or numerical_enabled or claim_graph_enabled or research_gaps_enabled):
         raise ValueError("PDF ingestion, previews and external inference require an approved backend repository.")
     if conversations_enabled and (pdf_repository is None or not lexical_enabled):
         raise ValueError("Research conversations require the private research backend.")
@@ -591,6 +592,7 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                 and can_use_research_provider(request) else None,
                 "numerical_records": numerical_enabled and current(request) is not None,
                 "claim_graph": claim_graph_enabled and current(request) is not None,
+                "research_gaps": research_gaps_enabled and claim_graph_enabled and current(request) is not None,
                 "pdf_reader": preview_interpreter is not None, "research_desk": research_desk,
                 "saved_reports": saved_reports_enabled, "oauth_providers": oauth_providers,
                 "guest_available": guest_available, "paper_library": pdf_repository is not None,
@@ -762,6 +764,56 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                                     for paper in requested))
             return {"candidates": [candidate for group in groups for candidate in claim_candidates(group)],
                     "method": "extractive_candidates"}
+
+        if research_gaps_enabled:
+            async def gap_call(request, workspace, operation, **options):
+                try:
+                    actor = await run_in_threadpool(pdf_repository.identity, token(request))
+                    if actor is None:
+                        raise HTTPException(401, "Sign in to continue.")
+                    result = await run_in_threadpool(pdf_repository.scientific_records,
+                                                      actor, workspace, operation, options)
+                    if result is None and operation == "list_gaps":
+                        raise HTTPException(404, "Workspace not found.")
+                    return result
+                except DeliveryUnavailable:
+                    raise HTTPException(503, "Research gap records are temporarily unavailable.") from None
+
+            @app.get("/api/cloud/workspaces/{workspace}/research-gaps")
+            async def list_research_gaps(request: Request, workspace: UUID):
+                return await gap_call(request, workspace, "list_gaps")
+
+            @app.post("/api/cloud/workspaces/{workspace}/research-gaps", status_code=201)
+            async def create_research_gap(request: Request, workspace: UUID, data: GapCreate):
+                graph = await claim_call(request, workspace, "list")
+                node = next((item for item in graph["claims"] if item["id"] == str(data.claim_id)), None)
+                if node is None:
+                    raise HTTPException(404, "Select a saved claim from this workspace.")
+                papers = {row.id for row in await workspace_call(request, workspaces.research_papers, workspace)
+                          if row.provenance == "server_verified"}
+                scope = sorted(set(data.paper_ids))
+                if len(scope) != len(data.paper_ids) or any(identity not in papers for identity in scope):
+                    raise HTTPException(404, "Select verified papers in this workspace.")
+                source = await workspace_call(request, workspaces.citation, workspace, node["citation_id"])
+                proposal = cloud_gap_proposal(node, source, scope)
+                if proposal is None:
+                    raise HTTPException(422, "The saved claim needs an exact cited limitation or future-work context.")
+                saved = await gap_call(request, workspace, "save_gap", **proposal)
+                if not saved:
+                    raise HTTPException(409, "The source changed or this workspace reached its gap limit.")
+                return saved
+
+            @app.post("/api/cloud/workspaces/{workspace}/research-gaps/{record}/reviews", status_code=204)
+            async def review_research_gap(request: Request, workspace: UUID, record: UUID, data: GapReview):
+                if not await gap_call(request, workspace, "review_gap", record_id=str(record), **data.model_dump()):
+                    raise HTTPException(409, "This gap is unavailable or has reached its review limit.")
+                return Response(status_code=204)
+
+            @app.delete("/api/cloud/workspaces/{workspace}/research-gaps/{record}", status_code=204)
+            async def remove_research_gap(request: Request, workspace: UUID, record: UUID):
+                if not await gap_call(request, workspace, "remove_gap", record_id=str(record)):
+                    raise HTTPException(404, "Research gap not found.")
+                return Response(status_code=204)
 
         @app.post("/api/cloud/workspaces/{workspace}/claim-challenge-search")
         async def search_claim_challenges(request: Request, workspace: UUID, data: CloudClaimChallengeSearch):
@@ -1513,7 +1565,9 @@ def staging_app():
                             research_provider_unavailable_reason=research_provider_unavailable_reason,
                             research_provider_name=research_provider_name, document_embedder=document_embedder,
                             numerical_enabled=os.environ.get("RPN_CLOUD_NUMERICAL_RECORDS", "1") == "1",
-                            claim_graph_enabled=os.environ.get("RPN_CLOUD_CLAIM_GRAPH") == "1")
+                            claim_graph_enabled=os.environ.get("RPN_CLOUD_CLAIM_GRAPH") == "1",
+                            research_gaps_enabled=os.environ.get(
+                                "RPN_CLOUD_RESEARCH_GAPS", os.environ.get("RPN_CLOUD_CLAIM_GRAPH", "0")) == "1")
 
 
 def workspace_release_app():

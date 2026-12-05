@@ -195,6 +195,11 @@ class PrivatePdfRepository(SupabaseProject):
             "actor_session": str(actor.session_id), "corpus_id": str(workspace),
             "operation": operation, "options": options})
 
+    def scientific_records(self, actor, workspace, operation, options):
+        return self._server_rpc("rpn_scientific_records", {"actor_id": str(actor.user_id),
+            "actor_session": str(actor.session_id), "corpus_id": str(workspace),
+            "operation": operation, "options": options})
+
     def put(self, actor, workspace, data):
         result = self._rpc("put", actor, workspace, payload=base64.b64encode(data).decode())
         try:

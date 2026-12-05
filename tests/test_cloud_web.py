@@ -1256,3 +1256,64 @@ def test_cloud_calculation_uses_exact_scoped_operands():
         assert "quote" not in saved["operands"][0]["source"]
         body["operands"][0]["original"] = "999"
         assert client.post(path, json=body, headers=headers).status_code == 422
+
+
+def test_research_gap_proposal_persists_scoped_exact_source_and_review():
+    from navigator.cloud_workspaces import ResearchPaper, SearchCitation
+
+    paper_id = "a" * 64
+    claim_id = UUID(int=42)
+    quote = "Our approach is limited to one dataset. External replication remains future work."
+    source = SearchCitation(id=f"{paper_id}.2.1", paper_id=paper_id, page=2,
+                            bbox=(40, 100, 500, 140), section="Limitations", kind="text", quote=quote,
+                            provenance="server_verified", document_id=PAPER)
+    node = {"id": str(claim_id), "citation_id": source.id, "paper_id": paper_id,
+            "statement": "Our approach is limited to one dataset.",
+            "context": {"limitation": "limited to one dataset"}, "reviews": []}
+    workspaces, pdfs = Workspaces(), Pdfs()
+    workspaces.research_papers = lambda *_args: [ResearchPaper(
+        id=paper_id, title="Fixture study", authors=None, filename="fixture.pdf", doi=None,
+        document_id=PAPER, page_count=2, provenance="server_verified", created_at="2026-12-05T08:00:00Z")]
+    workspaces.citation = lambda _token, _workspace, identity: source if identity == source.id else None
+    pdfs.claim_graph = lambda actor, _workspace, operation, _options: (
+        {"claims": [node], "edges": []} if actor.user == "owner-token" and operation == "list" else None)
+    records = []
+    def scientific_records(actor, workspace, operation, options):
+        if actor.user != "owner-token" or workspace != WORKSPACE:
+            return None
+        if operation == "save_gap":
+            records.append(options)
+            return {"id": str(UUID(int=43)), "existing": False}
+        if operation == "review_gap":
+            return options["record_id"] == str(UUID(int=43))
+        if operation == "remove_gap":
+            if options["record_id"] == str(UUID(int=43)) and records:
+                records.clear()
+                return True
+            return False
+        return [{"id": str(UUID(int=43)), "proposal": records[0]["proposal"],
+                 "citation_id": source.id}] if records else []
+    pdfs.scientific_records = scientific_records
+    app = create_cloud_app(Auth(), workspaces, pdfs, origin=ORIGIN, lexical_enabled=True,
+                           research_desk=True, claim_graph_enabled=True, research_gaps_enabled=True)
+    path = f"/api/cloud/workspaces/{WORKSPACE}/research-gaps"
+    with TestClient(app, base_url=ORIGIN) as client:
+        login = sign_in(client)
+        headers = {"Origin": ORIGIN, "X-RPN-CSRF": login.json()["csrf"]}
+        assert client.get(path).json() == []
+        saved = client.post(path, json={"claim_id": str(claim_id), "paper_ids": [paper_id]}, headers=headers)
+        assert saved.status_code == 201
+        assert records[0]["citation_id"] == source.id
+        assert records[0]["proposal"]["source_quotation"] == quote
+        assert "cannot establish global novelty" in records[0]["proposal"]["uncertainty"]
+        assert client.get(path).json()[0]["citation_id"] == source.id
+        assert client.post(f"{path}/{UUID(int=43)}/reviews", headers=headers,
+                           json={"decision": "needs_review", "note": "Check other datasets."}).status_code == 204
+        sign_in(client, "b@example.test")
+        assert client.get(path).status_code == 404
+        assert client.post(path, json={"claim_id": str(claim_id), "paper_ids": [paper_id]},
+                           headers={"Origin": ORIGIN, "X-RPN-CSRF": client.cookies.get("csrf", "")}).status_code in (403, 404)
+        restored = sign_in(client)
+        restored_headers = {"Origin": ORIGIN, "X-RPN-CSRF": restored.json()["csrf"]}
+        assert client.delete(f"{path}/{UUID(int=43)}", headers=restored_headers).status_code == 204
+        assert client.get(path).json() == []

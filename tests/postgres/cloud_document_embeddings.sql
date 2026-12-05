@@ -24,6 +24,7 @@ declare
     started timestamptz;
     claim_left uuid;
     claim_right uuid;
+    gap_id uuid;
 begin
     document := public.rpn_private_pdf_put(actor,session,workspace,encode(pdf,'base64'));
     perform public.rpn_publish_private_pdf_evidence(actor,session,workspace,document,
@@ -101,6 +102,21 @@ begin
     if jsonb_array_length(public.rpn_cloud_claim_graph(actor,session,workspace,'list','{}')->'edges') <> 1 then
         raise exception 'claim relationship did not persist';
     end if;
+    gap_id := (public.rpn_scientific_records(actor,session,workspace,'save_gap',jsonb_build_object(
+        'claim_id',claim_left,'citation_id',citation,'scope',jsonb_build_array(split_part(citation,'.',1)),
+        'proposal',jsonb_build_object('basis','limitation','reported_wording','controlled trial',
+            'source_quotation','The thermal experiment reports the exact baseline temperature for the controlled trial.')))->>'id')::uuid;
+    if gap_id is null or public.rpn_scientific_records(other_actor,other_session,workspace,'list_gaps','{}') is not null
+        or has_function_privilege('anon','public.rpn_scientific_records(uuid,uuid,uuid,text,jsonb)','execute')
+        or jsonb_array_length(public.rpn_scientific_records(actor,session,workspace,'list_gaps','{}')) <> 1
+        or public.rpn_scientific_records(actor,session,workspace,'review_gap',jsonb_build_object(
+            'record_id',gap_id,'decision','needs_review','note','Check additional studies.')) is distinct from 'true'::jsonb then
+        raise exception 'research gap scope, source, persistence or review failed';
+    end if;
+    if public.rpn_scientific_records(other_actor,other_session,workspace,'remove_gap',
+        jsonb_build_object('record_id',gap_id)) is not null then
+        raise exception 'foreign account removed a gap';
+    end if;
     if not public.rpn_private_pdf_delete(actor,session,workspace,document) then
         raise exception 'indexed paper could not be deleted';
     end if;
@@ -109,6 +125,9 @@ begin
         or jsonb_array_length(public.rpn_cloud_claim_graph(actor,session,workspace,'list','{}')->'claims') <> 0
         or jsonb_array_length(public.rpn_cloud_claim_graph(actor,session,workspace,'list','{}')->'edges') <> 0 then
         raise exception 'reindex or PDF erase cascade failed';
+    end if;
+    if jsonb_array_length(public.rpn_scientific_records(actor,session,workspace,'list_gaps','{}')) <> 0 then
+        raise exception 'gap source deletion cascade failed';
     end if;
 end $$;
 rollback;
