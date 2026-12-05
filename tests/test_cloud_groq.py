@@ -44,7 +44,7 @@ def test_groq_reserves_before_generation_and_checks_exact_citations(model):
         provider.answer(ACTOR, WORKSPACE, "What was measured?", [SOURCE], consent=False)
     unverified = SimpleNamespace(id="fixture.2", quote="Unverified", provenance="client_extracted")
     answer = provider.answer(ACTOR, WORKSPACE, "What was measured?", [SOURCE, unverified], consent=True)
-    assert answer == {"answer": "23 C.", "citations": [SOURCE.id]}
+    assert answer == {"answer": "23 C. [1]", "citations": [SOURCE.id]}
     assert len(reservations) == 1
 
 
@@ -97,9 +97,9 @@ def test_groq_settles_reported_usage_once_even_if_output_is_truncated():
         return {"reservation": "fixture"}
 
     def send(request):
-        assert json.loads(request.data)["max_completion_tokens"] == 1536
+        assert json.loads(request.data)["max_completion_tokens"] == 1152
         return {"choices": [{"finish_reason": "length"}], "usage": {
-            "prompt_tokens": 111, "completion_tokens": 1536, "total_tokens": 1647,
+            "prompt_tokens": 111, "completion_tokens": 1152, "total_tokens": 1263,
             "completion_tokens_details": {"reasoning_tokens": 900},
         }}
 
@@ -107,4 +107,19 @@ def test_groq_settles_reported_usage_once_even_if_output_is_truncated():
     with pytest.raises(ProviderFailure) as caught:
         provider.answer(ACTOR, WORKSPACE, "Temperature?", [SOURCE], consent=True)
     assert caught.value.code == "provider_output_limit"
-    assert len(reservations) == 1 and settlements == [(ACTOR, WORKSPACE, "fixture", (111, 1536, 900))]
+    assert len(reservations) == 1 and settlements == [(ACTOR, WORKSPACE, "fixture", (111, 1152, 900))]
+
+
+def test_answer_budgets_and_inline_sources_follow_the_current_question():
+    provider = CloudGroq("fixture-key", lambda *args: True)
+    selected = {SOURCE.id: SOURCE.quote}
+    short = provider.answer_payload("Prior questions in this conversation:\nExplain the novelty.\nCurrent follow-up: What temperature?", selected)
+    detailed = provider.answer_payload("Explain the novelty, mechanisms and evaluation.", selected)
+    assert (short["max_completion_tokens"], short["reasoning_effort"]) == (640, "low")
+    assert (detailed["max_completion_tokens"], detailed["reasoning_effort"]) == (1792, "medium")
+    second = SimpleNamespace(id="fixture.2", quote="A separate exact source.", provenance="server_verified")
+    provider.send = lambda request: {"choices": [{"finish_reason": "stop", "message": {"role": "assistant",
+        "content": '{"answer":"A claim [3].","citations":["fixture.1","fixture.2"]}'}}]}
+    with pytest.raises(ProviderFailure) as caught:
+        provider.answer(ACTOR, WORKSPACE, "Which results?", [SOURCE, second], consent=True)
+    assert caught.value.code == "citation_validation_failed"
