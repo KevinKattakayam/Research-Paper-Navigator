@@ -145,7 +145,7 @@ The PostgreSQL script uses a disposable local Docker database and a cached `post
 - Google OAuth on staging uses protected cookies, a browser-bound flow and verified callbacks. Mutations check origin and CSRF. Supabase row-level policies and server-side workspace checks restrict research data.
 - Uploaded bytes are delivered through an authenticated backend with no public storage URL. Linux worker confinement, timeouts, parser limits and storage quotas bound resource use. Previously fetched legacy Storage CDN URLs have a separate revocation limitation.
 - Document deletion revokes subsequent app access and removes active indexed passages. Local dependency tracking and report source references preserve deletion semantics. Backup retention is a separate operational control.
-- External provider calls require per-provider opt-in and budgets. Two staging Gemini probes returned an unsupported-location error. Groq's official Python SDK returned `23 °C` with the exact fixture citation in one synthetic GPT-OSS 120B request from Render Singapore. Signed-in PDF-backed generation and GPT-OSS 20B live acceptance remain open. The staging trial accepts authorized public excerpts only. [Provider runbook](docs/GEMINI_REGION_AND_PROVIDER_RUNBOOK.md)
+- External provider calls require per-provider opt-in and budgets. Two staging Gemini probes returned an unsupported-location error. A signed-in staging account uploaded a generated PDF and received a genuine GPT-OSS 120B answer of `23 °C`, with its exact PDF highlight and saved conversation. GPT-OSS 20B live acceptance and representative public-paper quality checks remain open. [Provider runbook](docs/GEMINI_REGION_AND_PROVIDER_RUNBOOK.md)
 
 The hosted research desk preserves direct keyword matches when it expands document-level questions. It uses stored section headings for expansion and surfaces evidence from multiple represented papers on comparative questions. Ranking keeps exact source and PDF coordinates. Saved conversations can retrieve related evidence from a prior question under the current source selection.
 
@@ -155,7 +155,7 @@ Groq staging displays the effective application request and token allowance, the
 
 ## Remaining release work
 
-Production Google lifecycle acceptance, a two-account staging replay, ordinary PDF upload through deletion and restart, and restricted production byte access remain open. Proposals 020 and 021 are installed on Supabase. The Research Desk is live on staging. Signed-in hosted generation, external document embeddings, remaining scientific-module ports and full report revision parity still need acceptance. Historical assets remain in the preserved archive branch. [Continuation](docs/CONTINUATION.md) · [Release gates](docs/RELEASE_ACCEPTANCE.md)
+Production Google lifecycle acceptance, a two-account staging replay, ordinary PDF upload through deletion and restart, and restricted production byte access remain open. Proposals 020 through 022 are installed on Supabase. The Research Desk is live on staging. Representative PDF-backed research, external document embeddings, remaining scientific-module ports and full report revision parity still need acceptance. Historical assets remain in the preserved archive branch. [Continuation](docs/CONTINUATION.md) · [Release gates](docs/RELEASE_ACCEPTANCE.md)
 
 ## Licensing and acknowledgments
 
