@@ -4,7 +4,7 @@ import re
 from typing import Annotated
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from navigator.claims import ContextKind, Relationship, ReviewDecision
 from navigator.comparisons import compatibility
@@ -39,8 +39,23 @@ class CloudClaimEdge(BaseModel):
 
 
 class CloudClaimPair(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     source_id: UUID
     target_id: UUID
+
+
+class CloudClaimChallengeSearch(BaseModel):
+    """Search only selected private papers for candidate counterevidence."""
+
+    model_config = ConfigDict(extra="forbid")
+    claim_id: UUID
+    paper_ids: list[Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{64}$")]] = Field(min_length=1, max_length=4)
+
+    @model_validator(mode="after")
+    def unique_papers(self):
+        if len(set(self.paper_ids)) != len(self.paper_ids):
+            raise ValueError("Select each paper only once.")
+        return self
 
 
 def claim_candidates(sources):

@@ -48,6 +48,9 @@ class Workspaces:
     def novelty_evidence(self, token, workspace, document_ids):
         return []
 
+    def reporting_sources(self, token, workspace, paper_id):
+        return []
+
 
 class Pdfs:
     def __init__(self):
@@ -925,11 +928,14 @@ def test_document_bge_consent_and_scope_are_independent_of_groq():
     import json
 
     from navigator.cloud_bge import CloudBge, QUERY_PREFIX
-    from navigator.cloud_workspaces import SearchCitation
+    from navigator.cloud_workspaces import ResearchPaper, SearchCitation
 
-    source = SearchCitation(id="a" * 64 + ".100.1", paper_id="a" * 64, page=2, bbox=(1, 2, 3, 4),
+    source = SearchCitation(id="a" * 64 + ".100.1", paper_id="a" * 64, page=2, bbox=(1, 100, 300, 120),
                             section="Evaluation", kind="text", quote="The calibrated baseline was 23 degrees.",
                             provenance="server_verified", document_id=PAPER)
+    lexical_source = SearchCitation(id="a" * 64 + ".100.2", paper_id="a" * 64, page=2, bbox=(1, 130, 300, 150),
+                                    section="Evaluation", kind="text", quote="The control group used a calibrated chamber.",
+                                    provenance="server_verified", document_id=PAPER)
     events = []
     pdfs = Pdfs()
     stored = {}
@@ -940,7 +946,7 @@ def test_document_bge_consent_and_scope_are_independent_of_groq():
         if operation == "sources":
             assert params == {"target": str(PAPER)}
             return {"indexed": len(stored), "started_at": "2026-12-05T08:00:00Z",
-                    "sources": [{"id": source.id, "text": source.quote}]}
+                    "sources": [{"id": row.id, "text": row.quote} for row in (source, lexical_source)]}
         if operation == "store":
             assert params["external_consent"]
             stored.update(params["vectors"])
@@ -960,13 +966,23 @@ def test_document_bge_consent_and_scope_are_independent_of_groq():
         assert request.full_url.startswith("https://api.cloudflare.com/")
         assert payload["pooling"] == "cls"
         events.extend(payload["text"])
-        return {"success": True, "result": {"shape": [1, 768], "data": [[1.0] + [0.0] * 767]}}
+        return {"success": True, "result": {"shape": [len(payload["text"]), 768],
+                                               "data": [[1.0] + [0.0] * 767 for _ in payload["text"]]}}
 
     pdfs.bge_call = rpc
     cloudflare = CloudBge("a" * 32, "fixture", lambda *args: True, send=send)
     workspaces = Workspaces()
-    workspaces.search_selected_evidence = lambda *args: []
-    groq = SimpleNamespace(answer=lambda *args, **kwargs: {"answer": "23 degrees [1]", "citations": [source.id]})
+    workspaces.research_papers = lambda *args: [ResearchPaper(
+        id="a" * 64, title="Fixture study", authors=None, filename="fixture.pdf", doi=None,
+        document_id=PAPER, page_count=3, provenance="server_verified", created_at="2026-12-05T08:00:00Z",
+    )]
+    workspaces.reporting_sources = lambda *args: [source, lexical_source]
+    workspaces.search_selected_evidence = lambda *args: [lexical_source]
+    answer_inputs = []
+    def answer(_actor, _workspace, _question, sources, **_kwargs):
+        answer_inputs.append({row.id for row in sources})
+        return {"answer": "23 degrees [1]", "citations": [source.id]}
+    groq = SimpleNamespace(answer=answer)
     app = create_cloud_app(Auth(), workspaces, pdfs, origin=ORIGIN, lexical_enabled=True, research_desk=True,
                            research_provider=groq, research_provider_name="groq", document_embedder=cloudflare)
     base = f"/api/cloud/workspaces/{WORKSPACE}"
@@ -976,21 +992,23 @@ def test_document_bge_consent_and_scope_are_independent_of_groq():
         headers = {"Origin": ORIGIN, "X-RPN-CSRF": session.json()["csrf"]}
         assert client.post(path, json={"embedding_provider": "cloudflare", "allow_external": False}, headers=headers).status_code == 422
         assert not events
-        assert client.post(path, json={"embedding_provider": "cloudflare", "allow_external": True}, headers=headers).json()["indexed_chunks"] == 1
-        assert client.post(path, json={"embedding_provider": "cloudflare", "allow_external": True}, headers=headers).json()["indexed_chunks"] == 1
+        assert client.post(path, json={"embedding_provider": "cloudflare", "allow_external": True}, headers=headers).json()["indexed_chunks"] == 2
+        assert client.post(path, json={"embedding_provider": "cloudflare", "allow_external": True}, headers=headers).json()["indexed_chunks"] == 2
         indexed = client.get(path)
         assert indexed.status_code == 200
-        assert indexed.json() == {"status": "indexed", "indexed_chunks": 1, "candidate_chunks": 1,
-                                  "coverage_percent": 100, "provider": "cloudflare"}
+        assert indexed.json() == {"status": "indexed", "indexed_chunks": 2, "candidate_chunks": 2,
+                                  "coverage_percent": 100, "excluded_page_furniture": 0,
+                                  "reindex_required": False, "provider": "cloudflare"}
         query = {"query": "What temperature?", "allow_external": True, "external_provider": "groq",
                  "retrieval": "hybrid", "document_ids": [str(PAPER)]}
         assert client.post(base + "/research-assistant", json=query, headers=headers).status_code == 422
         response = client.post(base + "/research-assistant", json=query | {"embedding_provider": "cloudflare"}, headers=headers)
-        assert response.json()["evidence"] == [source.model_dump(mode="json")]
         assert response.json()["retrieval"] == "hybrid"
-        assert response.json()["keyword_results"] == 0
+        assert response.json()["keyword_results"] == 1
         assert response.json()["semantic_results"] == 1
         assert response.json()["retrieval_fallback_reason"] is None
+        assert response.json()["evidence"][0]["id"] == source.id
+        assert answer_inputs == [{source.id, lexical_source.id}]
         assert client.delete(path, headers=headers).status_code == 204
         assert client.get(path).json()["status"] == "not_indexed"
         fallback = client.post(base + "/research-assistant", json=query | {"embedding_provider": "cloudflare"}, headers=headers).json()
@@ -1001,7 +1019,81 @@ def test_document_bge_consent_and_scope_are_independent_of_groq():
         other_headers = {"Origin": ORIGIN, "X-RPN-CSRF": other.json()["csrf"]}
         assert client.get(path).status_code == 404
         assert client.post(path, json={"embedding_provider": "cloudflare", "allow_external": True}, headers=other_headers).status_code == 404
-    assert events == [source.quote, QUERY_PREFIX + "What temperature?"]
+    assert len(events) == 3
+    assert "Evaluation" in events[0] and source.quote in events[0] and lexical_source.quote in events[0]
+    assert lexical_source.quote in events[1]
+    assert events[2] == QUERY_PREFIX + "What temperature?"
+
+
+def test_repeated_page_furniture_is_excluded_without_changing_citation_ids():
+    from navigator.cloud_web import contextual_bge_sources, page_furniture_ids
+
+    def row(ordinal, page, quote, bbox, section="Introduction", kind="text"):
+        return SimpleNamespace(id=f"{'a' * 64}.{page}.{ordinal}",
+                               paper_id="a" * 64, page=page, quote=quote, bbox=bbox,
+                               section=section, kind=kind)
+
+    passages = []
+    for page in range(1, 5):
+        passages.extend((row(1, page, f"SentireCache · Page {page}", (40, 5, 500, 20)),
+                         row(2, page, f"The cache protocol stores trace {page} for later validation.",
+                             (40, 120, 500, 150)),
+                         row(3, page, f"Distinct footer note {page}.", (40, 475, 500, 490))))
+    passages.append(SimpleNamespace(id=f"{'a' * 64}.5.1", paper_id="a" * 64, page=5,
+                                    quote="5", bbox=(40, 490, 500, 500), section="", kind="text"))
+    excluded = page_furniture_ids([passages])
+    headers = {entry.id for entry in passages if entry.quote.startswith("SentireCache")}
+    assert headers <= excluded
+    assert f"{'a' * 64}.5.1" in excluded
+    assert all(entry.id not in excluded for entry in passages if entry.quote.startswith("The cache protocol"))
+
+    sources = contextual_bge_sources([{"id": passages[0].id}, {"id": passages[1].id}], passages, excluded)
+    assert [source["id"] for source in sources] == [passages[1].id]
+    assert "SentireCache" not in sources[0]["text"]
+
+
+def test_claim_challenge_search_uses_selected_verified_workspace_papers():
+    from navigator.cloud_workspaces import ResearchPaper, SearchCitation
+
+    claim_id = UUID(int=42)
+    source_paper, challenge_paper = "a" * 64, "b" * 64
+    candidate = SearchCitation(
+        id=f"{challenge_paper}.200.1", paper_id=challenge_paper, page=2, bbox=(40, 100, 500, 140),
+        section="Results", kind="text", quote="Our experiments show that the opposite approach increases the failure rate by 18 percent.",
+        provenance="server_verified", document_id=UUID(int=12),
+    )
+    workspaces, pdfs = Workspaces(), Pdfs()
+    workspaces.research_papers = lambda actor, workspace: [
+        ResearchPaper(id=source_paper, title="Source", authors=None, filename="source.pdf", doi=None,
+                      document_id=PAPER, page_count=3, provenance="server_verified", created_at="2026-12-05T08:00:00Z"),
+        ResearchPaper(id=challenge_paper, title="Challenge", authors=None, filename="challenge.pdf", doi=None,
+                      document_id=UUID(int=12), page_count=3, provenance="server_verified", created_at="2026-12-05T08:00:00Z"),
+    ] if actor == "owner-token" else []
+    searched = []
+    def search_selected(actor, workspace, query, documents):
+        searched.append((actor, query, documents))
+        return [candidate]
+    workspaces.search_selected_evidence = search_selected
+    pdfs.claim_graph = lambda actor, workspace, operation, options: {
+        "claims": [{"id": str(claim_id), "paper_id": source_paper, "statement": "The source claim is supported by the original passage.", "reviews": []}],
+        "edges": [],
+    } if actor.user == "owner-token" and operation == "list" else None
+    app = create_cloud_app(Auth(), workspaces, pdfs, origin=ORIGIN, lexical_enabled=True,
+                           research_desk=True, claim_graph_enabled=True)
+    path = f"/api/cloud/workspaces/{WORKSPACE}/claim-challenge-search"
+    with TestClient(app, base_url=ORIGIN) as client:
+        session = sign_in(client)
+        headers = {"Origin": ORIGIN, "X-RPN-CSRF": session.json()["csrf"]}
+        response = client.post(path, json={"claim_id": str(claim_id), "paper_ids": [challenge_paper]}, headers=headers)
+        assert response.status_code == 200
+        assert response.json()["method"] == "keyword"
+        assert response.json()["candidates"][0]["citation_id"] == candidate.id
+        assert "not verified contradictions" in response.json()["limitation"]
+        assert searched == [("owner-token", "The source claim is supported by the original passage.", [UUID(int=12)])]
+        other = sign_in(client, "b@example.test")
+        other_headers = {"Origin": ORIGIN, "X-RPN-CSRF": other.json()["csrf"]}
+        assert client.post(path, json={"claim_id": str(claim_id), "paper_ids": [challenge_paper]},
+                           headers=other_headers).status_code == 404
 
 
 def test_cloud_calculation_uses_exact_scoped_operands():
