@@ -38,6 +38,7 @@ from navigator.cloud_scientific_records import (GapCreate, GapReview, GapScreen,
                                                 scientific_evidence_dependencies)
 from navigator.cloud_synthesis import SynthesisCreate, SynthesisReview, build_cloud_synthesis
 from navigator.cloud_stress import CloudStressCreate, CloudStressReview, stress_lane_candidates
+from navigator.cloud_experiment import CloudPlanCreate, CloudPlanReview, build_cloud_plan
 from navigator.cloud_discovery import CloudDiscovery
 from navigator.cloud_gemini import CloudGemini
 from navigator.cloud_groq import CloudGroq, MODEL as DEFAULT_GROQ_MODEL
@@ -600,6 +601,7 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                 "research_gaps": research_gaps_enabled and claim_graph_enabled and current(request) is not None,
                 "scientific_synthesis": research_gaps_enabled and claim_graph_enabled and current(request) is not None,
                 "scientific_stress": research_gaps_enabled and claim_graph_enabled and current(request) is not None,
+                "experiment_plans": research_gaps_enabled and claim_graph_enabled and current(request) is not None,
                 "pdf_reader": preview_interpreter is not None, "research_desk": research_desk,
                 "saved_reports": saved_reports_enabled, "oauth_providers": oauth_providers,
                 "guest_available": guest_available, "paper_library": pdf_repository is not None,
@@ -780,7 +782,7 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                         raise HTTPException(401, "Sign in to continue.")
                     result = await run_in_threadpool(pdf_repository.scientific_records,
                                                       actor, workspace, operation, options)
-                    if result is None and operation in {"list_gaps", "list_challenges", "list_syntheses", "list_stress", "list_semantic"}:
+                    if result is None and operation in {"list_gaps", "list_challenges", "list_syntheses", "list_stress", "list_semantic", "list_plans"}:
                         raise HTTPException(404, "Workspace not found.")
                     return result
                 except DeliveryUnavailable:
@@ -833,6 +835,71 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
             async def remove_scientific_stress(request: Request, workspace: UUID, run: UUID):
                 if not await gap_call(request, workspace, "remove_stress", run_id=str(run)):
                     raise HTTPException(404, "Stress run unavailable in this workspace.")
+                return Response(status_code=204)
+
+            @app.get("/api/cloud/workspaces/{workspace}/experiment-plans")
+            async def list_experiment_plans(request: Request, workspace: UUID):
+                return await gap_call(request, workspace, "list_plans")
+
+            @app.get("/api/cloud/workspaces/{workspace}/experiment-plans/{plan}")
+            async def read_experiment_plan(request: Request, workspace: UUID, plan: UUID):
+                saved = await gap_call(request, workspace, "get_plan", plan_id=str(plan))
+                if saved is None:
+                    raise HTTPException(404, "Experiment plan unavailable in this workspace.")
+                return saved
+
+            @app.post("/api/cloud/workspaces/{workspace}/experiment-plans", status_code=201)
+            async def save_experiment_plan(request: Request, workspace: UUID, data: CloudPlanCreate):
+                scope = sorted(data.paper_ids)
+                selected = data.model_copy(update={"paper_ids": scope})
+                papers = {paper.id for paper in await workspace_call(
+                    request, workspaces.research_papers, workspace) if paper.provenance == "server_verified"}
+                if any(identity not in papers for identity in scope):
+                    raise HTTPException(404, "Select available verified papers in this workspace.")
+                previous = None
+                if data.previous_id:
+                    previous = await gap_call(request, workspace, "get_plan", plan_id=str(data.previous_id))
+                    if previous is None:
+                        raise HTTPException(404, "Previous plan unavailable in this workspace.")
+                gap_id = str(data.gap_id) if data.gap_id else (
+                    previous["snapshot"]["origin"].get("gap_id") if previous else None)
+                gap = None
+                if gap_id:
+                    gaps = await gap_call(request, workspace, "list_gaps")
+                    gap = next((row for row in gaps if row["id"] == gap_id), None)
+                    if gap is None:
+                        raise HTTPException(404, "Source gap unavailable in this workspace.")
+                ids = list(dict.fromkeys(
+                    ([gap["citation_id"]] if gap else [])
+                    + (previous["snapshot"]["source_ids"] if previous else []) + data.premise_ids))
+                if not ids or len(ids) > 8 or any(CITATION_ID.fullmatch(identity) is None for identity in ids):
+                    raise HTTPException(422, "Select one to eight exact premise citations.")
+                sources = await gather(*(workspace_call(request, workspaces.citation, workspace, identity)
+                                         for identity in ids))
+                if any(row is None for row in sources):
+                    raise HTTPException(404, "A premise citation is unavailable in this workspace.")
+                try:
+                    snapshot = build_cloud_plan(selected, gap, previous, sources)
+                except ValueError as error:
+                    raise HTTPException(422, str(error)) from None
+                saved = await gap_call(request, workspace, "save_plan", gap_id=gap_id,
+                                       previous_id=str(data.previous_id) if data.previous_id else None,
+                                       scope=scope, source_ids=snapshot["source_ids"], snapshot=snapshot)
+                if not saved:
+                    raise HTTPException(409, "Source or gap changed, or this workspace reached its plan limit.")
+                return saved | {"snapshot": snapshot}
+
+            @app.post("/api/cloud/workspaces/{workspace}/experiment-plans/{plan}/reviews", status_code=204)
+            async def review_experiment_plan(request: Request, workspace: UUID, plan: UUID,
+                                             data: CloudPlanReview):
+                if not await gap_call(request, workspace, "review_plan", plan_id=str(plan), **data.model_dump()):
+                    raise HTTPException(409, "Plan changed, lacks required design fields or reached its review limit.")
+                return Response(status_code=204)
+
+            @app.delete("/api/cloud/workspaces/{workspace}/experiment-plans/{plan}", status_code=204)
+            async def remove_experiment_plan(request: Request, workspace: UUID, plan: UUID):
+                if not await gap_call(request, workspace, "remove_plan", plan_id=str(plan)):
+                    raise HTTPException(404, "Experiment plan unavailable in this workspace.")
                 return Response(status_code=204)
 
             @app.get("/api/cloud/workspaces/{workspace}/scientific-syntheses")
@@ -902,11 +969,12 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                 syntheses = await gap_call(request, workspace, "list_syntheses")
                 stress = await gap_call(request, workspace, "list_stress")
                 semantic = await gap_call(request, workspace, "list_semantic")
+                plans = await gap_call(request, workspace, "list_plans")
                 graph = await claim_call(request, workspace, "list")
-                if comparisons is None or syntheses is None or stress is None or semantic is None:
+                if comparisons is None or syntheses is None or stress is None or semantic is None or plans is None:
                     raise HTTPException(404, "Workspace not found.")
                 return scientific_evidence_dependencies(gaps, challenges, graph["claims"],
-                                                        comparisons, syntheses, stress, semantic)
+                                                        comparisons, syntheses, stress, semantic, plans)
 
             @app.post("/api/cloud/workspaces/{workspace}/research-gaps/{record}/challenges", status_code=201)
             async def challenge_research_gap(request: Request, workspace: UUID, record: UUID):

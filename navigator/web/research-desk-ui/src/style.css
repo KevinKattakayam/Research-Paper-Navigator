@@ -161,3 +161,8 @@
 .gap-candidate .gap-select { width: auto; max-width: 100%; margin: 0 .5rem .5rem 0; }
 .semantic-consent { display: flex !important; align-items: flex-start; gap: .65rem; margin: .8rem 0; line-height: 1.45; }
 .semantic-consent input { flex: 0 0 auto; margin-top: .25rem; }
+.experiment-plans .claim-context-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; margin: 1.25rem 0; }
+.experiment-plans .claim-context-grid label { display: flex; flex-direction: column; gap: .35rem; min-width: 0; }
+.experiment-plans .claim-context-grid textarea { display: block; width: 100%; min-height: 5.5rem; padding: .7rem; resize: vertical; }
+.experiment-optional { margin: 1.25rem 0; }
+@media (max-width: 700px) { .experiment-plans .claim-context-grid { grid-template-columns: 1fr; } }

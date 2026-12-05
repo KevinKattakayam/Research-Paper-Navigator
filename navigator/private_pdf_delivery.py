@@ -206,6 +206,8 @@ class PrivatePdfRepository(SupabaseProject):
             function = "rpn_stress_records"
         elif operation in {"list_semantic", "save_semantic", "review_semantic"}:
             function = "rpn_semantic_comparisons"
+        elif operation in {"list_plans", "get_plan", "save_plan", "review_plan", "remove_plan"}:
+            function = "rpn_experiment_plans"
         else:
             function = "rpn_scientific_records"
         return self._server_rpc(function, {"actor_id": str(actor.user_id),

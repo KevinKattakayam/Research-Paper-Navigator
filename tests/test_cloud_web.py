@@ -1473,7 +1473,7 @@ def test_scoped_multi_paper_synthesis_persists_exact_evidence_matrix():
         if operation == "list_syntheses":
             return [{"id": str(UUID(int=75)), "scope": item["scope"],
                      "source_ids": item["source_ids"], "reviews": []} for item in saved]
-        if operation in {"list_gaps", "list_challenges", "list_comparisons", "list_stress", "list_semantic"}:
+        if operation in {"list_gaps", "list_challenges", "list_comparisons", "list_stress", "list_semantic", "list_plans"}:
             return []
         if operation == "save_synthesis":
             assert set(options["source_ids"]) == {row.id for row in rows}
