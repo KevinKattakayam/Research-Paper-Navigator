@@ -64,6 +64,7 @@ def run(screenshots: Path):
     uploaded = []
     calculations = []
     claim_nodes = []
+    semantic_indexes = {}
     history = [{"id": "00000000-0000-0000-0000-000000000020", "thread_id": "00000000-0000-0000-0000-000000000021", "question": "Which studies reported calibration drift?", "answer": "The selected papers report different forms of calibration drift. This interpretation needs human review.", "citation_ids": ["a" * 64 + ".1.1"], "created_at": "2026-12-03T12:00:00Z"}]
     browser_errors = []
     citation_id = "a" * 64 + ".1.1"
@@ -88,7 +89,7 @@ def run(screenshots: Path):
         if path == "/api/cloud/session":
             return response(route, {"csrf": "fixture-csrf"})
         if path == "/api/cloud/capabilities":
-            return response(route, {"discovery": True, "lexical": True, "ingestion": True, "pdf_upload": {"max_bytes": 10485760, "max_pages": 24, "approved_files_only": False}, "citation_preview": True, "gemini": provider == "gemini", "research_ai": {"provider": provider, "status": "available", "embeddings": provider == "gemini"}, "pdf_reader": True, "research_desk": True, "saved_reports": True, "research_conversations": True, "paper_library": True, "account_entry": True, "numerical_records": True, "claim_graph": True})
+            return response(route, {"discovery": True, "lexical": True, "ingestion": True, "pdf_upload": {"max_bytes": 10485760, "max_pages": 24, "approved_files_only": False}, "citation_preview": True, "gemini": provider == "gemini", "research_ai": {"provider": provider, "status": "available", "embeddings": provider == "gemini"}, "document_embeddings": "cloudflare" if provider == "groq" else None, "pdf_reader": True, "research_desk": True, "saved_reports": True, "research_conversations": True, "paper_library": True, "account_entry": True, "numerical_records": True, "claim_graph": True})
         if path == "/api/cloud/workspaces":
             return response(route, [{"id": WORKSPACE, "title": "Reproducibility project", "theme": "light", "created_at": "2026-12-01T12:00:00Z"}, {"id": WORKSPACE_B, "title": "Private field project", "theme": "light", "created_at": "2026-12-01T12:01:00Z"}])
         alt_workspace = WORKSPACE_B in path
@@ -102,6 +103,23 @@ def run(screenshots: Path):
             if not alt_workspace:
                 jobs.extend({"document": item["id"], "state": "ready", "attempts": 1} for item in uploaded)
             return response(route, {"jobs": jobs})
+        if path.endswith("/semantic-index"):
+            document = path.split("/")[-2]
+            if method == "GET":
+                indexed = semantic_indexes.get(document, 0)
+                candidates = 2
+                status = "not_indexed" if indexed == 0 else "indexed" if indexed >= candidates else "partial"
+                return response(route, {"status": status, "indexed_chunks": indexed, "candidate_chunks": candidates,
+                                        "coverage_percent": round(indexed * 100 / candidates), "provider": "cloudflare"})
+            if method == "POST":
+                assert data == {"embedding_provider": "cloudflare", "allow_external": True}
+                semantic_indexes[document] = 2
+                return response(route, {"indexed_chunks": 2, "provider": "cloudflare"})
+            if method == "DELETE":
+                semantic_indexes.pop(document, None)
+                return response(route, {}, 204)
+        if path.endswith("/pdfs/" + DOCS[0]) and method == "GET":
+            return response(route, b"%PDF-fixture", 206, "application/pdf")
         if path.endswith("/pdfs") and method == "POST":
             name = request.headers.get("x-fixture-filename", f"Research upload {len(uploaded) + 1}.pdf")
             doc_id = f"00000000-0000-0000-0000-{(100 + len(uploaded)):012d}"
@@ -126,7 +144,8 @@ def run(screenshots: Path):
             if answer and provider == "groq":
                 answer = f"### Contribution\n\n{answer} [1]\n\nThe change was $4.2\\%$."
             history.append({"id": "00000000-0000-0000-0000-000000000023", "thread_id": "00000000-0000-0000-0000-000000000021", "question": data["query"], "answer": answer, "citation_ids": [citation_id], "created_at": "2026-12-04T12:00:00Z"})
-            return response(route, {"mode": "external" if data.get("allow_external") else "evidence", "answer": answer, "evidence_state": "support_unverified", "retrieval": data.get("retrieval"), "thread_id": "00000000-0000-0000-0000-000000000021", "evidence": [{"id": citation_id, "paper_id": papers[0]["id"], "document_id": DOCS[0], "page": 1, "bbox": [10, 10, 120, 40], "section": "Results", "kind": "text", "quote": "The calibration error increased by 4.2% under the high-humidity condition.", "provenance": "server_verified"}]})
+            actual_retrieval = "hybrid" if data.get("embedding_provider") == "cloudflare" else data.get("retrieval")
+            return response(route, {"mode": "external" if data.get("allow_external") else "evidence", "answer": answer, "evidence_state": "support_unverified", "retrieval": actual_retrieval, "keyword_results": 2, "semantic_results": 1 if data.get("embedding_provider") == "cloudflare" else 0, "retrieval_fallback_reason": None, "thread_id": "00000000-0000-0000-0000-000000000021", "evidence": [{"id": citation_id, "paper_id": papers[0]["id"], "document_id": DOCS[0], "page": 1, "bbox": [10, 10, 120, 40], "section": "Results", "kind": "text", "quote": "The calibration error increased by 4.2% under the high-humidity condition.", "provenance": "server_verified"}]})
         if path.endswith("/embeddings"):
             assert data.get("allow_external") is True
             return response(route, {}, 204)
@@ -236,15 +255,29 @@ def run(screenshots: Path):
                 page.locator(".mobile-source-options").get_by_role("checkbox", name="Field study of calibration methods").check()
             else:
                 page.get_by_role("checkbox", name="Field study of calibration methods").check()
-            page.locator(".consent-toggle input").check()
+            page.locator(".consent-toggle input").first.check()
+            if provider == "groq":
+                page.get_by_label("Send selected public-paper excerpts for indexing and research questions for semantic search to Cloudflare Workers AI.").check()
+                page.get_by_label("Retrieval strategy").select_option("hybrid")
+                page.get_by_role("button", name="Index selected papers").click()
+                expect(page.get_by_role("status").filter(has_text="Indexed 1 paper · 2 passages embedded.")).to_be_visible()
+                expect(page.get_by_text("Semantic index ready · 2/2 chunks · 100%", exact=True)).to_be_visible()
             question = page.get_by_role("textbox", name="Ask a research question")
             question.fill("Which condition increased calibration error?")
             with page.expect_request(lambda req: req.url.endswith("/research-assistant") and req.method == "POST") as sent:
                 page.get_by_role("button", name="Ask " + ("Groq" if provider == "groq" else "Gemini")).click()
             assert sent.value.post_data_json["external_provider"] == provider
             if provider == "groq":
-                assert sent.value.post_data_json["retrieval"] == "lexical"
-                expect(page.get_by_label("Retrieval strategy")).to_have_count(0)
+                assert sent.value.post_data_json["retrieval"] == "hybrid"
+                assert sent.value.post_data_json["embedding_provider"] == "cloudflare"
+                assert sent.value.post_data_json["allow_external"] is True
+                expect(page.locator(".retrieval-diagnostics code")).to_have_text("hybrid")
+                page.locator(".retrieval-diagnostics").scroll_into_view_if_needed()
+                expect(page.locator(".retrieval-diagnostics")).to_be_visible()
+                expect(page.locator(".retrieval-diagnostics")).to_contain_text("Keyword passages considered")
+                expect(page.locator(".retrieval-diagnostics")).to_contain_text("Semantic matches")
+                expect(page.locator(".retrieval-diagnostics")).to_contain_text("None")
+                page.screenshot(path=str(screenshots / "fixture-bge-assistant-tablet.png"), full_page=True)
                 expect(page.get_by_role("button", name="Add to semantic index")).to_have_count(0)
                 expect(page.get_by_text("14 requests", exact=False)).to_be_visible()
             answer_locator = page.get_by_text("Fixture answer: the first study reports calibration drift under the stated conditions.")
@@ -256,6 +289,9 @@ def run(screenshots: Path):
             if provider == "groq":
                 expect(page.get_by_role("heading", name="Contribution")).to_be_visible()
                 expect(page.locator(".answer-markdown math")).to_be_visible()
+                page.get_by_role("button", name="Remove selected indexes").click()
+                expect(page.get_by_role("status").filter(has_text="Verified zero indexed chunks; the original PDF remains available.")).to_be_visible()
+                expect(page.get_by_text("Semantic index not created · 0/2 chunks · 0%", exact=True).first).to_be_visible()
                 page.get_by_role("button", name="Inspect evidence 1", exact=True).click()
                 with page.expect_download() as exported:
                     page.locator(".turn").filter(has=page.get_by_role("heading", name="Contribution")).get_by_role(
