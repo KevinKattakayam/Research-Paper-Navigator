@@ -190,6 +190,11 @@ class PrivatePdfRepository(SupabaseProject):
         return self._server_rpc("rpn_cloud_numerical_records", {"actor_id": str(actor.user_id),
             "actor_session": str(actor.session_id), "corpus_id": str(workspace), **params})
 
+    def claim_graph(self, actor, workspace, operation, options):
+        return self._server_rpc("rpn_cloud_claim_graph", {"actor_id": str(actor.user_id),
+            "actor_session": str(actor.session_id), "corpus_id": str(workspace),
+            "operation": operation, "options": options})
+
     def put(self, actor, workspace, data):
         result = self._rpc("put", actor, workspace, payload=base64.b64encode(data).decode())
         try:

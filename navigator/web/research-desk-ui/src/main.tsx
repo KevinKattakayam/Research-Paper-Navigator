@@ -10,6 +10,7 @@ import {
 import './style.css';
 import { evidenceFormats, formatAnswerReferences, formatEvidenceReport, type EvidenceFormat } from './referenceExport';
 
+const ClaimGraph = lazy(() => import('./ClaimGraph'));
 const NumericalVerification = lazy(() => import('./NumericalVerification'));
 const ResearchAnswer = lazy(() => import('./ResearchAnswer'));
 
@@ -20,7 +21,7 @@ type Turn = { id?: string; thread_id: string; question: string; answer: string; 
 type Job = { document: string; state: string; attempts?: number };
 type ResearchProvider = 'gemini' | 'groq';
 type ResearchBudget = { reason: string | null; retry_at: string | null; reset_at: string; requests_remaining: number; tokens_remaining: number; minute_tokens_remaining: number };
-type Capabilities = { discovery: boolean; lexical: boolean; ingestion: boolean; pdf_upload: null | { max_bytes: number; max_pages: number; approved_files_only: boolean }; citation_preview: boolean; gemini: boolean; numerical_records?: boolean; document_embeddings?: 'cloudflare' | null; research_ai?: { provider: ResearchProvider; status: string; embeddings: boolean }; gemini_status?: 'available' | 'sign_in_required' | 'provider_not_configured' | 'provider_key_missing' | 'free_tier_not_confirmed' | 'tester_allowlist_not_configured' | 'account_not_eligible'; pdf_reader: boolean; research_desk: boolean; saved_reports: boolean; research_conversations: boolean; paper_library: boolean; account_entry: boolean };
+type Capabilities = { discovery: boolean; lexical: boolean; ingestion: boolean; pdf_upload: null | { max_bytes: number; max_pages: number; approved_files_only: boolean }; citation_preview: boolean; gemini: boolean; claim_graph?: boolean; numerical_records?: boolean; document_embeddings?: 'cloudflare' | null; research_ai?: { provider: ResearchProvider; status: string; embeddings: boolean }; gemini_status?: 'available' | 'sign_in_required' | 'provider_not_configured' | 'provider_key_missing' | 'free_tier_not_confirmed' | 'tester_allowlist_not_configured' | 'account_not_eligible'; pdf_reader: boolean; research_desk: boolean; saved_reports: boolean; research_conversations: boolean; paper_library: boolean; account_entry: boolean };
 type Report = { id: string; title: string; query: string; source_count: number; created_at: string };
 type UploadTask = { id: string; name: string; size: number; progress: number; file?: File; status: 'queued' | 'uploading' | 'processing' | 'ready' | 'failed'; documentId?: string; error?: string };
 type PageKey = 'overview' | 'library' | 'assistant' | 'discovery' | 'reproducibility' | 'numbers' | 'reports' | 'history' | 'engine' | 'settings';
@@ -658,7 +659,11 @@ function App() {
 
         {page === 'history' && <section className="history-page"><div className="page-intro compact"><div><p className="eyebrow">PERSISTENT WORKSPACE RECORD</p><h1>Research history</h1><p>Conversations are saved with their exact source links. Deleting source evidence also removes turns that cite it.</p></div><button className="button primary" onClick={newConversation}><Plus size={16}/> New conversation</button></div>{groupedTurns.length ? <div className="history-list">{groupedTurns.map((group) => <article className="history-item" key={group.id}><div className="history-icon"><MessageSquareText size={18}/></div><div className="history-main"><p className="eyebrow">{new Date(group.latest.created_at).toLocaleString()}</p><h2>{group.latest.question}</h2><p>{group.latest.answer || 'Evidence search · no generated answer saved'}</p><small>{group.items.reduce((sum, item) => sum + item.citation_ids.length, 0)} linked source references</small></div><div className="history-actions"><button className="button secondary" onClick={() => resumeConversation(group.latest)}>Open conversation</button><button className="icon-button danger" aria-label="Delete conversation" onClick={() => void deleteConversation(group.id)}><Trash2 size={16}/></button></div></article>)}</div> : <div className="library-empty small-empty"><History size={24}/><h2>Your research history will appear here</h2><p>Ask a question in the research assistant to save your first conversation.</p></div>}</section>}
 
-        {page === 'engine' && <ScientificEngineStatus />}
+        {page === 'engine' && caps?.claim_graph && <Suspense fallback={<p>Loading your claim graph…</p>}>
+          <ClaimGraph key={workspace} workspace={workspace} papers={papers} api={api}
+            inspect={(id) => { go('assistant'); void openStoredCitation(id); }}/>
+        </Suspense>}
+        {page === 'engine' && !caps?.claim_graph && <ScientificEngineStatus />}
         {page === 'settings' && <section className="settings-page"><div className="page-intro compact"><div><p className="eyebrow">PREFERENCES</p><h1>Workspace settings</h1><p>Manage this workspace and your secure session.</p></div></div><div className="settings-panel"><div className="setting-row"><span><b>Current workspace</b><small>{activeWorkspace?.title || 'No workspace selected'}</small></span><button className="button secondary" onClick={() => setCreateWorkspaceOpen(true)}>Create workspace</button></div><div className="setting-row"><span><b>Appearance</b><small>Saved as a preference for this workspace</small></span><button className="button secondary" onClick={() => void changeTheme()}>{dark ? <Sun size={15}/> : <Moon size={15}/>} Switch to {dark ? 'light' : 'dark'} theme</button></div><div className="setting-row"><span><b>External research processing</b><small>Gemini access: {aiAvailable ? 'eligible for this signed-in session' : 'unavailable for this session'}. Each request still requires explicit consent.</small></span><ShieldCheck size={18}/></div><div className="setting-row"><span><b>Sign out</b><small>End this browser session and return to sign in.</small></span><button className="button secondary" onClick={() => void signOut()}><LogOut size={15}/> Sign out</button></div></div></section>}
       </div></div>
     </main>

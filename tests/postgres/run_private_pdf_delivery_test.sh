@@ -81,5 +81,6 @@ installed=$("${pg[@]}" -Atf /rpn-sql/checks/cloud_workspace_vectors.sql)
     -f /rpn-tests/cloud_groq_minute.sql >/dev/null
 "${pg[@]}" -f /rpn-sql/proposals/202612030024_cloud_document_embeddings.sql \
     -f /rpn-sql/proposals/202612030025_cloud_numerical_records.sql \
+    -f /rpn-sql/proposals/202612030026_cloud_claim_graph.sql \
     -f /rpn-tests/cloud_document_embeddings.sql >/dev/null
 printf 'Private PDF database acceptance passed.\n'

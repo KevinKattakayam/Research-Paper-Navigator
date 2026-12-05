@@ -27,7 +27,7 @@ def main():
     for model in MODELS:
         completion = {"id": "fixture-completion", "created": 1, "model": model, "object": "chat.completion",
                       "choices": [{"index": 0, "finish_reason": "stop", "message": {
-                          "role": "assistant", "content": json.dumps({"answer": "23 °C [S1]"}),
+                          "role": "assistant", "content": json.dumps({"blocks": [{"text": "23 °C", "source_labels": ["S1"]}]}),
                       }}]}
         sent = []
 

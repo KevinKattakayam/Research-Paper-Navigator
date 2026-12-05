@@ -153,6 +153,8 @@ Groq staging displays the effective application request and token allowance, the
 
 Staging now supports saved numerical verification over exact PDF values, including unit conversions, relative changes and ratios. Research answers and evidence reports export human-readable references and supporting passages. Evidence reports also support JSON, HTML, CSV, BibTeX and RIS. Missing bibliographic fields remain blank or explicitly unavailable. The document-level Cloudflare BGE integration requires a separately approved Free account and separate consent before it appears in the workspace. See the [provider setup](docs/GEMINI_REGION_AND_PROVIDER_RUNBOOK.md#cloudflare-document-index) and [release validation](docs/VALIDATION_LOG.md).
 
+The scientific claim workflow extracts verbatim candidates from selected PDFs, saves source-linked claims and append-only reviews, and compares disclosed study context with the original scientific compatibility engine. The evidence graph records researcher-assessed links separately from computed compatibility and numerical differences.
+
 [Security audit](docs/SECURITY_AUDIT.md) · [Repository privacy audit](docs/REPOSITORY_PRIVACY_AUDIT.md)
 
 ## Remaining release work
