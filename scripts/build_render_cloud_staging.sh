@@ -4,6 +4,10 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 wheels=$(realpath "${1:?Pass the reviewed PDFium and Pillow wheel directory}")
 profile=${2:-fixture}
+groq_wheels=${3:-}
+if [[ -n "$groq_wheels" ]]; then
+    groq_wheels=$(realpath "$groq_wheels")
+fi
 if [[ "$profile" != fixture && "$profile" != qualified && "$profile" != qualified-gemini ]]; then
     printf '%s\n' 'Choose fixture, qualified, or qualified-gemini.' >&2
     exit 2
@@ -28,6 +32,12 @@ CHECKSUMS
 )
 cd "$root"
 cp navigator/{__init__,cloud_account,cloud_auth,cloud_discovery,cloud_errors,cloud_gemini,cloud_groq,cloud_research,cloud_ingestion,cloud_pdf_storage,cloud_web,cloud_workspaces}.py "$context/navigator/"
+cp navigator/cloud_groq_sdk.py "$context/navigator/"
+if [[ -n "$groq_wheels" ]]; then
+    mkdir "$context/groq-wheels"
+    cp "$groq_wheels"/*.whl "$context/groq-wheels/"
+    cp requirements-groq.lock "$context/"
+fi
 cp navigator/{discovery,discovery_http,evidence_text,gemini_provider,impact_schema,literature_schema,pdf_confinement,pdf_types}.py "$context/navigator/"
 cp navigator/{private_pdf_delivery,providers,render_cloud_staging,report_schema,retrieval,store,workflow_schema}.py "$context/navigator/"
 cp navigator/{admin,answers,auth,claims,comparisons,impact,numerical,orchestration,render_demo,reports,reproducibility,research_provider,workspace_app}.py "$context/navigator/"
@@ -50,9 +60,16 @@ COPY navigator navigator
 COPY evaluation evaluation
 RUN python -c 'import importlib.util; import navigator.render_cloud_staging, navigator.render_demo; assert importlib.util.find_spec("pymupdf") is None'
 RUN python -c 'from pathlib import Path; from tempfile import TemporaryDirectory; from navigator.render_demo import load_snapshot; from navigator.store import Corpus; path = TemporaryDirectory(); db = Path(path.name) / "guest.sqlite3"; load_snapshot(Path("/guest-snapshot"), db); Corpus(db).ready()'
-USER 10001:10001
-EXPOSE 10000
 DOCKER
+if [[ -n "$groq_wheels" ]]; then
+    cat >> "$context/Dockerfile" <<'DOCKER'
+COPY groq-wheels /groq-wheels
+COPY requirements-groq.lock /groq-wheels/
+RUN pip install --no-deps --require-hashes --no-index --no-cache-dir --find-links /groq-wheels -r /groq-wheels/requirements-groq.lock \
+    && pip check && python -c 'import navigator.cloud_groq_sdk' && rm -r /groq-wheels
+DOCKER
+fi
+printf '%s\n' 'USER 10001:10001' 'EXPOSE 10000' >> "$context/Dockerfile"
 case "$profile" in
     fixture)
         printf '%s\n' 'CMD ["python", "-c", "import os; os.environ.update(RPN_CLOUD_GEMINI_FREE_CONFIRMED=\"0\",RPN_CLOUD_GROQ_FREE_CONFIRMED=\"0\"); from navigator.render_cloud_staging import main; main()"]'

@@ -753,8 +753,27 @@ def test_broad_paper_objective_question_uses_document_level_search_terms():
         )
     assert response.status_code == 200
     assert response.json()["evidence"][0]["quote"] == passage.quote
-    assert calls[0].startswith("abstract OR introduction")
-    assert calls[-1] == "can u explain what is the main motive behind this paper"
+    assert calls[0] == "can u explain what is the main motive behind this paper"
+    assert calls[-1].startswith("abstract OR introduction")
+
+
+def test_selected_comparison_preserves_specific_matches_and_adds_section_evidence():
+    from navigator.cloud_web import rank_selected_evidence
+    from navigator.cloud_workspaces import SearchCitation
+
+    def passage(paper, number, section, kind="text"):
+        return SearchCitation(id=paper * 64 + f".100.{number}", paper_id=paper * 64, page=1,
+                              bbox=(1, 2, 3, 4), section=section, kind=kind, quote=f"Fixture passage {number}.",
+                              provenance="server_verified", document_id=UUID(int=ord(paper)))
+
+    direct = [passage("a", number, "Results") for number in range(1, 9)]
+    other_background = passage("b", 1, "Introduction")
+    other_heading = passage("b", 2, "Results", "heading")
+    other_results = passage("b", 3, "Results")
+    ranked = rank_selected_evidence("Compare the reported outcomes", direct,
+                                    [other_background, other_heading, other_results, direct[0]],
+                                    "result OR results OR outcome")
+    assert ranked == [direct[0], other_results, *direct[1:7]]
 
 
 def test_all_user_provider_mode_still_requires_an_authenticated_session():
@@ -806,9 +825,15 @@ def test_workspace_conversation_followup_and_history_are_scoped():
                              quote="Observed signal was 21.", provenance="server_verified", document_id=PAPER)
     workspaces, pdfs = Workspaces(), Pdfs()
     workspaces.create("owner-token", "Research")
-    workspaces.search_selected_evidence = lambda *args: [passage]
     thread = str(UUID(int=33))
-    history, questions = [], []
+    history, questions, searches = [], [], []
+
+    def search(token, workspace, query, document_ids):
+        assert token == "owner-token" and workspace == WORKSPACE and document_ids == [PAPER]
+        searches.append(query)
+        return [passage] if query == "What was measured?" else []
+
+    workspaces.search_selected_evidence = search
 
     def conversation(operation, actor, workspace, **fields):
         assert actor.user == "owner-token" and workspace == WORKSPACE
@@ -840,6 +865,10 @@ def test_workspace_conversation_followup_and_history_are_scoped():
         next_turn = payload | {"query": "What was its value?", "thread_id": thread}
         assert client.post(f"{base}/research-assistant", json=next_turn, headers=headers).json()["thread_id"] == thread
         assert questions == ["What was measured?", "Prior questions in this conversation:\nWhat was measured?\nCurrent follow-up: What was its value?"]
+        assert searches == ["What was measured?", "What was its value?", "What was measured?"]
+        unrelated = next_turn | {"query": "Who funded the study?", "allow_external": False, "save_turn": False}
+        assert client.post(f"{base}/research-assistant", json=unrelated, headers=headers).json()["evidence"] == []
+        assert searches[-1] == "Who funded the study?" and len(searches) == 4
         sign_in(client, "b@example.test")
         assert client.get(f"{base}/research-history").status_code == 404
         login = sign_in(client)
