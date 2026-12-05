@@ -6,7 +6,7 @@ import re
 from types import SimpleNamespace
 from uuid import UUID
 
-from navigator.cloud_groq import CloudGroq, MODEL, MODELS
+from navigator.cloud_groq import CloudGroq, GROQ_MAX_RESERVATION, MODEL, MODELS
 from navigator.providers import ProviderFailure
 
 
@@ -25,7 +25,7 @@ def main():
 
     def reserve(actor, workspace, units):
         nonlocal used
-        if used or not 0 < units <= 4000:
+        if used or not 0 < units <= GROQ_MAX_RESERVATION:
             return False
         used = True
         return True

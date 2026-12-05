@@ -15,13 +15,14 @@ type Citation = { id: string; paper_id: string; document_id: string | null; page
 type Turn = { id?: string; thread_id: string; question: string; answer: string; citation_ids: string[]; created_at: string };
 type Job = { document: string; state: string; attempts?: number };
 type ResearchProvider = 'gemini' | 'groq';
+type ResearchBudget = { reason: string | null; retry_at: string | null; reset_at: string; requests_remaining: number; tokens_remaining: number; minute_tokens_remaining: number };
 type Capabilities = { discovery: boolean; lexical: boolean; ingestion: boolean; pdf_upload: null | { max_bytes: number; max_pages: number; approved_files_only: boolean }; citation_preview: boolean; gemini: boolean; research_ai?: { provider: ResearchProvider; status: string; embeddings: boolean }; gemini_status?: 'available' | 'sign_in_required' | 'provider_not_configured' | 'provider_key_missing' | 'free_tier_not_confirmed' | 'tester_allowlist_not_configured' | 'account_not_eligible'; pdf_reader: boolean; research_desk: boolean; saved_reports: boolean; research_conversations: boolean; paper_library: boolean; account_entry: boolean };
 type Report = { id: string; title: string; query: string; source_count: number; created_at: string };
 type UploadTask = { id: string; name: string; size: number; progress: number; file?: File; status: 'queued' | 'uploading' | 'processing' | 'ready' | 'failed'; documentId?: string; error?: string };
 type PageKey = 'overview' | 'library' | 'assistant' | 'discovery' | 'reproducibility' | 'numbers' | 'reports' | 'history' | 'engine' | 'settings';
 
 const researchErrorCopy: Record<string, string> = {
-  budget_exhausted: 'The workspace request allowance or cooldown was reached. Try again later.',
+  budget_exhausted: 'The application’s research allowance was reached.',
   provider_rate_or_quota: 'The provider reported a rate or quota limit. Check provider API usage before retrying.',
   provider_authentication: 'The provider rejected the server credential. Contact the workspace operator.',
   provider_permission: 'The provider denied access. The operator should check API key restrictions and project eligibility.',
@@ -47,6 +48,22 @@ const researchErrorCopy: Record<string, string> = {
   insufficient_evidence: 'No eligible passages were available for generation. Check that the selected papers are ready.',
   provider_error: 'The request could not be completed. Report the diagnostic code to the operator.',
 };
+
+const budgetReasons: Record<string, string> = {
+  account_daily_requests: 'Your account reached its daily request limit.',
+  workspace_daily_requests: 'This workspace reached its daily request limit.',
+  service_daily_requests: 'Staging reached its daily request limit.',
+  account_daily_tokens: 'Your account has insufficient tokens for this request.',
+  service_daily_tokens: 'Staging has insufficient tokens for this request.',
+  rolling_minute_requests: 'The staging request cooldown is active.',
+  rolling_minute_tokens: 'Staging has insufficient tokens in the current minute.',
+  request_in_progress: 'Your account already has a request in progress.',
+  reservation_too_large: 'This request exceeded its reservation limit.',
+};
+
+function budgetTime(value: string) {
+  return new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit', timeZoneName: 'short' }).format(new Date(value));
+}
 
 function researchStatusCopy(status: string | undefined) {
   if (status === 'account_not_eligible') return 'This account is not enabled for the controlled provider trial.';
@@ -138,6 +155,8 @@ function App() {
   const providerName = provider === 'groq' ? 'Groq' : 'Gemini';
   const providerStatus = caps?.research_ai?.status ?? caps?.gemini_status;
   const aiAvailable = providerStatus === 'available' || (!caps?.research_ai && Boolean(caps?.gemini));
+  const [budget, setBudget] = useState<ResearchBudget | null>(null);
+  const budgetBlocked = Boolean(provider === 'groq' && budget?.reason && budget.retry_at);
   const semanticAvailable = caps?.research_ai?.embeddings ?? Boolean(caps?.gemini);
   const externalConsent = consentedProvider === provider;
   const [assistantMode, setAssistantMode] = useState<'assistant' | 'evidence'>('assistant');
@@ -183,6 +202,28 @@ function App() {
     if (!response.ok) throw new Error(data?.error || data?.detail || `Request failed (${response.status})`);
     return data as T;
   }, [csrf]);
+
+  useEffect(() => {
+    setBudget(null);
+    if (!workspace || provider !== 'groq' || !aiAvailable) return;
+    let active = true;
+    void api<ResearchBudget>(`/api/cloud/workspaces/${workspace}/research-budget`).then(value => {
+      if (active) setBudget(value);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [api, aiAvailable, provider, workspace]);
+
+  useEffect(() => {
+    if (!workspace || !budget?.retry_at || provider !== 'groq') return;
+    let active = true;
+    const delay = Math.max(1000, Date.parse(budget.retry_at) - Date.now() + 250);
+    const timer = window.setTimeout(() => {
+      void api<ResearchBudget>(`/api/cloud/workspaces/${workspace}/research-budget`).then(value => {
+        if (active) setBudget(value);
+      }).catch(() => { if (active) setBudget(null); });
+    }, delay);
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [api, budget, provider, workspace]);
 
   const loadCore = useCallback(async (workspaceId: string, currentCaps = caps) => {
     if (!workspaceId) return;
@@ -327,6 +368,7 @@ function App() {
   const askResearch = async (event: React.FormEvent, mode: 'assistant' | 'evidence' = 'assistant') => {
     event.preventDefault(); if (!query.trim() || !workspace || askInFlight.current) return;
     if (mode === 'assistant' && !aiAvailable) { setError(researchStatusCopy(providerStatus)); return; }
+    if (mode === 'assistant' && budgetBlocked) return;
     if (mode === 'assistant' && !externalConsent) { setError(`Review the disclosure and consent before asking ${providerName}.`); return; }
     askInFlight.current = true;
     setBusy(true); setError(''); setCitations([]); setAnswerState('Retrieving source passages…');
@@ -341,6 +383,10 @@ function App() {
       // The durable record is now authoritative; clear the optimistic question before
       // fetching saved history so the same turn is never shown twice during the fetch.
       setPendingQuestion('');
+      if (result.budget?.retry_at) setBudget(result.budget);
+      else if (mode === 'assistant' && provider === 'groq') {
+        void api<ResearchBudget>(`/api/cloud/workspaces/${workspace}/research-budget`).then(setBudget).catch(() => {});
+      }
       const evidence = (result.evidence || []) as Citation[];
       const currentThread = result.thread_id || thread;
       if (currentThread) setThread(currentThread);
@@ -351,8 +397,10 @@ function App() {
       } else if (mode === 'assistant') {
         const stage = result.ai_stage === 'query_embedding' ? 'Query embedding' : `${providerName} answer`;
         const diagnostic = Object.hasOwn(researchErrorCopy, result.ai_state) ? result.ai_state : 'provider_error';
-        setAnswerState(`${stage} · ${researchErrorCopy[diagnostic]} [${diagnostic}]`);
+        setAnswerState(`${stage} · ${budgetReasons[result.budget?.reason] || researchErrorCopy[diagnostic]} [${diagnostic}]`);
         setQuery(question);
+        setCitations([]);
+        return;
       } else {
         setAnswerState(evidence.length
           ? 'Evidence search only · No external provider was contacted. Review candidate passages before drawing a conclusion.'
@@ -504,13 +552,18 @@ function App() {
                     {!aiAvailable && <span className="provider-explanation" role="status">{researchStatusCopy(providerStatus)}</span>}
                   </div>
                   {aiAvailable && assistantMode === 'assistant'
-                    ? <button className="button primary" type="submit" disabled={!query.trim() || busy || !externalConsent || !selectedDocs.length}>
+                    ? <button className="button primary" type="submit" disabled={!query.trim() || busy || budgetBlocked || !externalConsent || !selectedDocs.length}>
                         <Send size={14}/> Ask {providerName}
                       </button>
                     : <button className="button secondary" type="submit" disabled={!query.trim() || busy}>
                         <Search size={14}/> Search evidence
                       </button>}
                 </div>
+                {aiAvailable && provider === 'groq' && assistantMode === 'assistant' && budget && <p className="privacy-warning" role="status">
+                  {budget.requests_remaining} requests and {budget.tokens_remaining.toLocaleString()} tokens remaining today.
+                  {' '}Resets {budgetTime(budget.reset_at)}.
+                  {budget.reason && budget.retry_at && <> {budgetReasons[budget.reason] || researchErrorCopy.budget_exhausted} Try again at {budgetTime(budget.retry_at)}.</>}
+                </p>}
                 {aiAvailable && assistantMode === 'assistant' && <p className="privacy-warning">
                   {providerName} receives selected verified passages, the question, and recent conversation questions.
                   Use only public, non-confidential content you are authorized to share.{' '}

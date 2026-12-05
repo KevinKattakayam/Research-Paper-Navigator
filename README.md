@@ -149,6 +149,8 @@ The PostgreSQL script uses a disposable local Docker database and a cached `post
 
 The hosted research desk preserves direct keyword matches when it expands document-level questions. It uses stored section headings for expansion and surfaces evidence from multiple represented papers on comparative questions. Ranking keeps exact source and PDF coordinates. Saved conversations can retrieve related evidence from a prior question under the current source selection.
 
+Groq staging displays the effective application request and token allowance, the reset time, and the cause of a temporary block. Verified provider token totals reconcile the daily reservation. Relevant neighboring passages now retain their own exact citations, and headings and bibliography are filtered from ordinary research answers.
+
 [Security audit](docs/SECURITY_AUDIT.md) · [Repository privacy audit](docs/REPOSITORY_PRIVACY_AUDIT.md)
 
 ## Remaining release work

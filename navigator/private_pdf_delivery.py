@@ -113,13 +113,32 @@ class PrivatePdfRepository(SupabaseProject):
         return active
 
     def reserve_cloud_ai(self, actor, workspace, units):
-        result = self._server_rpc("rpn_reserve_cloud_ai", {
+        result = self._server_rpc("rpn_reserve_gemini_ai", {
             "actor_id": str(actor.user_id), "actor_session": str(actor.session_id),
             "corpus_id": str(workspace), "units": units,
         })
         if type(result) is not bool:
             raise DeliveryUnavailable()
         return result
+
+    def groq_budget(self, actor, workspace, units=None):
+        result = self._server_rpc("rpn_groq_budget", {
+            "actor_id": str(actor.user_id), "actor_session": str(actor.session_id),
+            "corpus_id": str(workspace), "units": units,
+        })
+        if not isinstance(result, dict) or "reason" not in result:
+            raise DeliveryUnavailable()
+        return result
+
+    def settle_groq_budget(self, actor, workspace, reservation, usage):
+        prompt, completion, reasoning = usage if usage is not None else (None, None, None)
+        result = self._server_rpc("rpn_settle_groq_budget", {
+            "actor_id": str(actor.user_id), "actor_session": str(actor.session_id),
+            "corpus_id": str(workspace), "reservation_id": reservation,
+            "prompt_units": prompt, "completion_units": completion, "reasoning_units": reasoning,
+        })
+        if result is not True:
+            raise DeliveryUnavailable()
 
     def research_conversation(self, operation, actor, workspace, **params):
         function = {
