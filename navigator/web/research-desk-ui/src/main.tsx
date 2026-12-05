@@ -711,7 +711,7 @@ function App() {
           <ClaimGraph key={workspace} workspace={workspace} papers={papers} api={api}
             inspect={(id) => { go('assistant'); void openStoredCitation(id); }}/>
         </Suspense>}
-        {page === 'engine' && !caps?.claim_graph && <ScientificEngineStatus />}
+        {page === 'engine' && <ScientificEngineStatus caps={caps} />}
         {page === 'settings' && <section className="settings-page"><div className="page-intro compact"><div><p className="eyebrow">PREFERENCES</p><h1>Workspace settings</h1><p>Manage this workspace and your secure session.</p></div></div><div className="settings-panel"><div className="setting-row"><span><b>Current workspace</b><small>{activeWorkspace?.title || 'No workspace selected'}</small></span><button className="button secondary" onClick={() => setCreateWorkspaceOpen(true)}>Create workspace</button></div><div className="setting-row"><span><b>Appearance</b><small>Saved as a preference for this workspace</small></span><button className="button secondary" onClick={() => void changeTheme()}>{dark ? <Sun size={15}/> : <Moon size={15}/>} Switch to {dark ? 'light' : 'dark'} theme</button></div><div className="setting-row"><span><b>External research processing</b><small>Gemini access: {aiAvailable ? 'eligible for this signed-in session' : 'unavailable for this session'}. Each request still requires explicit consent.</small></span><ShieldCheck size={18}/></div><div className="setting-row"><span><b>Sign out</b><small>End this browser session and return to sign in.</small></span><button className="button secondary" onClick={() => void signOut()}><LogOut size={15}/> Sign out</button></div></div></section>}
       </div></div>
     </main>
@@ -722,10 +722,37 @@ function App() {
   </div>;
 }
 
-function ScientificEngineStatus() {
-  const available = ['Private workspace and membership-scoped document library', 'Confined PDF ingestion and original-page preview', 'Workspace-scoped evidence retrieval with lexical, dense, hybrid, and adaptive routes', 'Consent-gated Gemini answers and external passage embeddings for eligible sessions', 'Crossref and arXiv discovery with explicit provider consent', 'Source-based study reporting comparison', 'Deterministic written-number inspection', 'Saved evidence queries with Markdown and JSON export'];
-  const pending = ['Scientific claim extraction and review graph', 'Context-aware contradiction assessment', 'Research gaps and counterexample screening', 'Full reproducibility rubric and researcher review history', 'Typed scientific calculations and dependency invalidation', 'Multi-paper synthesis and conclusion stress testing', 'Experiment plans and systematic literature reviews', 'Durable scientific workflow orchestration', 'Versioned reports and all original export formats'];
-  return <section className="engine-page"><div className="page-intro compact"><div><p className="eyebrow">IMPLEMENTATION TRANSPARENCY</p><h1>Scientific engine</h1><p>Hosted controls are shown only where authenticated workspace APIs support real operations. Local engine availability does not mean the feature is enabled in this cloud workspace.</p></div></div><div className="engine-status-grid"><section className="engine-status-card"><div className="engine-status-heading"><span className="status-dot ready"/><div><h2>Available in this cloud workspace</h2><p>Integrated with the current authenticated API surface.</p></div></div><ul>{available.map((item) => <li key={item}>{item}</li>)}</ul></section><section className="engine-status-card pending"><div className="engine-status-heading"><span className="status-dot pending"/><div><h2>Cloud integration still pending</h2><p>These original modules do not yet have workspace-isolated hosted APIs.</p></div></div><ul>{pending.map((item) => <li key={item}>{item}</li>)}</ul><a href="https://github.com/KevinKattakayam/Research-Paper-Navigator/blob/main/docs/HOSTED_RESEARCH_IMPLEMENTATION_MAP.md" target="_blank" rel="noopener noreferrer">Review the feature-to-cloud implementation map <ArrowRight size={14}/></a></section></div><p className="engine-honesty"><ShieldCheck size={16}/> No offline capability is presented here as a hosted feature without an authenticated cloud API.</p></section>;
+function ScientificEngineStatus({ caps }: { caps: Capabilities | null }) {
+  const available = [
+    'Private workspace and membership-scoped paper library',
+    'Confined PDF ingestion, durable processing, and original-page citation previews',
+    'Workspace-scoped lexical retrieval and persistent research conversations',
+    (caps?.research_ai?.provider === 'groq' ? 'Groq GPT-OSS' : 'Gemini') + ' research answers when session eligibility, quota, and consent permit',
+    caps?.document_embeddings
+      ? 'Cloudflare BGE indexing and dense, hybrid, and adaptive retrieval for indexed selected papers with separate consent'
+      : 'Semantic retrieval is unavailable until an eligible external embedding provider is configured and consented',
+    'Crossref and arXiv metadata search with explicit provider consent',
+    'Source-based study-reporting comparison with exact quotations',
+    ...(caps?.numerical_records ? ['Typed point-value checks and unit conversions resolved against exact stored passages'] : []),
+    ...(caps?.claim_graph ? [
+      'Extractive claims linked to exact PDF passages, with append-only researcher reviews',
+      'Disclosed-context comparison and researcher-labeled claim relationships',
+      'Keyword search for possible counterevidence in selected workspace papers; matches are not verified contradictions',
+    ] : []),
+    'Saved evidence reports with human-readable references and source navigation',
+  ];
+  const pending = [
+    'Automatic contradiction classification across claims',
+    'Persistent research-gap hypotheses with challenge searches and review history',
+    'Full reproducibility scoring rubric and researcher revision history',
+    'Multi-paper synthesis beyond source-reporting comparison',
+    'Conclusion stress testing and evidence-lane review',
+    'Cited experiment plans with editable revisions and validation',
+    'Systematic literature-review protocols, screening, and extraction',
+    'Durable research workflow checkpoints, approvals, and resume',
+    'Versioned comprehensive reports and all original export formats',
+  ];
+  return <section className="engine-page"><div className="page-intro compact"><div><p className="eyebrow">IMPLEMENTATION TRANSPARENCY</p><h1>Scientific engine status</h1><p>Available tools reflect authenticated operations in this workspace. Automated interpretations, missing evidence, and candidate counterexamples keep their stated limits.</p></div></div><div className="engine-status-grid"><section className="engine-status-card"><div className="engine-status-heading"><span className="status-dot ready"/><div><h2>Available in this cloud workspace</h2><p>Connected to authenticated, workspace-scoped APIs.</p></div></div><ul>{available.map((item) => <li key={item}>{item}</li>)}</ul></section><section className="engine-status-card pending"><div className="engine-status-heading"><span className="status-dot pending"/><div><h2>Still being integrated</h2><p>These broader original modules do not yet have complete hosted workflows.</p></div></div><ul>{pending.map((item) => <li key={item}>{item}</li>)}</ul><a href="https://github.com/KevinKattakayam/Research-Paper-Navigator/blob/main/docs/HOSTED_RESEARCH_IMPLEMENTATION_MAP.md" target="_blank" rel="noopener noreferrer">Review the feature-to-cloud implementation map <ArrowRight size={14}/></a></section></div><p className="engine-honesty"><ShieldCheck size={16}/> Local-only capabilities are not described as available cloud operations.</p></section>;
 }
 
 function openPaper(paper: Paper, setPaper: (paper: Paper) => void, setPage: (page: number) => void, go: (key: PageKey) => void) { setPaper(paper); setPage(1); go('library'); }
