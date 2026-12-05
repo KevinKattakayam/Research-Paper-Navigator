@@ -1124,6 +1124,57 @@ def test_index_status_requires_rebuild_when_existing_vectors_contain_repeated_he
         assert "inconsistent with searchable vectors" in response.json()["detail"]
 
 
+def test_index_status_accepts_exact_filtered_index_with_excluded_page_decorations():
+    """Filtered furniture may remain in the source manifest without making vectors stale."""
+    from navigator.cloud_workspaces import ResearchPaper, SearchCitation
+
+    paper_id = "c" * 64
+    rows = []
+    for page in range(1, 7):
+        for ordinal in range(1, 4):
+            rows.append(SearchCitation(
+                id=f"{paper_id}.{page}.{ordinal}", paper_id=paper_id, page=page,
+                bbox=(40, 8 + ordinal * 10, 500, 16 + ordinal * 10), section="Header", kind="text",
+                quote="SentireCache · Journal of Reliable Systems", provenance="server_verified", document_id=PAPER,
+            ))
+        rows.append(SearchCitation(
+            id=f"{paper_id}.{page}.4", paper_id=paper_id, page=page,
+            bbox=(40, 150, 500, 190), section="Results", kind="text",
+            quote=f"The cache protocol reduced measured replay latency by {page} percent.",
+            provenance="server_verified", document_id=PAPER,
+        ))
+    furniture = {row.id for row in rows if row.section == "Header"}
+    indexed_ids = [row.id for row in rows if row.id not in furniture]
+    sources = [{"id": row.id, "text": row.quote} for row in rows]
+    pdfs, workspaces = Pdfs(), Workspaces()
+    pdfs.bge_call = lambda _actor, _workspace, operation, **_params: (
+        ({"indexed": 6, "indexed_ids": indexed_ids, "started_at": "2026-12-05T08:00:00Z",
+          "sources": sources} if operation == "sources" else 6 if operation == "index_state" else None)
+    )
+    workspaces.research_papers = lambda *_args: [ResearchPaper(
+        id=paper_id, title="Study", authors=None, filename="study.pdf", doi=None, document_id=PAPER,
+        page_count=6, provenance="server_verified", created_at="2026-12-05T08:00:00Z",
+    )]
+    workspaces.reporting_sources = lambda *_args: rows
+    app = create_cloud_app(Auth(), workspaces, pdfs, origin=ORIGIN, lexical_enabled=True,
+                           research_desk=True, research_provider=SimpleNamespace(), research_provider_name="groq",
+                           document_embedder=SimpleNamespace())
+    path = f"/api/cloud/workspaces/{WORKSPACE}/pdfs/{PAPER}/semantic-index"
+    with TestClient(app, base_url=ORIGIN) as client:
+        sign_in(client)
+        status = client.get(path)
+    assert status.status_code == 200
+    body = status.json()
+    assert body["status"] == "indexed"
+    assert body["indexed_chunks"] == body["candidate_chunks"] == 6
+    assert body["searchable_indexed_chunks"] == body["manifest_indexed_chunks"] == 6
+    assert body["coverage_percent"] == 100
+    assert body["excluded_page_furniture"] == 18
+    assert body["stale_indexed_chunks"] == 0
+    assert body["reindex_required"] is False
+    assert body["counts_consistent"] is True
+
+
 def test_claim_challenge_search_uses_selected_verified_workspace_papers():
     from navigator.cloud_workspaces import ResearchPaper, SearchCitation
 
