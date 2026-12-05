@@ -18,6 +18,7 @@ const contextFields = [
   ['research_question', 'Research question'], ['dataset', 'Dataset'], ['population', 'Population'],
   ['method', 'Method'], ['protocol', 'Protocol'], ['metric', 'Metric'],
   ['metric_definition', 'Metric definition'], ['unit', 'Unit'], ['numerical_result', 'Reported value'],
+  ['limitation', 'Reported limitation'], ['future_work', 'Proposed future work'],
 ];
 const relationships = ['supports', 'contradicts', 'qualifies', 'extends', 'replicates',
   'partially_supports', 'not_comparable', 'insufficient_evidence'];

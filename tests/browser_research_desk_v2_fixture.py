@@ -64,6 +64,7 @@ def run(screenshots: Path):
     uploaded = []
     calculations = []
     claim_nodes = []
+    gap_records = []
     semantic_indexes = {}
     history = [{"id": "00000000-0000-0000-0000-000000000020", "thread_id": "00000000-0000-0000-0000-000000000021", "question": "Which studies reported calibration drift?", "answer": "The selected papers report different forms of calibration drift. This interpretation needs human review.", "citation_ids": ["a" * 64 + ".1.1"], "created_at": "2026-12-03T12:00:00Z"}]
     browser_errors = []
@@ -89,7 +90,7 @@ def run(screenshots: Path):
         if path == "/api/cloud/session":
             return response(route, {"csrf": "fixture-csrf"})
         if path == "/api/cloud/capabilities":
-            return response(route, {"discovery": True, "lexical": True, "ingestion": True, "pdf_upload": {"max_bytes": 10485760, "max_pages": 24, "approved_files_only": False}, "citation_preview": True, "gemini": provider == "gemini", "research_ai": {"provider": provider, "status": "available", "embeddings": provider == "gemini"}, "document_embeddings": "cloudflare" if provider == "groq" else None, "pdf_reader": True, "research_desk": True, "saved_reports": True, "research_conversations": True, "paper_library": True, "account_entry": True, "numerical_records": True, "claim_graph": True})
+            return response(route, {"discovery": True, "lexical": True, "ingestion": True, "pdf_upload": {"max_bytes": 10485760, "max_pages": 24, "approved_files_only": False}, "citation_preview": True, "gemini": provider == "gemini", "research_ai": {"provider": provider, "status": "available", "embeddings": provider == "gemini"}, "document_embeddings": "cloudflare" if provider == "groq" else None, "pdf_reader": True, "research_desk": True, "saved_reports": True, "research_conversations": True, "paper_library": True, "account_entry": True, "numerical_records": True, "claim_graph": True, "research_gaps": True})
         if path == "/api/cloud/workspaces":
             return response(route, [{"id": WORKSPACE, "title": "Reproducibility project", "theme": "light", "created_at": "2026-12-01T12:00:00Z"}, {"id": WORKSPACE_B, "title": "Private field project", "theme": "light", "created_at": "2026-12-01T12:01:00Z"}])
         alt_workspace = WORKSPACE_B in path
@@ -193,6 +194,22 @@ def run(screenshots: Path):
                 "page": 1, "section": "Results", "statement": "The calibration error increased by 4.2% under the high-humidity condition."}]})
         if path.endswith("/claim-graph") and method == "GET":
             return response(route, {"claims": claim_nodes, "edges": []})
+        if path.endswith("/research-gaps") and method == "GET":
+            return response(route, gap_records)
+        if path.endswith("/research-gaps") and method == "POST":
+            gap_records.append({"id": "00000000-0000-0000-0000-000000000060", "claim_id": data["claim_id"],
+                "citation_id": citation_id, "scope": data["paper_ids"],
+                "proposal": {"hypothesis": "The reported limitation may remain open within these selected papers.",
+                    "reported_wording": "one dataset", "research_question": "Which studies address this limitation?",
+                    "uncertainty": "A bounded search cannot establish global novelty.",
+                    "missing_information": ["setting"],
+                    "search_plan": [{"provider": "crossref", "query": "calibration external validation"}]},
+                "source": {"id": citation_id, "page": 1, "section": "Limitations",
+                    "quote": "The study was limited to one dataset."}, "reviews": []})
+            return response(route, {"id": gap_records[-1]["id"]}, 201)
+        if "/research-gaps/" in path and path.endswith("/reviews") and method == "POST":
+            gap_records[0]["reviews"].insert(0, data | {"created_at": "2026-12-03T12:00:00Z"})
+            return response(route, {}, 204)
         if path.endswith("/claim-graph") and method == "POST":
             assert data["citation_id"] == citation_id
             claim_nodes.append(data | {"id": "00000000-0000-0000-0000-000000000050", "paper_id": papers[0]["id"],
@@ -381,7 +398,7 @@ def run(screenshots: Path):
             expect(page.get_by_role("heading", name="Scientific claims")).to_be_visible()
             expect(page.get_by_role("heading", name="Scientific engine status")).to_be_visible()
             expect(page.get_by_text("Keyword search for possible counterevidence in selected workspace papers; matches are not verified contradictions", exact=True)).to_be_visible()
-            expect(page.get_by_text("Persistent research-gap hypotheses with challenge searches and review history", exact=True)).to_be_visible()
+            expect(page.get_by_text("Persistent cited research-gap hypotheses and append-only researcher reviews", exact=True)).to_be_visible()
             if width == 1440:
                 page.get_by_role("checkbox", name="Field study of calibration methods").check()
                 page.get_by_role("button", name="Extract from selected papers").click()
@@ -392,7 +409,23 @@ def run(screenshots: Path):
                 page.get_by_label("Review rationale").fill("The PDF reports the exact candidate statement.")
                 page.get_by_role("button", name="Save review").click()
                 expect(page.get_by_text("1 saved review", exact=True)).to_be_visible()
+                claim_nodes.append({"id": "00000000-0000-0000-0000-000000000061",
+                    "citation_id": citation_id, "paper_id": papers[0]["id"],
+                    "statement": "The study was limited to one dataset.",
+                    "context": {"limitation": "one dataset"}, "reviews": []})
             page.screenshot(path=str(screenshots / f"fixture-claims-{width}.png"), full_page=True)
+            if width == 390:
+                page.get_by_role("button", name="Open navigation").click()
+            page.get_by_role("button", name="Research gaps").click()
+            expect(page.get_by_role("heading", name="Research gaps")).to_be_visible()
+            if width == 1440:
+                page.get_by_label("Source claim").select_option("00000000-0000-0000-0000-000000000061")
+                page.get_by_role("button", name="Save gap hypothesis").click()
+                expect(page.get_by_text("The reported limitation may remain open within these selected papers.")).to_be_visible()
+                page.get_by_label("Review note").fill("Review external replications before acceptance.")
+                page.get_by_role("button", name="needs review", exact=True).click()
+                expect(page.get_by_text("Review saved.")).to_be_visible()
+                page.screenshot(path=str(screenshots / "fixture-research-gaps.png"), full_page=True)
             if width == 390:
                 page.get_by_role("button", name="Open navigation").click()
             page.get_by_role("button", name="Research history").click()

@@ -70,6 +70,15 @@ def _proposal(claim, value, citation):
     }
 
 
+def propose_from_source(claim, value, citation):
+    """Build a source-bounded gap proposal independently of Corpus storage.
+
+    Both SQLite and hosted workspace adapters use this deterministic algorithm.
+    The caller must verify the claim, exact quotation and source scope first.
+    """
+    return _proposal(claim, value, citation)
+
+
 def generate(corpus, scope):
     papers = sorted(set(scope))
     graph = get_graph(corpus, papers, None, 70, 0)
@@ -84,7 +93,7 @@ def generate(corpus, scope):
                            and evidence["role"] == "supporting_candidate" and item["exact_value"] in evidence["quotation"]), None)
             if source is None:
                 continue
-            hypothesis = _proposal(claim, item, source)
+            hypothesis = propose_from_source(claim, item, source)
             if hypothesis is not None:
                 identity = fingerprint(json.dumps([ALGORITHM, papers, claim["id"], item["passage_id"], item["kind"],
                                                    item["exact_value"]], ensure_ascii=False).encode())
