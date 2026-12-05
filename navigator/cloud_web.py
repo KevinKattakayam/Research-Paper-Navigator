@@ -29,7 +29,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from navigator.cloud_auth import OAUTH_PROVIDERS, OPAQUE_TOKEN, CloudAuthUnavailable, CloudSession, SupabaseAuth
 from navigator.cloud_discovery import CloudDiscovery
 from navigator.cloud_gemini import CloudGemini
-from navigator.cloud_groq import CloudGroq
+from navigator.cloud_groq import CloudGroq, MODEL as DEFAULT_GROQ_MODEL
 from navigator.cloud_research import allows_external_evidence
 from navigator.cloud_ingestion import (
     ConfinedExtractionFailed, process_ingestion_job, render_document_page, render_stored_citation,
@@ -114,10 +114,12 @@ def research_question_intent(query: str) -> str | None:
          "novel OR novelty OR contribution OR contributions OR propose OR abstract OR introduction OR \"related work\" OR discussion"),
         ("summary", ("summarize", "summarise", "summary", "motive", "motivation", "objective", "purpose", "aim", "goal", "about"),
          "abstract OR introduction OR objective OR purpose OR motivation OR aim OR rationale OR goal"),
-        ("methods", ("method", "methods", "methodology", "approach", "procedure", "design", "experiment"),
-         "method OR methods OR methodology OR approach OR procedure OR design OR experiment OR protocol"),
-        ("findings", ("finding", "findings", "result", "results", "outcome", "outcomes", "conclusion", "conclusions"),
-         "result OR results OR finding OR findings OR outcome OR outcomes OR conclusion OR conclusions"),
+        ("methods", ("method", "methods", "methodology", "approach", "procedure", "design", "experiment",
+                     "algorithm", "algorithms", "architecture", "dataset", "datasets", "reproducibility", "reproduce"),
+         'method OR methods OR methodology OR approach OR procedure OR design OR architecture OR algorithm OR dataset OR experiment OR protocol OR "data availability" OR "code availability"'),
+        ("findings", ("finding", "findings", "result", "results", "outcome", "outcomes", "conclusion", "conclusions",
+                      "compare", "compared", "comparison", "versus", "difference", "differences"),
+         "result OR results OR finding OR findings OR outcome OR outcomes OR comparison OR baseline OR conclusion"),
         ("limitations", ("limitation", "limitations", "weakness", "weaknesses", "caveat", "bias"),
          "limitation OR limitations OR weakness OR caveat OR bias OR constraint"),
         ("gaps", ("gap", "gaps", "future", "unanswered", "unaddressed", "remaining"),
@@ -128,6 +130,33 @@ def research_question_intent(query: str) -> str | None:
         if tokens.intersection(words) or (intent == "summary" and "paper" in tokens and tokens.intersection({"main", "explain", "describe"})):
             return query_text
     return None
+
+
+FOLLOW_UP_REFERENCE = re.compile(
+    r"\b(?:it|its|they|their|these|those|(?:that|this) (?:finding|method|result|value))\b"
+    r"|^\s*(?:and|what about|how about)\b", re.IGNORECASE,
+)
+COMPARE_QUESTIONS = re.compile(r"\b(?:compare|comparison|compared|versus|vs|differences?|similarities)\b", re.IGNORECASE)
+
+
+def rank_selected_evidence(query, direct, expanded, intent_query):
+    """Preserve direct matches and use stored headings to order expansion results."""
+    section_terms = set(re.findall(r"[a-z]+", (intent_query or "").lower())) - {"or"}
+    expanded = sorted(expanded, key=lambda row: (
+        not section_terms.intersection(re.findall(r"[a-z]+", (row.section or "").lower())),
+        row.kind == "heading",
+    ))
+    by_id = {}
+    for row in [*direct, *expanded]:
+        by_id.setdefault(row.id, row)
+    if COMPARE_QUESTIONS.search(query):
+        first_by_paper = {}
+        for row in by_id.values():
+            first_by_paper.setdefault(row.paper_id, row)
+        first_ids = {row.id for row in first_by_paper.values()}
+        return [*first_by_paper.values(),
+                *(row for identity, row in by_id.items() if identity not in first_ids)][:8]
+    return list(by_id.values())[:8]
 
 
 @dataclass(frozen=True)
@@ -590,14 +619,14 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                 raise HTTPException(422, "Enter a research question.")
             if (data.save_turn or data.thread_id is not None) and not conversations_enabled:
                 raise HTTPException(422, "Saved conversations are unavailable.")
-            previous = None
+            previous = []
             if data.thread_id is not None:
                 history = await conversation_call(request, workspace, "history")
                 previous_turns = [turn for turn in history if turn["thread_id"] == str(data.thread_id)]
                 if not previous_turns:
                     raise HTTPException(404, "Conversation not found.")
                 previous_turns.sort(key=lambda turn: (turn.get("created_at", ""), turn.get("id", "")))
-                previous = "\n".join(turn["question"] for turn in previous_turns[-4:])
+                previous = [turn["question"] for turn in previous_turns[-4:]]
             if data.allow_external:
                 status = research_provider_status(request)
                 if status == "sign_in_required":
@@ -637,31 +666,39 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
 
         async def answer_research_question(request, workspace, data, previous):
             external = data.allow_external and can_use_research_provider(request)
-            question = f"Prior questions in this conversation:\n{previous}\nCurrent follow-up: {data.query}" if previous else data.query
-            if len(question.encode()) > 1200:
-                question = data.query
+            question = data.query
+            if previous:
+                suffix = f"\nCurrent follow-up: {data.query}"
+                fitting = []
+                for prior in reversed(previous):
+                    context = "\n".join([prior, *fitting])
+                    candidate = f"Prior questions in this conversation:\n{context}{suffix}"
+                    if len(candidate.encode()) > 1200:
+                        break
+                    fitting.insert(0, prior)
+                    question = candidate
             if external and not data.document_ids:
                 raise HTTPException(422, f"Select the papers whose non-confidential excerpts may be sent to {provider_label}.")
             if data.document_ids:
                 if not research_desk:
                     raise HTTPException(422, "Source selection is unavailable.")
-                lexical_queries = [data.query.strip()]
                 intent_query = research_question_intent(data.query)
-                if intent_query:
-                    lexical_queries.insert(0, intent_query)
-                evidence, seen = [], set()
-                for lexical_query in lexical_queries:
-                    rows = await workspace_call(request, workspaces.search_selected_evidence,
-                                                workspace, lexical_query, data.document_ids)
-                    for row in rows:
-                        if row.id not in seen:
-                            seen.add(row.id)
-                            evidence.append(row)
-                    if len(evidence) >= 8:
-                        break
-                evidence = evidence[:8]
+                direct = await workspace_call(request, workspaces.search_selected_evidence,
+                                              workspace, data.query.strip(), data.document_ids)
+                expanded = (await workspace_call(request, workspaces.search_selected_evidence,
+                                                 workspace, intent_query, data.document_ids)) if intent_query else []
+                evidence = rank_selected_evidence(data.query, direct, expanded, intent_query)
             else:
                 evidence = await workspace_call(request, workspaces.search_evidence, workspace, data.query)
+            if not evidence and previous and FOLLOW_UP_REFERENCE.search(data.query):
+                antecedent = next((prior for prior in reversed(previous) if not FOLLOW_UP_REFERENCE.search(prior)),
+                                  previous[-1])
+                if data.document_ids:
+                    evidence = await workspace_call(request, workspaces.search_selected_evidence,
+                                                    workspace, antecedent, data.document_ids)
+                else:
+                    evidence = await workspace_call(request, workspaces.search_evidence, workspace, antecedent)
+                evidence = evidence[:8]
             if not external:
                 return {"mode": "evidence", "answer": "", "evidence": evidence,
                         "evidence_state": evidence_state(evidence), "ai_state": "not_requested"}
@@ -905,8 +942,14 @@ def staging_app():
         elif not key:
             research_provider_unavailable_reason = "provider_key_missing"
         else:
-            adapter = CloudGemini if research_provider_name == "gemini" else CloudGroq
-            research = adapter(key, pdfs.reserve_cloud_ai)
+            if research_provider_name == "groq":
+                from navigator.cloud_groq_sdk import sdk_json
+
+                research = CloudGroq(key, pdfs.reserve_cloud_ai,
+                                     model=os.environ.get("RPN_CLOUD_GROQ_MODEL", DEFAULT_GROQ_MODEL),
+                                     send=sdk_json)
+            else:
+                research = CloudGemini(key, pdfs.reserve_cloud_ai)
     else:
         research_provider_unavailable_reason = "free_tier_not_confirmed"
     return create_cloud_app(SupabaseAuth(origin, publishable), SupabaseWorkspaces(origin, publishable),

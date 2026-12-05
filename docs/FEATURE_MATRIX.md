@@ -101,3 +101,11 @@ Proposed targets remain 90% citation precision, 85% Recall@10, 80% contradiction
 | Configurable Groq generation | Implemented for explicitly consented tester requests with keyword retrieval. Requires a verified Free Groq account and one live synthetic acceptance before enabling. |
 | Public React entry | Landing uses a real application capture with generated examples, and Sign Up and Sign In have distinct action headings. This is the staging React surface. |
 | Document-level embeddings and advanced cloud science | Still pending. Existing Gemini passage embeddings, persistent hosted conversations, evidence exports, and the original local scientific modules remain in the implementation map. |
+
+### Latest hosted development
+
+| Capability | Verified status |
+| --- | --- |
+| Groq generation | The official Python SDK matched both model requests offline and returned `23 °C` with the exact fixture citation in one live GPT-OSS 120B call from Singapore staging. Signed-in PDF-backed generation and a 20B live call remain unverified. |
+| Selected-paper lexical retrieval | Direct matches survive intent expansion. Stored headings order expansion candidates. Comparative questions prioritize evidence from each represented paper. Exact source IDs and PDF coordinates survive ranking. Verified with authored fixtures. |
+| External document embeddings | Workers AI BGE Base is a documented Free-plan candidate. Account eligibility, model-profile isolation, document indexing jobs, deletion cleanup and hosted acceptance remain open. |
