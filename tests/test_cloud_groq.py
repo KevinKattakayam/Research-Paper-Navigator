@@ -36,7 +36,7 @@ def test_groq_reserves_before_generation_and_checks_exact_citations(model):
         evidence = json.loads(body["messages"][1]["content"])["evidence"]
         assert evidence == {"S1": SOURCE.quote}
         return {"choices": [{"finish_reason": "stop", "message": {
-            "role": "assistant", "content": json.dumps({"answer": "23 C. [S1]"}),
+            "role": "assistant", "content": json.dumps({"blocks": [{"text": "23 C.", "source_labels": ["S1"]}]}),
         }}]}
 
     provider = CloudGroq("fixture-key", reserve, model=model, send=send)
@@ -51,7 +51,7 @@ def test_groq_reserves_before_generation_and_checks_exact_citations(model):
 def test_groq_never_sends_when_budget_is_denied_and_refuses_invented_citation():
     def send(request):
         return {"choices": [{"finish_reason": "stop", "message": {
-            "role": "assistant", "content": '{"answer":"23 C. [S9]"}',
+            "role": "assistant", "content": '{"blocks":[{"text":"23 C.","source_labels":["S9"]}]}',
         }}]}
     blocked = CloudGroq("fixture-key", lambda *args: False, send=lambda _: pytest.fail("unexpected request"))
     with pytest.raises(ProviderBudgetExceeded):
@@ -59,7 +59,7 @@ def test_groq_never_sends_when_budget_is_denied_and_refuses_invented_citation():
     provider = CloudGroq("fixture-key", lambda *args: True, send=send)
     with pytest.raises(ProviderFailure) as caught:
         provider.answer(ACTOR, WORKSPACE, "Temperature?", [SOURCE], consent=True)
-    assert caught.value.code == "citation_validation_failed"
+    assert caught.value.code == "citation_source_not_supplied"
 
 
 @pytest.mark.parametrize(("body", "expected"), [
@@ -119,13 +119,17 @@ def test_answer_budgets_and_inline_sources_follow_the_current_question():
     assert (detailed["max_completion_tokens"], detailed["reasoning_effort"]) == (1792, "medium")
     second = SimpleNamespace(id="fixture.2", quote="A separate exact source.", provenance="server_verified")
     provider.send = lambda request: {"choices": [{"finish_reason": "stop", "message": {"role": "assistant",
-        "content": '{"answer":"A claim [S3]."}'}}]}
+        "content": '{"blocks":[{"text":"A claim.","source_labels":["S3"]}]}'}}]}
     with pytest.raises(ProviderFailure) as caught:
         provider.answer(ACTOR, WORKSPACE, "Which results?", [SOURCE, second], consent=True)
-    assert caught.value.code == "citation_validation_failed"
-    assert provider.parse_answer({"answer": "First [S2]. Second [S1] [S2]."},
-                                 {SOURCE.id: SOURCE.quote, second.id: second.quote}) == {
-        "answer": "First [1]. Second [2] [1].", "citations": [second.id, SOURCE.id],
+    assert caught.value.code == "citation_source_not_supplied"
+    assert provider.parse_answer({"blocks": [
+        {"text": "First [8].", "source_labels": ["S2"]},
+        {"text": "Second.", "source_labels": ["S1", "S2"]},
+    ]}, {SOURCE.id: SOURCE.quote, second.id: second.quote}) == {
+        "answer": "First . [1]\n\nSecond. [2] [1]", "citations": [second.id, SOURCE.id],
     }
-    with pytest.raises(ProviderFailure, match="unbound citation"):
-        provider.parse_answer({"answer": "Supported [S1] but this is unbound [2]."}, selected)
+    with pytest.raises(ProviderFailure, match="omitted a grounded passage label"):
+        provider.parse_answer({"blocks": [{"text": "This is unbound [2].", "source_labels": []}]}, selected)
+    options = detailed["response_format"]["json_schema"]["schema"]
+    assert options["properties"]["blocks"]["items"]["properties"]["source_labels"]["items"]["enum"] == ["S1"]

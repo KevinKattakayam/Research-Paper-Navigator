@@ -106,3 +106,17 @@
 .numerical-form textarea { min-height: 5rem; resize: vertical; }
 .numerical-form .primary { justify-self: start; }
 .numerical-history { display: grid; gap: .65rem; }
+
+.claim-workflow { display: grid; gap: 1rem; }
+.claim-panel { display: grid; gap: .8rem; background: var(--surface); padding: clamp(.8rem, 2vw, 1.4rem); border: 1px solid var(--line); border-radius: var(--radius); }
+.claim-panel :is(h2, h3, p, blockquote) { margin: 0; }
+.claim-panel .button { justify-self: start; }
+.claim-paper-choices, .claim-context-grid, .claim-node-list { display: grid; gap: .65rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); }
+.claim-paper-choices label { display: flex; gap: .5rem; align-items: center; }
+.claim-context-grid select { max-width: 100%; }
+.claim-candidate, .claim-node, .claim-comparison { display: grid; gap: .55rem; border: 1px solid var(--line); background: var(--surface-2); padding: .8rem; border-radius: .65rem; }
+.claim-candidate small, .claim-node small, .claim-comparison small { color: var(--muted); }
+.claim-panel blockquote { line-height: 1.55; overflow-wrap: anywhere; }
+.claim-draft { padding: .8rem; border-left: 3px solid var(--accent); }
+.claim-edge-list { display: grid; gap: .5rem; margin: 0; padding: 0; }
+.claim-edge-list li { display: flex; align-items: start; gap: .65rem; padding: .65rem; background: var(--surface-2); border-radius: .65rem; }
