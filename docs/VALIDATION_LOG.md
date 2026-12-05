@@ -1016,3 +1016,10 @@ The second result rules out the schema, system instructions, thinking configurat
 - Focused cloud route suite: 37 passed. React TypeScript/Vite build passed. Synthetic Chromium UI fixture passed at desktop, tablet and mobile widths.
 - Staging image sha256:37c7746d8b75eb3c12ef3c15d923012b3b8910757131cc6f51cae3c52e77ac75 is live; the previous digest remains in Render history. Readiness and workspace routes returned 200; anonymous workspace and fake semantic-index requests returned 401. Hosted JavaScript and CSS SHA-256 values match the checked-in bundle.
 - A new owner-run authenticated query is pending to confirm the deployed filter excludes the SentireCache header and that hybrid fusion receives positive keyword and semantic results with no fallback. Production was not changed.
+
+### 2026-12-05 — Counterevidence review and engine-status clarity
+
+- The hosted claim page can search explicitly selected verified papers for keyword candidates related to a saved claim. Exact stored quotations and citations remain the only candidate sources. The UI labels this as possible counterevidence, warns that a match is not a verified contradiction, and requires a researcher to review the text as a separate claim and choose any relationship.
+- The Scientific engine page now remains visible alongside the enabled claim graph. It lists active authenticated cloud operations according to workspace capabilities and names automated contradiction assessment, full persistent gap workflows, full reproducibility scoring, synthesis, stress testing, experiment plans, systematic reviews, durable orchestration, and comprehensive reports as still being integrated.
+- The cloud route suite passed 37 tests; the focused counterevidence endpoint, header filtering, page-number exclusion and positive keyword-plus-semantic fusion checks passed. TypeScript/Vite passed and the synthetic Chromium fixture passed at desktop, tablet and mobile widths, including the status transparency content. No live providers were called.
+- This UI/docs slice is a local candidate pending a normal staging deploy. The authenticated owner filter acceptance is still pending.

@@ -365,6 +365,9 @@ def run(screenshots: Path):
                 page.get_by_role("button", name="Open navigation").click()
             page.get_by_role("button", name="Scientific engine").click()
             expect(page.get_by_role("heading", name="Scientific claims")).to_be_visible()
+            expect(page.get_by_role("heading", name="Scientific engine status")).to_be_visible()
+            expect(page.get_by_text("Keyword search for possible counterevidence in selected workspace papers; matches are not verified contradictions", exact=True)).to_be_visible()
+            expect(page.get_by_text("Persistent research-gap hypotheses with challenge searches and review history", exact=True)).to_be_visible()
             if width == 1440:
                 page.get_by_role("checkbox", name="Field study of calibration methods").check()
                 page.get_by_role("button", name="Extract from selected papers").click()
