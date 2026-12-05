@@ -899,8 +899,10 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
             if not external:
                 return {"mode": "evidence", "answer": "", "evidence": evidence,
                         "evidence_state": evidence_state(evidence), "ai_state": "not_requested"}
+            keyword_results = len(evidence)
             retrieval = "adaptive_lexical" if data.retrieval == "adaptive" else "lexical"
             semantic_results = 0
+            fallback_reason = None
             actor = None
             cloudflare = document_embedder is not None and data.embedding_provider == "cloudflare"
             covered = len(evidence) >= 3
@@ -908,6 +910,12 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                 covered = (covered and len({row.section for row in evidence if row.section}) >= 2
                            and len({row.document_id for row in evidence}) >= min(2, len(data.document_ids)))
             needs_dense = data.retrieval in {"dense", "hybrid"} or (data.retrieval == "adaptive" and not covered)
+            if data.retrieval == "lexical":
+                fallback_reason = "keyword_only_selected"
+            elif not needs_dense:
+                fallback_reason = "keyword_coverage_sufficient"
+            elif not (embeddings_enabled or cloudflare):
+                fallback_reason = "semantic_provider_unavailable"
             if (embeddings_enabled or cloudflare) and needs_dense:
                 try:
                     actor = await run_in_threadpool(pdf_repository.identity, token(request))
@@ -923,6 +931,8 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                                 actor, workspace, [question], purpose="query", consent=True))
                             rows = await run_in_threadpool(pdf_repository.bge_call, actor, workspace, "search",
                                                            vector=vector, source_documents=documents)
+                        else:
+                            fallback_reason = "no_indexed_passages"
                     else:
                         vector = await run_in_threadpool(lambda: research_provider.embed(
                             actor, workspace, question, purpose="query", consent=data.allow_external))
@@ -933,6 +943,8 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                     if data.retrieval == "dense":
                         evidence = dense
                         retrieval = "dense"
+                        if not dense and fallback_reason is None:
+                            fallback_reason = "no_semantic_matches"
                     elif dense:
                         rows_by_id = {row.id: row for row in [*evidence, *dense]}
                         ranked = fuse([row.model_dump() for row in evidence],
@@ -941,28 +953,42 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                         retrieval = "hybrid"
                     elif data.retrieval == "adaptive":
                         retrieval = "adaptive_lexical"
+                        fallback_reason = "no_semantic_matches"
                     elif data.retrieval == "hybrid":
                         retrieval = "hybrid_lexical_fallback"
+                        fallback_reason = fallback_reason or "no_semantic_matches"
                 except ProviderBudgetExceeded:
                     return {"mode": "evidence", "answer": "", "evidence": evidence,
-                            "external_unavailable": True, "retrieval": "lexical",
+                            "external_unavailable": True, "retrieval": "hybrid_lexical_fallback"
+                            if data.retrieval == "hybrid" else "lexical",
+                            "keyword_results": keyword_results, "semantic_results": semantic_results,
+                            "retrieval_fallback_reason": "semantic_budget_exhausted",
                             "ai_state": "budget_exhausted",
                             "evidence_state": evidence_state(evidence)}
                 except ProviderFailure as error:
                     LOGGER.warning("cloud_%s stage=query_embedding code=%s", "cloudflare" if cloudflare else research_provider_name, error.code)
                     return {"mode": "evidence", "answer": "", "evidence": evidence,
-                            "external_unavailable": True, "retrieval": "lexical", "ai_stage": "query_embedding",
+                            "external_unavailable": True,
+                            "retrieval": "hybrid_lexical_fallback" if data.retrieval == "hybrid" else "lexical",
+                            "keyword_results": keyword_results, "semantic_results": semantic_results,
+                            "retrieval_fallback_reason": error.code, "ai_stage": "query_embedding",
                             "ai_state": error.code, "evidence_state": evidence_state(evidence)}
                 except (DeliveryUnavailable, ValueError):
                     return {"mode": "evidence", "answer": "", "evidence": evidence,
-                            "external_unavailable": True, "retrieval": "lexical",
+                            "external_unavailable": True,
+                            "retrieval": "hybrid_lexical_fallback" if data.retrieval == "hybrid" else "lexical",
+                            "keyword_results": keyword_results, "semantic_results": semantic_results,
+                            "retrieval_fallback_reason": "semantic_search_unavailable",
                             "ai_state": "provider_error",
                             "evidence_state": evidence_state(evidence)}
             answer_sources = [row for row in evidence if allows_external_evidence(row, consent=data.allow_external)][:6]
             result = {"mode": "evidence", "answer": "", "evidence": evidence,
-                      "retrieval": retrieval, "semantic_results": semantic_results,
+                      "retrieval": retrieval, "keyword_results": keyword_results,
+                      "semantic_results": semantic_results, "retrieval_fallback_reason": fallback_reason,
                       "evidence_state": evidence_state(evidence),
                       "ai_state": "insufficient_evidence" if not answer_sources else "pending"}
+            LOGGER.info("cloud_retrieval method=%s keyword_results=%d semantic_results=%d fallback=%s",
+                        retrieval, keyword_results, semantic_results, fallback_reason or "none")
             if not answer_sources:
                 return result
             try:
@@ -1052,6 +1078,31 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
             if stored is not True:
                 raise HTTPException(409, "The paper changed or the semantic index reached its capacity.")
             return {"indexed_chunks": len(sources), "provider": "cloudflare"}
+
+        @app.get("/api/cloud/workspaces/{workspace}/pdfs/{document}/semantic-index")
+        async def document_index_status(request: Request, workspace: UUID, document: UUID):
+            if document_embedder is None:
+                raise HTTPException(404, "Document indexing is unavailable.")
+            try:
+                actor = await run_in_threadpool(pdf_repository.identity, token(request))
+                if actor is None:
+                    raise HTTPException(401, "Sign in to continue.")
+                manifest = await run_in_threadpool(pdf_repository.bge_call, actor, workspace, "sources",
+                                                   target=str(document))
+                if not isinstance(manifest, dict) or not isinstance(manifest.get("sources"), list):
+                    raise HTTPException(404, "Verified paper not found in this workspace.")
+                candidates = len(manifest["sources"])
+                indexed = manifest.get("indexed")
+                if type(indexed) is not int or not 0 <= indexed <= 48 or candidates > 48:
+                    raise DeliveryUnavailable()
+                state = "not_indexed" if indexed == 0 else "indexed" if indexed >= candidates else "partial"
+                return {"status": state, "indexed_chunks": indexed, "candidate_chunks": candidates,
+                        "coverage_percent": round(indexed * 100 / candidates) if candidates else 0,
+                        "provider": "cloudflare"}
+            except HTTPException:
+                raise
+            except (DeliveryUnavailable, ValueError, KeyError, TypeError):
+                raise HTTPException(503, "Could not load semantic index status.") from None
 
         @app.delete("/api/cloud/workspaces/{workspace}/pdfs/{document}/semantic-index")
         async def remove_document_index(request: Request, workspace: UUID, document: UUID):
