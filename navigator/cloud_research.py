@@ -2,7 +2,6 @@
 
 import hashlib
 import json
-import re
 from collections import OrderedDict
 from collections.abc import Callable
 from threading import Lock
@@ -44,7 +43,6 @@ class CloudResearchProvider:
     reservation_margin = 0
     output_cap = MAX_OUTPUT
     max_answer_chars = 2_000
-    inline_sources = False
 
     def __init__(self, key: str, reserve: Callable, *, send, settle=None):
         if not key:
@@ -61,6 +59,16 @@ class CloudResearchProvider:
 
     def payload_fits(self, payload, encoded, output_cap):
         return len(encoded) <= self.max_input_bytes
+
+    def parse_answer(self, raw, selected):
+        answer, ids = raw["answer"], raw["citations"]
+        if set(raw) != {"answer", "citations"} or not isinstance(answer, str) or len(answer) > self.max_answer_chars:
+            raise ValueError()
+        if not isinstance(ids, list) or len(ids) > 6 or any(
+            not isinstance(item, str) or item not in selected for item in ids
+        ) or bool(answer.strip()) != bool(ids):
+            raise ProviderFailure("The provider returned an ungrounded answer.", code="citation_validation_failed")
+        return {"answer": answer.strip(), "citations": list(dict.fromkeys(ids))}
 
     def _call(self, actor, workspace, kind, payload, output_cap, action):
         encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
@@ -119,23 +127,7 @@ class CloudResearchProvider:
         def generate(report_usage):
             text = self.generate_text(payload, report_usage)
             try:
-                raw = json.loads(text)
-                answer, ids = raw["answer"], raw["citations"]
-                if set(raw) != {"answer", "citations"} or not isinstance(answer, str) or len(answer) > self.max_answer_chars:
-                    raise ValueError()
-                if not isinstance(ids, list) or len(ids) > 6 or any(
-                    not isinstance(item, str) or item not in selected for item in ids
-                ) or bool(answer.strip()) != bool(ids):
-                    raise ProviderFailure("The provider returned an ungrounded answer.", code="citation_validation_failed")
-                answer = answer.strip()
-                unique = list(dict.fromkeys(ids))
-                if self.inline_sources and answer:
-                    markers = {int(marker) for marker in re.findall(r"\[([0-9]{1,3})\]", answer)}
-                    if not markers and len(unique) == 1:
-                        answer += " [1]"
-                    elif len(unique) != len(ids) or markers != set(range(1, len(ids) + 1)):
-                        raise ProviderFailure("The provider returned invalid source markers.", code="citation_validation_failed")
-                return {"answer": answer, "citations": unique}
+                return self.parse_answer(json.loads(text), selected)
             except (KeyError, IndexError, TypeError, ValueError, RecursionError):
                 raise ProviderFailure("The provider returned an invalid answer.", code="provider_malformed_response") from None
 

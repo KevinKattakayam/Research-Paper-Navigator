@@ -34,9 +34,9 @@ def test_groq_reserves_before_generation_and_checks_exact_citations(model):
         assert body["response_format"]["json_schema"]["strict"] is True
         assert "tools" not in body
         evidence = json.loads(body["messages"][1]["content"])["evidence"]
-        assert evidence == {SOURCE.id: SOURCE.quote}
+        assert evidence == {"S1": SOURCE.quote}
         return {"choices": [{"finish_reason": "stop", "message": {
-            "role": "assistant", "content": json.dumps({"answer": "23 C.", "citations": [SOURCE.id]}),
+            "role": "assistant", "content": json.dumps({"answer": "23 C. [S1]"}),
         }}]}
 
     provider = CloudGroq("fixture-key", reserve, model=model, send=send)
@@ -51,7 +51,7 @@ def test_groq_reserves_before_generation_and_checks_exact_citations(model):
 def test_groq_never_sends_when_budget_is_denied_and_refuses_invented_citation():
     def send(request):
         return {"choices": [{"finish_reason": "stop", "message": {
-            "role": "assistant", "content": '{"answer":"23 C.","citations":["invented"]}',
+            "role": "assistant", "content": '{"answer":"23 C. [S9]"}',
         }}]}
     blocked = CloudGroq("fixture-key", lambda *args: False, send=lambda _: pytest.fail("unexpected request"))
     with pytest.raises(ProviderBudgetExceeded):
@@ -119,7 +119,13 @@ def test_answer_budgets_and_inline_sources_follow_the_current_question():
     assert (detailed["max_completion_tokens"], detailed["reasoning_effort"]) == (1792, "medium")
     second = SimpleNamespace(id="fixture.2", quote="A separate exact source.", provenance="server_verified")
     provider.send = lambda request: {"choices": [{"finish_reason": "stop", "message": {"role": "assistant",
-        "content": '{"answer":"A claim [3].","citations":["fixture.1","fixture.2"]}'}}]}
+        "content": '{"answer":"A claim [S3]."}'}}]}
     with pytest.raises(ProviderFailure) as caught:
         provider.answer(ACTOR, WORKSPACE, "Which results?", [SOURCE, second], consent=True)
     assert caught.value.code == "citation_validation_failed"
+    assert provider.parse_answer({"answer": "First [S2]. Second [S1] [S2]."},
+                                 {SOURCE.id: SOURCE.quote, second.id: second.quote}) == {
+        "answer": "First [1]. Second [2] [1].", "citations": [second.id, SOURCE.id],
+    }
+    with pytest.raises(ProviderFailure, match="unbound citation"):
+        provider.parse_answer({"answer": "Supported [S1] but this is unbound [2]."}, selected)

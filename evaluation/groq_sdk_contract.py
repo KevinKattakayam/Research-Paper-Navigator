@@ -21,13 +21,13 @@ def main():
 
     from navigator.cloud_groq_sdk import sdk_json
 
-    cases = {200: None, 307: "provider_error", 403: "provider_client_signature_denied",
+    cases = {200: None, 307: "provider_error", 400: "provider_json_validate_failed", 403: "provider_client_signature_denied",
              429: "provider_rate_or_quota", 503: "provider_service_error"}
 
     for model in MODELS:
         completion = {"id": "fixture-completion", "created": 1, "model": model, "object": "chat.completion",
                       "choices": [{"index": 0, "finish_reason": "stop", "message": {
-                          "role": "assistant", "content": json.dumps(EXPECTED),
+                          "role": "assistant", "content": json.dumps({"answer": "23 °C [S1]"}),
                       }}]}
         sent = []
 
@@ -50,6 +50,9 @@ def main():
                 assert json.loads(request.content) == payload
                 if status == 200:
                     return Response(200, json=completion)
+                if status == 400:
+                    return Response(400, json={"error": {"code": "json_validate_failed",
+                                                          "failed_generation": "private fixture"}})
                 headers = {"Location": "https://invalid.example/"} if status == 307 else None
                 return Response(status, text="error code: 1010" if status == 403 else "fixture", headers=headers)
 
@@ -59,10 +62,11 @@ def main():
                     result = candidate.answer(ACTOR, WORKSPACE, QUESTION, [FIXTURE], consent=True)
                 except ProviderFailure as error:
                     assert expected_code and error.code == expected_code
+                    assert "private fixture" not in str(error)
                 else:
                     assert expected_code is None and result == EXPECTED
             assert len(requests) == 1
-        print(f"{model}: payload parity, fixture decoding and four single-attempt error cases passed.")
+        print(f"{model}: payload parity, fixture decoding and five single-attempt error cases passed.")
 
 
 if __name__ == "__main__":
