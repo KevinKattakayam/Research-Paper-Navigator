@@ -13,7 +13,7 @@ FIXTURE = SimpleNamespace(id="synthetic.1", provenance="authored_fixture",
 ACTOR = SimpleNamespace(user_id=UUID(int=1))
 WORKSPACE = UUID(int=2)
 QUESTION = "What final temperature did the calibration example record?"
-EXPECTED = {"answer": "23 °C", "citations": [FIXTURE.id]}
+EXPECTED = {"answer": "23 °C [1]", "citations": [FIXTURE.id]}
 
 
 def main():

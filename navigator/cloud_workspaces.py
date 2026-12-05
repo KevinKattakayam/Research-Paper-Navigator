@@ -260,6 +260,11 @@ class SupabaseWorkspaces(SupabaseProject):
                           "anchors": anchors, "source_ids": [str(item) for item in document_ids]},
                           adapter=SEARCH_CITATIONS, limit=MAX_CORPUS_RESPONSE)
 
+    def novelty_evidence(self, token, workspace_id, document_ids):
+        return self._rows("rpn_cloud_novelty_evidence", token, {"corpus_id": str(workspace_id),
+                          "source_ids": [str(item) for item in document_ids]},
+                          adapter=SEARCH_CITATIONS, limit=MAX_CORPUS_RESPONSE)
+
     def search_evidence(self, token, workspace_id: UUID, query):
         if not isinstance(query, str) or not 1 <= len(query.strip()) <= 300:
             raise ValueError("Enter a search of 1 to 300 characters.")

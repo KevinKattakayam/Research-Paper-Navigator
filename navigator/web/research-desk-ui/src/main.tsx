@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   Activity, ArrowDownToLine, ArrowRight, BookOpen, Check, ChevronDown, ChevronLeft,
@@ -8,6 +8,8 @@ import {
   Settings2, ShieldCheck, Sparkles, Sun, Table2, Trash2, Upload, X, ZoomIn, ZoomOut, Expand,
 } from 'lucide-react';
 import './style.css';
+
+const ResearchAnswer = lazy(() => import('./ResearchAnswer'));
 
 type Workspace = { id: string; title: string; theme: 'system' | 'light' | 'dark' };
 type Paper = { id: string; document_id: string | null; filename: string; title: string | null; authors: string | null; doi: string | null; page_count: number; provenance: string; created_at: string };
@@ -365,6 +367,27 @@ function App() {
       selectCitation(citation);
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'This source citation is no longer available.'); }
   };
+  const inspectAnswerCitation = (id: string) => {
+    const citation = citations.find(item => item.id === id);
+    if (citation) selectCitation(citation);
+    else void openStoredCitation(id);
+  };
+  const answerExport = (turn: Turn) => [
+    `# ${turn.question}`, '', turn.answer, '', '## Source references', '',
+    ...turn.citation_ids.map((id, index) => `${index + 1}. ${id}`),
+  ].join('\n');
+  const copyAnswer = async (turn: Turn) => {
+    try { await navigator.clipboard.writeText(answerExport(turn)); setNotice('Answer copied with source references.'); }
+    catch { setError('Clipboard unavailable. Download the Markdown answer instead.'); }
+  };
+  const downloadAnswer = (turn: Turn) => {
+    const url = URL.createObjectURL(new Blob([answerExport(turn)], { type: 'text/markdown;charset=utf-8' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'research-answer.md';
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
   const askResearch = async (event: React.FormEvent, mode: 'assistant' | 'evidence' = 'assistant') => {
     event.preventDefault(); if (!query.trim() || !workspace || askInFlight.current) return;
     if (mode === 'assistant' && !aiAvailable) { setError(researchStatusCopy(providerStatus)); return; }
@@ -518,7 +541,15 @@ function App() {
 
         {page === 'assistant' && <section className="assistant-page"><div className="assistant-header"><div><p className="eyebrow">EVIDENCE-GROUNDED RESEARCH</p><h1>Research assistant</h1><p>Ask a question across your selected papers. Inspect each retrieved passage before drawing a conclusion.</p></div><button className="button secondary" onClick={newConversation}><Plus size={16}/> New conversation</button></div>
           <div className="research-desk"><aside className="desk-sources"><div className="desk-pane-heading"><div><p className="eyebrow">SOURCE SET</p><h2>Research papers</h2></div><span className="count-pill">{papers.length}</span></div><label className="input-search small"><Search size={14}/><input aria-label="Filter source papers" placeholder="Find a paper" value={filter} onChange={(e) => setFilter(e.target.value)}/></label><div className="source-check-list">{papers.filter((paper) => `${paper.title || ''} ${paper.authors || ''}`.toLowerCase().includes(filter.toLowerCase())).map((paper) => <label key={paper.id} className="source-check"><input type="checkbox" checked={selectedDocs.includes(paper.document_id || '')} disabled={!paper.document_id} onChange={(event) => setSelectedDocs((rows) => event.target.checked ? [...rows, paper.document_id!].filter(Boolean) : rows.filter((id) => id !== paper.document_id))}/><span className="mini-doc"><FileText size={15}/></span><span className="source-check-title"><b>{paper.title || paper.filename}</b><small>{paper.authors || `${paper.page_count} pages`}</small></span></label>)}</div><button className="text-link source-manage" onClick={() => go('library')}>Manage paper library <ArrowRight size={14}/></button><div className="source-scope-note"><ShieldCheck size={15}/><span>Only this workspace’s documents are available as sources.</span></div></aside>
-            <section className="conversation-pane"><div className="conversation-top"><div><span className={`provider-dot ${aiAvailable ? 'active' : ''}`}/><b>{aiAvailable ? `${providerName} configured` : 'External AI unavailable'}</b><small>{aiAvailable ? 'External processing requires your consent' : researchStatusCopy(providerStatus)}</small></div><button className="icon-button" aria-label="New conversation" onClick={newConversation}><Plus size={17}/></button></div><details className="mobile-source-picker"><summary><BookOpen size={14}/> Source set · {selectedDocs.length} selected <ChevronDown size={13}/></summary><div className="mobile-source-options">{papers.map((paper) => <label key={paper.id}><input type="checkbox" checked={selectedDocs.includes(paper.document_id || '')} disabled={!paper.document_id} onChange={(event) => setSelectedDocs((rows) => event.target.checked ? [...rows, paper.document_id!].filter(Boolean) : rows.filter((id) => id !== paper.document_id))}/><span><b>{paper.title || paper.filename}</b><small>{paper.authors || `${paper.page_count} pages`}</small></span></label>)}</div></details><div className="conversation-scroll">{!visibleTurns.length && !busy ? <div className="assistant-welcome"><div className="welcome-symbol"><Sparkles size={21}/></div><p className="eyebrow">ASK YOUR PAPERS</p><h2>What are you trying to understand?</h2><p>Ask about a method, result, limitation, or difference between studies. Answers are tied to exact passages from your library.</p><div className="suggestion-chips">{['What is the main objective?', 'Explain the methodology', 'What limitations are reported?'].map((suggestion) => <button key={suggestion} onClick={() => setQuery(suggestion)}>{suggestion}<ArrowRight size={13}/></button>)}</div></div> : <div className="turn-list">{visibleTurns.map((turn, index) => <article className="turn" key={`${turn.thread_id}-${turn.created_at}-${index}`}><div className="turn-question"><span className="profile-avatar tiny">R</span><p>{turn.question}</p></div>{turn.answer && <div className="turn-answer"><div className="answer-label"><Sparkles size={15}/><b>AI response</b><span>Unverified interpretation</span></div><p>{turn.answer}</p></div>}{turn.citation_ids.map((id, citationIndex) => { const found = citations.find((item) => item.id === id); return <button className="inline-citation" key={id} onClick={() => found ? selectCitation(found) : void openStoredCitation(id)}><BookOpen size={13}/> Evidence {citationIndex + 1}{found ? ` · p. ${found.page}` : ''}</button>; })}</article>)}</div>}
+            <section className="conversation-pane"><div className="conversation-top"><div><span className={`provider-dot ${aiAvailable ? 'active' : ''}`}/><b>{aiAvailable ? `${providerName} configured` : 'External AI unavailable'}</b><small>{aiAvailable ? 'External processing requires your consent' : researchStatusCopy(providerStatus)}</small></div><button className="icon-button" aria-label="New conversation" onClick={newConversation}><Plus size={17}/></button></div><details className="mobile-source-picker"><summary><BookOpen size={14}/> Source set · {selectedDocs.length} selected <ChevronDown size={13}/></summary><div className="mobile-source-options">{papers.map((paper) => <label key={paper.id}><input type="checkbox" checked={selectedDocs.includes(paper.document_id || '')} disabled={!paper.document_id} onChange={(event) => setSelectedDocs((rows) => event.target.checked ? [...rows, paper.document_id!].filter(Boolean) : rows.filter((id) => id !== paper.document_id))}/><span><b>{paper.title || paper.filename}</b><small>{paper.authors || `${paper.page_count} pages`}</small></span></label>)}</div></details><div className="conversation-scroll">{!visibleTurns.length && !busy ? <div className="assistant-welcome"><div className="welcome-symbol"><Sparkles size={21}/></div><p className="eyebrow">ASK YOUR PAPERS</p><h2>What are you trying to understand?</h2><p>Ask about a method, result, limitation, or difference between studies. Answers are tied to exact passages from your library.</p><div className="suggestion-chips">{['What is the main objective?', 'Explain the methodology', 'What limitations are reported?'].map((suggestion) => <button key={suggestion} onClick={() => setQuery(suggestion)}>{suggestion}<ArrowRight size={13}/></button>)}</div></div> : <div className="turn-list">{visibleTurns.map((turn, index) => <article className="turn" key={`${turn.thread_id}-${turn.created_at}-${index}`}><div className="turn-question"><span className="profile-avatar tiny">R</span><p>{turn.question}</p></div>{turn.answer && <div className="turn-answer"><div className="answer-label"><Sparkles size={15}/><b>AI response</b><span>Unverified interpretation</span></div>
+                <Suspense fallback={<p>{turn.answer}</p>}>
+                  <ResearchAnswer answer={turn.answer} citationIds={turn.citation_ids} inspect={inspectAnswerCitation}/>
+                </Suspense>
+                <div className="answer-actions">
+                  <button type="button" className="text-link" onClick={() => void copyAnswer(turn)}>Copy answer</button>
+                  <button type="button" className="text-link" onClick={() => downloadAnswer(turn)}>Download Markdown</button>
+                </div>
+              </div>}{turn.citation_ids.map((id, citationIndex) => { const found = citations.find((item) => item.id === id); return <button className="inline-citation" key={id} onClick={() => found ? selectCitation(found) : void openStoredCitation(id)}><BookOpen size={13}/> Evidence {citationIndex + 1}{found ? ` · p. ${found.page}` : ''}</button>; })}</article>)}</div>}
               {busy && <article className="turn pending-turn"><div className="turn-question"><span className="profile-avatar tiny">R</span><p>{pendingQuestion}</p></div><div className="turn-pending"><LoaderCircle className="spin" size={15}/>{answerState || 'Retrieving evidence…'}</div></article>}{answerState && !busy && <p className="evidence-state"><ShieldCheck size={14}/>{answerState}</p>}
           {citations.length > 0 && <section className="evidence-results"><div className="evidence-results-heading"><div><p className="eyebrow">RETRIEVED SOURCES</p><h3>{citations.length} exact passages</h3></div><span className="candidate-badge">Candidates · review support</span></div>{citations.map((citation, index) => <article className={`evidence-quote ${activeCitation?.id === citation.id ? 'current' : ''}`} key={citation.id}><button className="evidence-open" onClick={() => selectCitation(citation)}><span className="evidence-number">{index + 1}</span><span><q>{citation.quote}</q><small>{papers.find((paper) => paper.id === citation.paper_id)?.title || 'Research paper'} · page {citation.page}{citation.section ? ` · ${citation.section}` : ''}</small></span><ChevronRight size={15}/></button>{semanticAvailable && <button className="index-passage" onClick={() => void indexCitation(citation)} disabled={!externalConsent} title={externalConsent ? 'Send this verified passage to the external embedding provider' : 'First enable external processing consent'}>Add to semantic index</button>}</article>)}</section>}
               <div ref={conversationEnd}/></div>
