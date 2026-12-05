@@ -753,8 +753,27 @@ def test_broad_paper_objective_question_uses_document_level_search_terms():
         )
     assert response.status_code == 200
     assert response.json()["evidence"][0]["quote"] == passage.quote
-    assert calls[0].startswith("abstract OR introduction")
-    assert calls[-1] == "can u explain what is the main motive behind this paper"
+    assert calls[0] == "can u explain what is the main motive behind this paper"
+    assert calls[-1].startswith("abstract OR introduction")
+
+
+def test_selected_comparison_preserves_specific_matches_and_adds_section_evidence():
+    from navigator.cloud_web import rank_selected_evidence
+    from navigator.cloud_workspaces import SearchCitation
+
+    def passage(paper, number, section, kind="text"):
+        return SearchCitation(id=paper * 64 + f".100.{number}", paper_id=paper * 64, page=1,
+                              bbox=(1, 2, 3, 4), section=section, kind=kind, quote=f"Fixture passage {number}.",
+                              provenance="server_verified", document_id=UUID(int=ord(paper)))
+
+    direct = [passage("a", number, "Results") for number in range(1, 9)]
+    other_background = passage("b", 1, "Introduction")
+    other_heading = passage("b", 2, "Results", "heading")
+    other_results = passage("b", 3, "Results")
+    ranked = rank_selected_evidence("Compare the reported outcomes", direct,
+                                    [other_background, other_heading, other_results, direct[0]],
+                                    "result OR results OR outcome")
+    assert ranked == [direct[0], other_results, *direct[1:7]]
 
 
 def test_all_user_provider_mode_still_requires_an_authenticated_session():

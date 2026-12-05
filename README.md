@@ -147,11 +147,13 @@ The PostgreSQL script uses a disposable local Docker database and a cached `post
 - Document deletion revokes subsequent app access and removes active indexed passages. Local dependency tracking and report source references preserve deletion semantics. Backup retention is a separate operational control.
 - External provider calls require per-provider opt-in and budgets. Two staging Gemini probes returned an unsupported-location error. The Groq recheck received Cloudflare `1010`, a client-signature denial, before a cited answer was returned. Groq on staging defaults to GPT-OSS 120B with GPT-OSS 20B available as an operator-selected option. The unpaid Gemini tier may use submitted content to improve Google products and permit human review. The staging trial accepts authorized public excerpts only. See the [provider runbook](docs/GEMINI_REGION_AND_PROVIDER_RUNBOOK.md) for account, regional and data-use constraints.
 
+The hosted research desk preserves direct keyword matches when it expands document-level questions. It uses stored section headings for expansion and surfaces evidence from multiple represented papers on comparative questions. Ranking keeps exact source and PDF coordinates. Saved conversations can retrieve related evidence from a prior question under the current source selection.
+
 [Security audit](docs/SECURITY_AUDIT.md) · [Repository privacy audit](docs/REPOSITORY_PRIVACY_AUDIT.md)
 
 ## Remaining release work
 
-Production Google cutover, a two-account staging replay, ordinary PDF upload through deletion and restart, and restricted production byte access remain open. Proposals 020 and 021 are installed on Supabase. The current Research Desk image is live on staging, but authenticated Gemini/embedding acceptance and remaining scientific-module ports are incomplete; full report revision parity and representative AI accuracy are also unverified. The source-only default branch does not erase unreviewed assets from the preserved archive branch. [Continuation](docs/CONTINUATION.md) · [Release gates](docs/RELEASE_ACCEPTANCE.md)
+Production Google lifecycle acceptance, a two-account staging replay, ordinary PDF upload through deletion and restart, and restricted production byte access remain open. Proposals 020 and 021 are installed on Supabase. The Research Desk is live on staging. Hosted generation, external document embeddings, remaining scientific-module ports and full report revision parity still need acceptance. Historical assets remain in the preserved archive branch. [Continuation](docs/CONTINUATION.md) · [Release gates](docs/RELEASE_ACCEPTANCE.md)
 
 ## Licensing and acknowledgments
 

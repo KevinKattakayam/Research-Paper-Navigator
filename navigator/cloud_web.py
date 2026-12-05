@@ -114,10 +114,12 @@ def research_question_intent(query: str) -> str | None:
          "novel OR novelty OR contribution OR contributions OR propose OR abstract OR introduction OR \"related work\" OR discussion"),
         ("summary", ("summarize", "summarise", "summary", "motive", "motivation", "objective", "purpose", "aim", "goal", "about"),
          "abstract OR introduction OR objective OR purpose OR motivation OR aim OR rationale OR goal"),
-        ("methods", ("method", "methods", "methodology", "approach", "procedure", "design", "experiment"),
-         "method OR methods OR methodology OR approach OR procedure OR design OR experiment OR protocol"),
-        ("findings", ("finding", "findings", "result", "results", "outcome", "outcomes", "conclusion", "conclusions"),
-         "result OR results OR finding OR findings OR outcome OR outcomes OR conclusion OR conclusions"),
+        ("methods", ("method", "methods", "methodology", "approach", "procedure", "design", "experiment",
+                     "algorithm", "algorithms", "architecture", "dataset", "datasets", "reproducibility", "reproduce"),
+         'method OR methods OR methodology OR approach OR procedure OR design OR architecture OR algorithm OR dataset OR experiment OR protocol OR "data availability" OR "code availability"'),
+        ("findings", ("finding", "findings", "result", "results", "outcome", "outcomes", "conclusion", "conclusions",
+                      "compare", "compared", "comparison", "versus", "difference", "differences"),
+         "result OR results OR finding OR findings OR outcome OR outcomes OR comparison OR baseline OR conclusion"),
         ("limitations", ("limitation", "limitations", "weakness", "weaknesses", "caveat", "bias"),
          "limitation OR limitations OR weakness OR caveat OR bias OR constraint"),
         ("gaps", ("gap", "gaps", "future", "unanswered", "unaddressed", "remaining"),
@@ -134,6 +136,27 @@ FOLLOW_UP_REFERENCE = re.compile(
     r"\b(?:it|its|they|their|these|those|(?:that|this) (?:finding|method|result|value))\b"
     r"|^\s*(?:and|what about|how about)\b", re.IGNORECASE,
 )
+COMPARE_QUESTIONS = re.compile(r"\b(?:compare|comparison|compared|versus|vs|differences?|similarities)\b", re.IGNORECASE)
+
+
+def rank_selected_evidence(query, direct, expanded, intent_query):
+    """Preserve direct matches and use stored headings to order expansion results."""
+    section_terms = set(re.findall(r"[a-z]+", (intent_query or "").lower())) - {"or"}
+    expanded = sorted(expanded, key=lambda row: (
+        not section_terms.intersection(re.findall(r"[a-z]+", (row.section or "").lower())),
+        row.kind == "heading",
+    ))
+    by_id = {}
+    for row in [*direct, *expanded]:
+        by_id.setdefault(row.id, row)
+    if COMPARE_QUESTIONS.search(query):
+        first_by_paper = {}
+        for row in by_id.values():
+            first_by_paper.setdefault(row.paper_id, row)
+        first_ids = {row.id for row in first_by_paper.values()}
+        return [*first_by_paper.values(),
+                *(row for identity, row in by_id.items() if identity not in first_ids)][:8]
+    return list(by_id.values())[:8]
 
 
 @dataclass(frozen=True)
@@ -659,21 +682,12 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
             if data.document_ids:
                 if not research_desk:
                     raise HTTPException(422, "Source selection is unavailable.")
-                lexical_queries = [data.query.strip()]
                 intent_query = research_question_intent(data.query)
-                if intent_query:
-                    lexical_queries.insert(0, intent_query)
-                evidence, seen = [], set()
-                for lexical_query in lexical_queries:
-                    rows = await workspace_call(request, workspaces.search_selected_evidence,
-                                                workspace, lexical_query, data.document_ids)
-                    for row in rows:
-                        if row.id not in seen:
-                            seen.add(row.id)
-                            evidence.append(row)
-                    if len(evidence) >= 8:
-                        break
-                evidence = evidence[:8]
+                direct = await workspace_call(request, workspaces.search_selected_evidence,
+                                              workspace, data.query.strip(), data.document_ids)
+                expanded = (await workspace_call(request, workspaces.search_selected_evidence,
+                                                 workspace, intent_query, data.document_ids)) if intent_query else []
+                evidence = rank_selected_evidence(data.query, direct, expanded, intent_query)
             else:
                 evidence = await workspace_call(request, workspaces.search_evidence, workspace, data.query)
             if not evidence and previous and FOLLOW_UP_REFERENCE.search(data.query):
