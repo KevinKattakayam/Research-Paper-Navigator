@@ -8,7 +8,9 @@ import {
   Settings2, ShieldCheck, Sparkles, Sun, Table2, Trash2, Upload, X, ZoomIn, ZoomOut, Expand,
 } from 'lucide-react';
 import './style.css';
+import { evidenceFormats, formatAnswerReferences, formatEvidenceReport, type EvidenceFormat } from './referenceExport';
 
+const NumericalVerification = lazy(() => import('./NumericalVerification'));
 const ResearchAnswer = lazy(() => import('./ResearchAnswer'));
 
 type Workspace = { id: string; title: string; theme: 'system' | 'light' | 'dark' };
@@ -18,10 +20,14 @@ type Turn = { id?: string; thread_id: string; question: string; answer: string; 
 type Job = { document: string; state: string; attempts?: number };
 type ResearchProvider = 'gemini' | 'groq';
 type ResearchBudget = { reason: string | null; retry_at: string | null; reset_at: string; requests_remaining: number; tokens_remaining: number; minute_tokens_remaining: number };
-type Capabilities = { discovery: boolean; lexical: boolean; ingestion: boolean; pdf_upload: null | { max_bytes: number; max_pages: number; approved_files_only: boolean }; citation_preview: boolean; gemini: boolean; research_ai?: { provider: ResearchProvider; status: string; embeddings: boolean }; gemini_status?: 'available' | 'sign_in_required' | 'provider_not_configured' | 'provider_key_missing' | 'free_tier_not_confirmed' | 'tester_allowlist_not_configured' | 'account_not_eligible'; pdf_reader: boolean; research_desk: boolean; saved_reports: boolean; research_conversations: boolean; paper_library: boolean; account_entry: boolean };
+type Capabilities = { discovery: boolean; lexical: boolean; ingestion: boolean; pdf_upload: null | { max_bytes: number; max_pages: number; approved_files_only: boolean }; citation_preview: boolean; gemini: boolean; numerical_records?: boolean; document_embeddings?: 'cloudflare' | null; research_ai?: { provider: ResearchProvider; status: string; embeddings: boolean }; gemini_status?: 'available' | 'sign_in_required' | 'provider_not_configured' | 'provider_key_missing' | 'free_tier_not_confirmed' | 'tester_allowlist_not_configured' | 'account_not_eligible'; pdf_reader: boolean; research_desk: boolean; saved_reports: boolean; research_conversations: boolean; paper_library: boolean; account_entry: boolean };
 type Report = { id: string; title: string; query: string; source_count: number; created_at: string };
 type UploadTask = { id: string; name: string; size: number; progress: number; file?: File; status: 'queued' | 'uploading' | 'processing' | 'ready' | 'failed'; documentId?: string; error?: string };
 type PageKey = 'overview' | 'library' | 'assistant' | 'discovery' | 'reproducibility' | 'numbers' | 'reports' | 'history' | 'engine' | 'settings';
+
+class ApiError extends Error {
+  constructor(message: string, readonly status: number) { super(message); }
+}
 
 const researchErrorCopy: Record<string, string> = {
   budget_exhausted: 'The application’s research allowance was reached.',
@@ -152,6 +158,8 @@ function App() {
   const [dragging, setDragging] = useState(false);
   const [query, setQuery] = useState('');
   const [retrieval, setRetrieval] = useState<'lexical' | 'dense' | 'hybrid' | 'adaptive'>('adaptive');
+  const [bgeConsent, setBgeConsent] = useState(false);
+  const [semanticBusy, setSemanticBusy] = useState(false);
   const [consentedProvider, setConsentedProvider] = useState<ResearchProvider | null>(null);
   const provider = caps?.research_ai?.provider || 'gemini';
   const providerName = provider === 'groq' ? 'Groq' : 'Gemini';
@@ -160,6 +168,7 @@ function App() {
   const [budget, setBudget] = useState<ResearchBudget | null>(null);
   const budgetBlocked = Boolean(provider === 'groq' && budget?.reason && budget.retry_at);
   const semanticAvailable = caps?.research_ai?.embeddings ?? Boolean(caps?.gemini);
+  const bgeAvailable = caps?.document_embeddings === 'cloudflare';
   const externalConsent = consentedProvider === provider;
   const [assistantMode, setAssistantMode] = useState<'assistant' | 'evidence'>('assistant');
   const [pendingQuestion, setPendingQuestion] = useState('');
@@ -201,7 +210,7 @@ function App() {
     if (response.status === 204) return undefined as T;
     const type = response.headers.get('content-type') || '';
     const data = type.includes('json') ? await response.json() : null;
-    if (!response.ok) throw new Error(data?.error || data?.detail || `Request failed (${response.status})`);
+    if (!response.ok) throw new ApiError(data?.error || data?.detail || `Request failed (${response.status})`, response.status);
     return data as T;
   }, [csrf]);
 
@@ -294,7 +303,7 @@ function App() {
   const refresh = async () => { if (workspace) await loadCore(workspace); };
   const go = (next: PageKey) => { if (next !== 'library' && next !== 'assistant') setReaderPaper(null); setPage(next); setMobileNav(false); setError(''); setNotice(''); };
   const switchWorkspace = async (id: string) => {
-    setWorkspace(id); localStorage.setItem('rpn.active-workspace', id); setPage('overview'); setThread(null); setTurns([]); setCitations([]); setActiveCitation(null); setReaderPaper(null); setNumberCitation(null); setSelectedDocs([]); setPapers([]); setDocumentIds([]); setJobs([]); setReports([]); setUploadTasks([]); setLoading(true);
+    setWorkspace(id); setBgeConsent(false); localStorage.setItem('rpn.active-workspace', id); setPage('overview'); setThread(null); setTurns([]); setCitations([]); setActiveCitation(null); setReaderPaper(null); setNumberCitation(null); setSelectedDocs([]); setPapers([]); setDocumentIds([]); setJobs([]); setReports([]); setUploadTasks([]); setLoading(true);
     try { await loadCore(id); } catch (cause) { setError(cause instanceof Error ? cause.message : 'Workspace could not be loaded.'); } finally { setLoading(false); }
   };
   const createWorkspace = async (event: React.FormEvent) => {
@@ -372,21 +381,36 @@ function App() {
     if (citation) selectCitation(citation);
     else void openStoredCitation(id);
   };
-  const answerExport = (turn: Turn) => [
-    `# ${turn.question}`, '', turn.answer, '', '## Source references', '',
-    ...turn.citation_ids.map((id, index) => `${index + 1}. ${id}`),
-  ].join('\n');
-  const copyAnswer = async (turn: Turn) => {
-    try { await navigator.clipboard.writeText(answerExport(turn)); setNotice('Answer copied with source references.'); }
-    catch { setError('Clipboard unavailable. Download the Markdown answer instead.'); }
+  const answerExport = async (turn: Turn) => {
+    const sources = await Promise.all(turn.citation_ids.map(async (id) => {
+      const source = citations.find(item => item.id === id);
+      if (source) return source;
+      try { return await api<Citation>(`/api/cloud/workspaces/${workspace}/citations/${encodeURIComponent(id)}`); }
+      catch (cause) { if (cause instanceof ApiError && cause.status === 404) return null; throw cause; }
+    }));
+    return formatAnswerReferences(turn.question, turn.answer, sources, papers);
   };
-  const downloadAnswer = (turn: Turn) => {
-    const url = URL.createObjectURL(new Blob([answerExport(turn)], { type: 'text/markdown;charset=utf-8' }));
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'research-answer.md';
-    link.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  const copyAnswer = async (turn: Turn) => {
+    try {
+      const exported = answerExport(turn);
+      if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
+        await navigator.clipboard.write([new ClipboardItem({
+          'text/plain': exported.then(text => new Blob([text], { type: 'text/plain' })),
+        })]);
+      } else await navigator.clipboard.writeText(await exported);
+      setNotice('Answer copied with source references.');
+    }
+    catch { setError('Could not copy the references. Try downloading the Markdown answer.'); }
+  };
+  const downloadAnswer = async (turn: Turn) => {
+    try {
+      const url = URL.createObjectURL(new Blob([await answerExport(turn)], { type: 'text/markdown;charset=utf-8' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'research-answer.md';
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch { setError('Could not resolve the answer’s source references.'); }
   };
   const askResearch = async (event: React.FormEvent, mode: 'assistant' | 'evidence' = 'assistant') => {
     event.preventDefault(); if (!query.trim() || !workspace || askInFlight.current) return;
@@ -400,7 +424,8 @@ function App() {
       if (mode === 'assistant' && !selectedDocs.length) throw new Error(`Select at least one paper before sending excerpts to ${providerName}.`);
       const result = await api<any>(`/api/cloud/workspaces/${workspace}/research-assistant`, 'POST', {
         query: question, allow_external: mode === 'assistant', external_provider: mode === 'assistant' ? provider : null,
-        retrieval: mode === 'assistant' && semanticAvailable ? retrieval : 'lexical',
+        retrieval: mode === 'assistant' && semanticAvailable && (!bgeAvailable || bgeConsent) ? retrieval : 'lexical',
+        embedding_provider: mode === 'assistant' && bgeAvailable && bgeConsent && retrieval !== 'lexical' ? 'cloudflare' : null,
         document_ids: selectedDocs, save_turn: Boolean(caps?.research_conversations), thread_id: thread,
       });
       // The durable record is now authoritative; clear the optimistic question before
@@ -459,6 +484,21 @@ function App() {
     try { const result = await api<{tokens: string[]}>(`/api/cloud/workspaces/${workspace}/evidence/${encodeURIComponent(citation.id)}/numbers`); setNumberTokens(result.tokens); }
     catch (cause) { setError(cause instanceof Error ? cause.message : 'Number inspection failed.'); }
   };
+  const manageDocumentIndex = async (remove = false) => {
+    if (!workspace || !bgeAvailable || (!remove && !bgeConsent) || semanticBusy || !selectedDocs.length) return;
+    setSemanticBusy(true); setError('');
+    let completed = 0;
+    try {
+      for (const document of selectedDocs) {
+        await api(`/api/cloud/workspaces/${workspace}/pdfs/${document}/semantic-index`, remove ? 'DELETE' : 'POST',
+          remove ? undefined : { embedding_provider: 'cloudflare', allow_external: true });
+        completed++;
+      }
+      setNotice(`${remove ? 'Removed semantic index for' : 'Indexed'} ${completed} ${completed === 1 ? 'paper' : 'papers'}.`);
+    } catch (cause) {
+      setError(`${completed ? `Completed ${completed} of ${selectedDocs.length}. ` : ''}${cause instanceof Error ? cause.message : 'Semantic index update failed.'}`);
+    } finally { setSemanticBusy(false); }
+  };
   const indexCitation = async (citation: Citation) => {
     if (!workspace || !semanticAvailable || !externalConsent) { setError('Enable Gemini and explicitly consent before indexing a source passage externally.'); return; }
     try { await api(`/api/cloud/workspaces/${workspace}/embeddings`, 'POST', { citation_id: citation.id, allow_external: true }); setNotice('Verified passage added to the workspace semantic index.'); }
@@ -470,29 +510,14 @@ function App() {
     try { await api(`/api/cloud/workspaces/${workspace}/evidence-reports`, 'POST', { title, query: querySearch.trim() }); setQuerySearch(''); setReportTitle(''); await refresh(); setNotice('Evidence report saved with current matching citations.'); }
     catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not save report.'); }
   };
-  const exportSavedReport = async (report: Report, format: 'json' | 'md') => {
+  const exportSavedReport = async (report: Report, format: EvidenceFormat) => {
     try {
-      const full = await api<any>(`/api/cloud/workspaces/${workspace}/evidence-reports/${report.id}`);
-      const sources = Array.isArray(full.evidence) ? full.evidence as Citation[] : [];
-      let contents: string;
-      let mime: string;
-      if (format === 'json') {
-        contents = JSON.stringify(full, null, 2);
-        mime = 'application/json;charset=utf-8';
-      } else {
-        const escape = (value: string) => value.replace(/[\\`*_{}\[\]<>()#+.!|]/g, '\\$&');
-        const evidence = sources.map((source, index) => {
-          const paper = papers.find((item) => item.id === source.paper_id);
-          const quoted = source.quote.split(/\r?\n/).map((line: string) => `> ${line}`).join('\n');
-          return `### Evidence ${index + 1}\n\n${quoted}\n\nSource: ${escape(paper?.title || paper?.filename || 'Research paper')}, page ${source.page}. Citation ID: \`${source.id}\`.`;
-        }).join('\n\n');
-        contents = `# ${escape(full.title)}\n\n**Research question:** ${escape(full.query)}\n\n**Source records:** ${sources.length}\n\n## Retrieved evidence\n\n${evidence || 'No source passages remain available.'}\n\n## Scope and limitations\n\nThis export contains saved retrieved evidence. Retrieval does not establish scientific support or consensus.`;
-        mime = 'text/markdown;charset=utf-8';
-      }
-      const blob = new Blob([contents], { type: mime });
-      const url = URL.createObjectURL(blob);
+      const full = await api<{title: string; query: string; evidence: Citation[]}>(`/api/cloud/workspaces/${workspace}/evidence-reports/${report.id}`);
+      const {text, mime} = formatEvidenceReport(full.title, full.query, full.evidence, papers, format);
+      const url = URL.createObjectURL(new Blob([text], {type: `${mime};charset=utf-8`}));
       const link = document.createElement('a'); link.href = url;
-      link.download = `evidence-${report.id}.${format}`; link.click(); window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      link.download = `evidence-report.${format}`; link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Report export failed.'); }
   };
   const deletePaper = async (paper: Paper) => {
@@ -551,7 +576,7 @@ function App() {
                 </div>
               </div>}{turn.citation_ids.map((id, citationIndex) => { const found = citations.find((item) => item.id === id); return <button className="inline-citation" key={id} onClick={() => found ? selectCitation(found) : void openStoredCitation(id)}><BookOpen size={13}/> Evidence {citationIndex + 1}{found ? ` · p. ${found.page}` : ''}</button>; })}</article>)}</div>}
               {busy && <article className="turn pending-turn"><div className="turn-question"><span className="profile-avatar tiny">R</span><p>{pendingQuestion}</p></div><div className="turn-pending"><LoaderCircle className="spin" size={15}/>{answerState || 'Retrieving evidence…'}</div></article>}{answerState && !busy && <p className="evidence-state"><ShieldCheck size={14}/>{answerState}</p>}
-          {citations.length > 0 && <section className="evidence-results"><div className="evidence-results-heading"><div><p className="eyebrow">RETRIEVED SOURCES</p><h3>{citations.length} exact passages</h3></div><span className="candidate-badge">Candidates · review support</span></div>{citations.map((citation, index) => <article className={`evidence-quote ${activeCitation?.id === citation.id ? 'current' : ''}`} key={citation.id}><button className="evidence-open" onClick={() => selectCitation(citation)}><span className="evidence-number">{index + 1}</span><span><q>{citation.quote}</q><small>{papers.find((paper) => paper.id === citation.paper_id)?.title || 'Research paper'} · page {citation.page}{citation.section ? ` · ${citation.section}` : ''}</small></span><ChevronRight size={15}/></button>{semanticAvailable && <button className="index-passage" onClick={() => void indexCitation(citation)} disabled={!externalConsent} title={externalConsent ? 'Send this verified passage to the external embedding provider' : 'First enable external processing consent'}>Add to semantic index</button>}</article>)}</section>}
+          {citations.length > 0 && <section className="evidence-results"><div className="evidence-results-heading"><div><p className="eyebrow">RETRIEVED SOURCES</p><h3>{citations.length} exact passages</h3></div><span className="candidate-badge">Candidates · review support</span></div>{citations.map((citation, index) => <article className={`evidence-quote ${activeCitation?.id === citation.id ? 'current' : ''}`} key={citation.id}><button className="evidence-open" onClick={() => selectCitation(citation)}><span className="evidence-number">{index + 1}</span><span><q>{citation.quote}</q><small>{papers.find((paper) => paper.id === citation.paper_id)?.title || 'Research paper'} · page {citation.page}{citation.section ? ` · ${citation.section}` : ''}</small></span><ChevronRight size={15}/></button>{semanticAvailable && provider === 'gemini' && !bgeAvailable && <button className="index-passage" onClick={() => void indexCitation(citation)} disabled={!externalConsent} title={externalConsent ? 'Send this verified passage to the external embedding provider' : 'First enable external processing consent'}>Add to semantic index</button>}</article>)}</section>}
               <div ref={conversationEnd}/></div>
               <form className="composer" onSubmit={(event) => void askResearch(event, aiAvailable ? assistantMode : 'evidence')}>
                 <div className="composer-mode">
@@ -590,6 +615,15 @@ function App() {
                         <Search size={14}/> Search evidence
                       </button>}
                 </div>
+                {bgeAvailable && assistantMode === 'assistant' && <div className="document-index-controls">
+                  <label className="consent-toggle"><input type="checkbox" checked={bgeConsent} disabled={busy || semanticBusy}
+                    onChange={(event) => setBgeConsent(event.target.checked)}/>
+                    <span>Send selected public-paper excerpts for indexing and research questions for semantic search to Cloudflare Workers AI.</span>
+                  </label>
+                  <button type="button" className="text-link" onClick={() => void manageDocumentIndex()} disabled={!bgeConsent || !selectedDocs.length || semanticBusy}>Index selected papers</button>
+                  <button type="button" className="text-link" onClick={() => void manageDocumentIndex(true)} disabled={!selectedDocs.length || semanticBusy}>Remove selected indexes</button>
+                  {semanticBusy && <span role="status">Updating semantic index…</span>}
+                </div>}
                 {aiAvailable && provider === 'groq' && assistantMode === 'assistant' && budget && <p className="privacy-warning" role="status">
                   {budget.requests_remaining} requests and {budget.tokens_remaining.toLocaleString()} tokens remaining today.
                   {' '}Resets {budgetTime(budget.reset_at)}.
@@ -614,9 +648,13 @@ function App() {
 
         {page === 'reproducibility' && <section className="analysis-page"><div className="page-intro compact"><div><p className="eyebrow">STRUCTURED STUDY INSPECTION</p><h1>Compare study reporting</h1><p>Compare source-reported methods and reporting signals across selected papers. Missing text is not proof that a method was absent.</p></div><button className="button primary" onClick={() => void compareStudies()} disabled={busy || !selectedComparison.length}><Table2 size={16}/> Compare {selectedComparison.length || ''} papers</button></div><div className="selection-table"><div className="table-heading"><span>Select papers</span><span>{selectedComparison.length} selected</span></div>{papers.map((paper) => <label className="selection-row" key={paper.id}><input type="checkbox" checked={selectedComparison.includes(paper.id)} onChange={(event) => setSelectedComparison((rows) => event.target.checked ? [...rows, paper.id] : rows.filter((id) => id !== paper.id))}/><FileText size={17}/><span><b>{paper.title || paper.filename}</b><small>{paper.authors || 'Authors unavailable'} · {paper.page_count} pages</small></span></label>)}</div>{comparison?.comparisons && <div className="comparison-results"><div className="section-heading"><div><p className="eyebrow">SOURCE-BASED MATRIX</p><h2>Reporting signals</h2></div><span className="candidate-badge">Rubric {comparison.rubric_version}</span></div><div className="comparison-scroll"><table className="comparison-table"><thead><tr><th>Criterion</th>{comparison.comparisons.map((entry: any) => <th key={entry.paper.id}>{entry.paper.title || 'Paper'}</th>)}</tr></thead><tbody>{comparison.comparisons[0]?.items.map((item: any, index: number) => <tr key={item.key || item.label}><th>{item.label}</th>{comparison.comparisons.map((entry: any) => { const signal = entry.items[index]; return <td key={entry.paper.id}><span className={`signal ${signal.state}`}>{signal.state === 'partially_reported' ? 'Signal found' : signal.state === 'not_found' ? 'Not found in sample' : 'Unverified'}</span>{signal.evidence && <details><summary>Inspect source · p. {signal.evidence.page}</summary><blockquote>{signal.evidence.quote}</blockquote></details>}</td>; })}</tr>)}</tbody></table></div></div>}</section>}
 
-        {page === 'numbers' && <section className="analysis-page"><div className="page-intro compact"><div><p className="eyebrow">DETERMINISTIC SOURCE INSPECTION</p><h1>Numerical verification</h1><p>Inspect written number tokens in exact stored passages. This does not validate units, statistical meaning, or whether the result supports a claim.</p></div></div><div className="number-source-grid">{papers.map((paper) => <article className="source-study" key={paper.id}><div className="source-study-head"><span className="doc-icon"><FileText size={17}/></span><div><h2>{paper.title || paper.filename}</h2><small>{paper.page_count} pages</small></div></div><div className="passage-list">{citations.filter((citation) => citation.paper_id === paper.id).map((citation) => <button className="passage-button" key={citation.id} onClick={() => void inspectNumbers(citation)}><span>Page {citation.page}</span><q>{citation.quote}</q></button>)}</div><p className="note">Search evidence first to load exact passages for inspection.</p></article>)}</div></section>}
+        {page === 'numbers' && caps?.numerical_records && <Suspense fallback={<p>Loading numerical verification…</p>}>
+          <NumericalVerification key={workspace} workspace={workspace} sources={citations} papers={papers} api={api}
+            inspect={(id) => { go('assistant'); void openStoredCitation(id); }}/>
+        </Suspense>}
+        {page === 'numbers' && !caps?.numerical_records && <section className="analysis-page"><div className="page-intro compact"><div><p className="eyebrow">DETERMINISTIC SOURCE INSPECTION</p><h1>Numerical verification</h1><p>Inspect written number tokens in exact stored passages. This does not validate units, statistical meaning, or whether the result supports a claim.</p></div></div><div className="number-source-grid">{papers.map((paper) => <article className="source-study" key={paper.id}><div className="source-study-head"><span className="doc-icon"><FileText size={17}/></span><div><h2>{paper.title || paper.filename}</h2><small>{paper.page_count} pages</small></div></div><div className="passage-list">{citations.filter((citation) => citation.paper_id === paper.id).map((citation) => <button className="passage-button" key={citation.id} onClick={() => void inspectNumbers(citation)}><span>Page {citation.page}</span><q>{citation.quote}</q></button>)}</div><p className="note">Search evidence first to load exact passages for inspection.</p></article>)}</div></section>}
 
-        {page === 'reports' && <section className="reports-page"><div className="page-intro compact"><div><p className="eyebrow">SAVED SOURCE QUERIES</p><h1>Evidence reports</h1><p>Save a question and its current matching passages to revisit. Reports use exact stored evidence and are not unrestricted AI-written manuscripts.</p></div></div><div className="report-create"><div><FileText size={19}/><span><b>Create an evidence report</b><small>Save the current evidence search for a question.</small></span></div><label className="report-query"><span className="sr-only">Report title</span><input value={reportTitle} onChange={(e) => setReportTitle(e.target.value)} placeholder="Report title" maxLength={100}/></label><label className="report-query"><span className="sr-only">Evidence question</span><input value={querySearch} onChange={(e) => setQuerySearch(e.target.value)} placeholder="Research question to save" maxLength={300}/></label><button className="button primary" disabled={!querySearch.trim() || !caps?.saved_reports} onClick={() => void createReport()}><Plus size={15}/> Save report</button></div>{reports.length ? <div className="report-list">{reports.map((report) => <article className="report-row" key={report.id}><div className="report-icon"><FileText size={18}/></div><div><h2>{report.title}</h2><p>{report.query}</p><small>{report.source_count} cited passages · {new Date(report.created_at).toLocaleDateString()}</small></div><div className="report-actions"><button className="button quiet" onClick={() => void exportSavedReport(report, 'md')}>Markdown</button><button className="button quiet" onClick={() => void exportSavedReport(report, 'json')}>JSON</button><button className="icon-button" aria-label={`Open report ${report.title}`} onClick={async () => { try { const result = await api<any>(`/api/cloud/workspaces/${workspace}/evidence-reports/${report.id}`); setCitations(result.evidence || []); setPage('assistant'); setAnswerState('Saved report evidence · no new inference was generated.'); } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not open report.'); } }}><ArrowRight size={16}/></button></div></article>)}</div> : <div className="library-empty small-empty"><FileText size={25}/><h2>No saved evidence reports yet</h2><p>Search evidence in the assistant, then save a source query here.</p><button className="text-link" onClick={() => go('assistant')}>Open research assistant <ArrowRight size={14}/></button></div>}</section>}
+        {page === 'reports' && <section className="reports-page"><div className="page-intro compact"><div><p className="eyebrow">SAVED SOURCE QUERIES</p><h1>Evidence reports</h1><p>Save a question and its current matching passages to revisit. Reports use exact stored evidence and are not unrestricted AI-written manuscripts.</p></div></div><div className="report-create"><div><FileText size={19}/><span><b>Create an evidence report</b><small>Save the current evidence search for a question.</small></span></div><label className="report-query"><span className="sr-only">Report title</span><input value={reportTitle} onChange={(e) => setReportTitle(e.target.value)} placeholder="Report title" maxLength={100}/></label><label className="report-query"><span className="sr-only">Evidence question</span><input value={querySearch} onChange={(e) => setQuerySearch(e.target.value)} placeholder="Research question to save" maxLength={300}/></label><button className="button primary" disabled={!querySearch.trim() || !caps?.saved_reports} onClick={() => void createReport()}><Plus size={15}/> Save report</button></div>{reports.length ? <div className="report-list">{reports.map((report) => <article className="report-row" key={report.id}><div className="report-icon"><FileText size={18}/></div><div><h2>{report.title}</h2><p>{report.query}</p><small>{report.source_count} cited passages · {new Date(report.created_at).toLocaleDateString()}</small></div><div className="report-actions"><select className="button quiet" value="" aria-label={`Export ${report.title}`} onChange={(e) => { if (e.target.value) void exportSavedReport(report, e.target.value as EvidenceFormat); }}><option value="">Export report</option>{Object.entries(evidenceFormats).map(([format, label]) => <option key={format} value={format}>{label}</option>)}</select><button className="icon-button" aria-label={`Open report ${report.title}`} onClick={async () => { try { const result = await api<any>(`/api/cloud/workspaces/${workspace}/evidence-reports/${report.id}`); setCitations(result.evidence || []); setPage('assistant'); setAnswerState('Saved report evidence · no new inference was generated.'); } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not open report.'); } }}><ArrowRight size={16}/></button></div></article>)}</div> : <div className="library-empty small-empty"><FileText size={25}/><h2>No saved evidence reports yet</h2><p>Search evidence in the assistant, then save a source query here.</p><button className="text-link" onClick={() => go('assistant')}>Open research assistant <ArrowRight size={14}/></button></div>}</section>}
 
         {page === 'history' && <section className="history-page"><div className="page-intro compact"><div><p className="eyebrow">PERSISTENT WORKSPACE RECORD</p><h1>Research history</h1><p>Conversations are saved with their exact source links. Deleting source evidence also removes turns that cite it.</p></div><button className="button primary" onClick={newConversation}><Plus size={16}/> New conversation</button></div>{groupedTurns.length ? <div className="history-list">{groupedTurns.map((group) => <article className="history-item" key={group.id}><div className="history-icon"><MessageSquareText size={18}/></div><div className="history-main"><p className="eyebrow">{new Date(group.latest.created_at).toLocaleString()}</p><h2>{group.latest.question}</h2><p>{group.latest.answer || 'Evidence search · no generated answer saved'}</p><small>{group.items.reduce((sum, item) => sum + item.citation_ids.length, 0)} linked source references</small></div><div className="history-actions"><button className="button secondary" onClick={() => resumeConversation(group.latest)}>Open conversation</button><button className="icon-button danger" aria-label="Delete conversation" onClick={() => void deleteConversation(group.id)}><Trash2 size={16}/></button></div></article>)}</div> : <div className="library-empty small-empty"><History size={24}/><h2>Your research history will appear here</h2><p>Ask a question in the research assistant to save your first conversation.</p></div>}</section>}
 
