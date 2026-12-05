@@ -1024,6 +1024,12 @@ The second result rules out the schema, system instructions, thinking configurat
 - The cloud route suite passed 37 tests; the focused counterevidence endpoint, header filtering, page-number exclusion and positive keyword-plus-semantic fusion checks passed. TypeScript/Vite passed and the synthetic Chromium fixture passed at desktop, tablet and mobile widths, including the status transparency content. No live providers were called.
 - This UI/docs slice is a local candidate pending a normal staging deploy. The authenticated owner filter acceptance is still pending.
 
+### 2026-12-05 — Filtered-index status correction
+
+- The owner confirmed hybrid retrieval with 6 keyword and 6 semantic results and no fallback. Status incorrectly required reindex solely because page decorations were excluded, despite six stored vectors matching six eligible citations. Status now bases reindex only on stale citation IDs; exact count and ID consistency checks remain.
+- Local fixture confirms six substantive indexed passages, 18 repeated headers excluded, 6/6 coverage and no reindex flag. Focused route/filter/hybrid checks: **4 passed, 36 deselected**. No provider calls or index mutation.
+- Status-only image deployed to existing staging as `dep-dca3abuk1f9s738kjlu0`, digest `sha256:9e20d205e06c5c69b71effabc346b2b55d8a50834d91fbc2a000a15761234529`. Readiness 200; anonymous workspace API 401. The hosted index was preserved.
+
 ### 2026-12-05 — Semantic-index consistency correction deployed
 
 - The owner's deployed run exposed a real contradiction: the status view reported **0/6** verified chunks while semantic search returned **6** results. Root causes were (a) footer detection inferred page height from the last text box, which could classify legitimate body paragraphs on sparse pages as furniture, and (b) the manifest RPC returned only an aggregate count, so status could not compare exact citation IDs against searchable vector IDs. Full-question lexical search also used an AND-style query, hiding passages containing only one distinctive term.
