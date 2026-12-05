@@ -28,7 +28,7 @@ class CloudGemini(CloudResearchProvider):
             "text": {"format": {"schema": ANSWER_SCHEMA}},
         }
 
-    def generate_text(self, payload):
+    def generate_text(self, payload, report_usage):
         response = gemini_transport(self._key, payload, send=self.send)
         return response["output"][0]["content"][0]["text"]
 
@@ -40,7 +40,7 @@ class CloudGemini(CloudResearchProvider):
         prompt = f"task: search result | query: {text}" if purpose == "query" else f"title: none | text: {text}"
         body = {"content": {"parts": [{"text": prompt}]}, "outputDimensionality": EMBEDDING_DIMENSIONS}
 
-        def send():
+        def send(report_usage):
             response = self.send(Request(EMBEDDING_ENDPOINT, data=json.dumps(body, ensure_ascii=False).encode(),
                                          headers={"Content-Type": "application/json", "x-goog-api-key": self._key}))
             try:

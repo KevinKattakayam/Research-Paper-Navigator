@@ -42,6 +42,9 @@ class Workspaces:
     def delete(self, token, workspace):
         return self.rows.pop((token, workspace), None) is not None
 
+    def passage_context(self, token, workspace, anchors, document_ids):
+        return []
+
 
 class Pdfs:
     def __init__(self):

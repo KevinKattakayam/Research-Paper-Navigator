@@ -41,13 +41,16 @@ class CloudResearchProvider:
     max_input_bytes = 16_000
     max_excerpt_bytes = 1_200
     reservation_margin = 0
+    output_cap = MAX_OUTPUT
+    max_answer_chars = 2_000
 
-    def __init__(self, key: str, reserve: Callable, *, send):
+    def __init__(self, key: str, reserve: Callable, *, send, settle=None):
         if not key:
             raise ValueError("A server-side provider key is required.")
         self._key = key
         self.reserve = reserve
         self.send = send
+        self.settle = settle
         self.cache = OrderedDict()
         self.lock = Lock()
 
@@ -62,14 +65,25 @@ class CloudResearchProvider:
                 self.cache.move_to_end(key)
                 return hit[1]
         # Reserve the entire request text and output ceiling before any network call.
-        if not self.reserve(actor, workspace, len(encoded) + output_cap + self.reservation_margin):
-            raise ProviderBudgetExceeded("The free-tier research budget is exhausted or the request is too recent.")
-        result = action()
-        with self.lock:
-            self.cache[key] = (monotonic() + 600, result)
-            self.cache.move_to_end(key)
-            while len(self.cache) > 64:
-                self.cache.popitem(last=False)
+        grant = self.reserve(actor, workspace, len(encoded) + output_cap + self.reservation_margin)
+        if not grant or isinstance(grant, dict) and not grant.get("reservation"):
+            raise CloudBudgetExceeded(grant if isinstance(grant, dict) else None)
+        usage = None
+
+        def report_usage(value):
+            nonlocal usage
+            usage = value
+
+        try:
+            result = action(report_usage)
+            with self.lock:
+                self.cache[key] = (monotonic() + 600, result)
+                self.cache.move_to_end(key)
+                while len(self.cache) > 64:
+                    self.cache.popitem(last=False)
+        finally:
+            if self.settle is not None:
+                self.settle(actor, workspace, grant["reservation"], usage)
         return result
 
     def answer(self, actor, workspace, question, evidence, *, consent):
@@ -91,12 +105,12 @@ class CloudResearchProvider:
             selected.pop(next(reversed(selected)))
             payload = self.answer_payload(question, selected)
 
-        def generate():
-            text = self.generate_text(payload)
+        def generate(report_usage):
+            text = self.generate_text(payload, report_usage)
             try:
                 raw = json.loads(text)
                 answer, ids = raw["answer"], raw["citations"]
-                if set(raw) != {"answer", "citations"} or not isinstance(answer, str) or len(answer) > 2000:
+                if set(raw) != {"answer", "citations"} or not isinstance(answer, str) or len(answer) > self.max_answer_chars:
                     raise ValueError()
                 if not isinstance(ids, list) or len(ids) > 6 or any(
                     not isinstance(item, str) or item not in selected for item in ids
@@ -106,4 +120,10 @@ class CloudResearchProvider:
             except (KeyError, IndexError, TypeError, ValueError, RecursionError):
                 raise ProviderFailure("The provider returned an invalid answer.", code="provider_malformed_response") from None
 
-        return self._call(actor, workspace, self.model, payload, MAX_OUTPUT, generate)
+        return self._call(actor, workspace, self.model, payload, self.output_cap, generate)
+
+
+class CloudBudgetExceeded(ProviderBudgetExceeded):
+    def __init__(self, allowance):
+        super().__init__("The research request exceeded an application budget.", code="budget_exhausted")
+        self.allowance = allowance
