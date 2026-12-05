@@ -25,6 +25,7 @@ const researchErrorCopy: Record<string, string> = {
   provider_rate_or_quota: 'The provider reported a rate or quota limit. Check provider API usage before retrying.',
   provider_authentication: 'The provider rejected the server credential. Contact the workspace operator.',
   provider_permission: 'The provider denied access. The operator should check API key restrictions and project eligibility.',
+  provider_client_signature_denied: 'Groq’s gateway blocked the server client. Evidence search is available while the operator resolves provider access.',
   provider_model_blocked_org: 'Your Groq organization has blocked the configured model. Contact the workspace operator.',
   provider_model_blocked_project: 'The Groq project has blocked the configured model. Contact the workspace operator.',
   provider_model_unavailable: 'The provider could not find the configured model. Contact the workspace operator.',

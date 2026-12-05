@@ -1,16 +1,21 @@
 """Optional, tester-only Groq generation over the shared grounded answer contract."""
 
 import json
+import re
 from urllib.request import Request
 
 from navigator.cloud_research import ANSWER_INSTRUCTIONS, ANSWER_SCHEMA, MAX_OUTPUT, CloudResearchProvider
 from navigator.providers import ProviderFailure, bounded_json
 
-MODEL = "openai/gpt-oss-20b"
+MODEL = "openai/gpt-oss-120b"
+LIGHTWEIGHT_MODEL = "openai/gpt-oss-20b"
+MODELS = (MODEL, LIGHTWEIGHT_MODEL)
 ENDPOINT = "https://api.groq.com/openai/v1/chat/completions"
 
 
 def groq_forbidden(body: bytes) -> str | None:
+    if re.fullmatch(rb"error(?:\s+code)?[\s:]+1010\s*", body, re.IGNORECASE):
+        return "provider_client_signature_denied"
     try:
         error = json.loads(body)["error"]
         if error["type"] == "permissions_error":
@@ -28,15 +33,17 @@ def groq_json(request):
 
 
 class CloudGroq(CloudResearchProvider):
-    model = MODEL
     # Shared rolling limiter permits two calls per minute. Keep each reservation
     # within half the published 8K TPM, with room for chat framing.
     reservation_margin = 128
     max_input_bytes = 4000 - MAX_OUTPUT - reservation_margin
     max_excerpt_bytes = 280
 
-    def __init__(self, key, reserve, *, send=groq_json):
+    def __init__(self, key, reserve, *, model=MODEL, send=groq_json):
+        if model not in MODELS:
+            raise ValueError("Choose a supported Groq research model.")
         super().__init__(key, reserve, send=send)
+        self.model = model
 
     def answer_payload(self, question, selected):
         return {

@@ -29,7 +29,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from navigator.cloud_auth import OAUTH_PROVIDERS, OPAQUE_TOKEN, CloudAuthUnavailable, CloudSession, SupabaseAuth
 from navigator.cloud_discovery import CloudDiscovery
 from navigator.cloud_gemini import CloudGemini
-from navigator.cloud_groq import CloudGroq
+from navigator.cloud_groq import CloudGroq, MODEL as DEFAULT_GROQ_MODEL
 from navigator.cloud_research import allows_external_evidence
 from navigator.cloud_ingestion import (
     ConfinedExtractionFailed, process_ingestion_job, render_document_page, render_stored_citation,
@@ -905,8 +905,11 @@ def staging_app():
         elif not key:
             research_provider_unavailable_reason = "provider_key_missing"
         else:
-            adapter = CloudGemini if research_provider_name == "gemini" else CloudGroq
-            research = adapter(key, pdfs.reserve_cloud_ai)
+            if research_provider_name == "groq":
+                research = CloudGroq(key, pdfs.reserve_cloud_ai,
+                                     model=os.environ.get("RPN_CLOUD_GROQ_MODEL", DEFAULT_GROQ_MODEL))
+            else:
+                research = CloudGemini(key, pdfs.reserve_cloud_ai)
     else:
         research_provider_unavailable_reason = "free_tier_not_confirmed"
     return create_cloud_app(SupabaseAuth(origin, publishable), SupabaseWorkspaces(origin, publishable),
