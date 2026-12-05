@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, BookOpen, GitBranch, Search, Trash2 } from 'lucide-react';
+import ReactMarkdown from 'react-markdown';
 
 type Paper = {id: string; title: string | null; filename: string; provenance: string};
 type Candidate = {citation_id: string; paper_id: string; page: number; section: string | null; statement: string};
@@ -13,10 +14,14 @@ type Comparison = {relationship: string; explanation: string; required_informati
   findings?: {facet: string; state: string}[]; left_citation_id?: string; right_citation_id?: string};
 type ComparisonRun = {id: string; left_id: string; right_id: string; result: Comparison;
   reviews: {decision: string; note: string; created_at: string}[]};
+type SemanticRun = {id: string; left_citation_id: string; right_citation_id: string;
+  assessment: string; provider: string; model: string; citation_ids: string[];
+  deterministic: Comparison; reviews: Review[]};
 type Props = {
   workspace: string; papers: Paper[];
   api: <T>(path: string, method?: string, body?: unknown) => Promise<T>;
   inspect: (id: string) => void;
+  researchAi?: {provider: 'groq' | 'gemini'; status: string};
 };
 const contextFields = [
   ['research_question', 'Research question'], ['dataset', 'Dataset'], ['population', 'Population'],
@@ -28,7 +33,7 @@ const relationships = ['supports', 'contradicts', 'qualifies', 'extends', 'repli
   'partially_supports', 'not_comparable', 'insufficient_evidence'];
 const label = (value: string) => value.replaceAll('_', ' ');
 
-export default function ClaimGraph({ workspace, papers, api, inspect }: Props) {
+export default function ClaimGraph({ workspace, papers, api, inspect, researchAi }: Props) {
   const base = `/api/cloud/workspaces/${workspace}`;
   const graphPath = base + '/claim-graph';
   const [graph, setGraph] = useState<Graph>({claims: [], edges: []});
@@ -49,6 +54,10 @@ export default function ClaimGraph({ workspace, papers, api, inspect }: Props) {
   const [linkNote, setLinkNote] = useState('');
   const [comparison, setComparison] = useState<Comparison | null>(null);
   const [comparisonRuns, setComparisonRuns] = useState<ComparisonRun[]>([]);
+  const [semanticRuns, setSemanticRuns] = useState<SemanticRun[]>([]);
+  const [semanticConsent, setSemanticConsent] = useState(false);
+  const [semanticNotes, setSemanticNotes] = useState<Record<string, string>>({});
+  const [semanticDecisions, setSemanticDecisions] = useState<Record<string, string>>({});
   const [comparisonNote, setComparisonNote] = useState<Record<string, string>>({});
   const [comparisonDecision, setComparisonDecision] = useState<Record<string, string>>({});
   const [status, setStatus] = useState('');
@@ -60,6 +69,8 @@ export default function ClaimGraph({ workspace, papers, api, inspect }: Props) {
     let active = true;
     api<Graph>(graphPath).then(data => { if (active) setGraph(data); }).catch(cause => { if (active) setError(describe(cause)); });
     api<ComparisonRun[]>(base + '/claim-comparison-runs').then(data => { if (active) setComparisonRuns(data); })
+      .catch(cause => { if (active) setError(describe(cause)); });
+    api<SemanticRun[]>(base + '/semantic-comparisons').then(data => { if (active) setSemanticRuns(data); })
       .catch(cause => { if (active) setError(describe(cause)); });
     return () => { active = false; };
   }, [api, graphPath]);
@@ -207,6 +218,20 @@ export default function ClaimGraph({ workspace, papers, api, inspect }: Props) {
         setComparison(saved.result);
         setComparisonRuns(await api<ComparisonRun[]>(base + '/claim-comparison-runs'));
       })}>Analyze and save disclosed context</button>
+      {researchAi?.status === 'available' && <div className="claim-comparison">
+        <h3>Evidence-grounded semantic assessment</h3>
+        <p>Compare claims from two different papers with {researchAi.provider}. This sends their exact cited passages to that provider and uses your research allowance. A generated interpretation still needs researcher review.</p>
+        <label className="semantic-consent"><input type="checkbox" checked={semanticConsent} onChange={event => setSemanticConsent(event.target.checked)}/>
+          I consent to send these two source passages to {researchAi.provider} for this assessment.</label>
+        <button className="button secondary" disabled={busy || !pairReady || !semanticConsent ||
+          lookupClaim(pair.source_id)?.paper_id === lookupClaim(pair.target_id)?.paper_id}
+          onClick={() => void action(async () => {
+            await api(base + '/semantic-comparisons', 'POST', {...pair, allow_external: true,
+              external_provider: researchAi.provider});
+            setSemanticRuns(await api<SemanticRun[]>(base + '/semantic-comparisons'));
+            setSemanticConsent(false); setStatus('Two-source assessment saved for researcher review.');
+          })}>Assess and save with {researchAi.provider}</button>
+      </div>}
       {comparison && <div className="claim-comparison" role="status"><b>{label(comparison.relationship)}</b>
         <p>{comparison.explanation}</p>
         {comparison.required_information.length > 0 && <p>Required context: {comparison.required_information.map(label).join(', ')}.</p>}
@@ -233,6 +258,30 @@ export default function ClaimGraph({ workspace, papers, api, inspect }: Props) {
               {decision: comparisonDecision[run.id] || 'needs_review', note: comparisonNote[run.id].trim()});
             setComparisonRuns(await api<ComparisonRun[]>(base + '/claim-comparison-runs'));
           })}>Save comparison review</button>
+          {run.reviews.map((review, index) => <p key={index}>{label(review.decision)} · {review.note}</p>)}
+        </article>)}</details>}
+      {semanticRuns.length > 0 && <details><summary>{semanticRuns.length} semantic assessments</summary>
+        {semanticRuns.map(run => <article className="claim-comparison" key={run.id}>
+          <h3>Two-paper assessment · {run.provider} / {run.model}</h3>
+          <p>Generated interpretation; source support and scientific compatibility require researcher review.</p>
+          <div className="research-markdown"><ReactMarkdown>{run.assessment}</ReactMarkdown></div>
+          <div className="report-actions">{run.citation_ids.map((id, index) => <button key={id}
+            className="text-link" onClick={() => inspect(id)}>Inspect source {index + 1}</button>)}</div>
+          <details><summary>Literal context baseline</summary><p>{run.deterministic.explanation}</p>
+            <small>{run.deterministic.limitation}</small></details>
+          <label>Review decision<select value={semanticDecisions[run.id] || 'needs_review'}
+            onChange={event => setSemanticDecisions(items => ({...items, [run.id]: event.target.value}))}>
+            <option value="needs_review">Needs review</option>
+            <option value="confirmed_within_scope">Confirmed within source scope</option>
+            <option value="rejected">Rejected</option></select></label>
+          <label>Review rationale<textarea maxLength={600} value={semanticNotes[run.id] || ''}
+            onChange={event => setSemanticNotes(items => ({...items, [run.id]: event.target.value}))}/></label>
+          <button className="button secondary" disabled={busy || !semanticNotes[run.id]?.trim()}
+            onClick={() => void action(async () => {
+              await api(base + '/semantic-comparisons/' + run.id + '/reviews', 'POST',
+                {decision: semanticDecisions[run.id] || 'needs_review', note: semanticNotes[run.id].trim()});
+              setSemanticRuns(await api<SemanticRun[]>(base + '/semantic-comparisons'));
+            })}>Save assessment review</button>
           {run.reviews.map((review, index) => <p key={index}>{label(review.decision)} · {review.note}</p>)}
         </article>)}</details>}
       <label>Researcher relationship<select aria-label="Researcher relationship" value={relation} onChange={event => setRelation(event.target.value)}>

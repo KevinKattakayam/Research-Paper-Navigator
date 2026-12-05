@@ -138,5 +138,26 @@
 .gap-actions { display: flex; flex-wrap: wrap; gap: .45rem; }
 .gap-run { margin: 1.2rem 0; padding: 1rem; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); }
 .gap-run h3 { margin: 0 0 .4rem; }
+.synthesis-dimensions { display: flex; flex-wrap: wrap; gap: .6rem 1.2rem; padding: .8rem 1rem; }
+.synthesis-dimensions label { display: inline-flex; align-items: center; gap: .45rem; text-transform: capitalize; }
+.synthesis-matrix { margin-top: 2rem; }
+.synthesis-dimension { margin: 1.5rem 0; }
+.synthesis-cells { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: .8rem; }
+.synthesis-cells article { border: 1px solid var(--line); border-radius: 12px; padding: 1rem; background: var(--surface-2); }
+.synthesis-entry { padding: .7rem 0; border-top: 1px solid var(--line); }
+.synthesis-entry p { overflow-wrap: anywhere; }
+.synthesis-page .comparison-card > label { display: block; margin: 1rem 0 .5rem; font-weight: 600; }
+.synthesis-page .comparison-card > label input { display: block; width: min(100%, 480px); margin-top: .35rem; }
+.synthesis-page .comparison-card > select { display: block; max-width: 240px; margin: .45rem 0; }
+.synthesis-page .comparison-card > .button { margin: .35rem .55rem .35rem 0; }
+.scientific-stress .selection-table > select { display: block; width: calc(100% - 2rem); margin: 1rem; }
+.stress-result { margin-top: 2rem; }
+.stress-result .synthesis-cells article { display: grid; align-content: start; gap: .7rem; }
+.stress-result .synthesis-cells label { display: flex; align-items: center; gap: .4rem; }
+.stress-review { max-width: 680px; padding: 1rem; margin: 1.5rem 0; border: 1px solid var(--line); border-radius: 12px; }
+.stress-review label { display: block; margin: .8rem 0; }
+.stress-review textarea { display: block; width: 100%; min-height: 90px; margin-top: .4rem; }
 .gap-candidate { margin-top: 1rem; padding: 1rem; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
 .gap-candidate .gap-select { width: auto; max-width: 100%; margin: 0 .5rem .5rem 0; }
+.semantic-consent { display: flex !important; align-items: flex-start; gap: .65rem; margin: .8rem 0; line-height: 1.45; }
+.semantic-consent input { flex: 0 0 auto; margin-top: .25rem; }

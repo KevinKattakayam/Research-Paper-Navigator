@@ -112,6 +112,66 @@ def gap_evidence_dependencies(gaps: list[dict], runs: list[dict], claims: list[d
             "limitation": "This lineage covers saved gap hypotheses and private-paper challenges only."}
 
 
+def scientific_evidence_dependencies(gaps, challenges, claims, comparisons, syntheses, stress=(), semantic=()):
+    """Extend the original bounded impact shape across persisted hosted artifacts."""
+    base = gap_evidence_dependencies(gaps, challenges, claims)
+    nodes = {item["id"]: item for item in base["nodes"]}
+    edges = list(base["edges"])
+
+    def node(kind, identity, **details):
+        key = f"{kind}:{identity}"
+        nodes.setdefault(key, {"id": key, "kind": kind, **details})
+        return key
+
+    def link(child, parent, role):
+        edges.append({"child": child, "parent": parent, "role": role})
+
+    claim_ids = {row["id"] for row in claims}
+    for run in comparisons[:40]:
+        root = node("comparison", run["id"], status=(run.get("reviews") or [{}])[0].get("decision")
+                    or "needs_review")
+        for side in ("left", "right"):
+            identity = run.get(f"{side}_id")
+            citation = run.get(f"{side}_citation_id")
+            if identity and identity in claim_ids:
+                link(root, node("claim", identity, status="available"), f"{side}_claim")
+            if citation:
+                passage = node("passage", citation, citation_id=citation)
+                link(root, passage, f"{side}_evidence")
+    for run in syntheses[:10]:
+        root = node("synthesis", run["id"], status=(run.get("reviews") or [{}])[0].get("decision")
+                    or "needs_review")
+        for paper in run.get("scope", [])[:4]:
+            link(root, node("paper", paper), "selected_paper")
+        for citation in run.get("source_ids", [])[:160]:
+            link(root, node("passage", citation, citation_id=citation), "exact_matrix_evidence")
+    for run in stress[:15]:
+        root = node("stress_test", run["id"], status=(run.get("reviews") or [{}])[0].get("outcome")
+                    or "needs_review")
+        if run.get("claim_id") in claim_ids:
+            link(root, node("claim", run["claim_id"], status="available"), "tested_claim")
+        for citation in run.get("source_ids", [])[:26]:
+            link(root, node("passage", citation, citation_id=citation),
+                 "anchor_evidence" if citation == run.get("citation_id") else "stress_candidate")
+    for run in semantic[:12]:
+        root = node("semantic_assessment", run["id"], status=(run.get("reviews") or [{}])[0].get("decision")
+                    or "needs_review")
+        for side in ("left", "right"):
+            identity = run.get(f"{side}_id")
+            citation = run.get(f"{side}_citation_id")
+            if identity in claim_ids:
+                link(root, node("claim", identity, status="available"), f"{side}_claim")
+            if citation:
+                link(root, node("passage", citation, citation_id=citation), f"{side}_exact_evidence")
+    kept = list(nodes.values())[:NODE_BUDGET]
+    kept_ids = {item["id"] for item in kept}
+    visible_edges = [edge for edge in edges if edge["child"] in kept_ids and edge["parent"] in kept_ids]
+    return {"version": "scientific-dependency-v1", "nodes": kept,
+            "edges": visible_edges[:EDGE_BUDGET],
+            "truncated": base["truncated"] or len(nodes)>NODE_BUDGET or len(visible_edges)>EDGE_BUDGET,
+            "limitation": "Lineage covers persisted gaps, private-paper challenges, claim comparisons, syntheses, stress runs and reviewed semantic assessments. It does not establish the truth of a scientific relationship."}
+
+
 def cloud_gap_proposal(node: dict, source, scope: list[str]) -> dict | None:
     """Reuse the original gap algorithm on a verified hosted claim and citation."""
     if (source is None or source.provenance != "server_verified" or source.id != node.get("citation_id")
