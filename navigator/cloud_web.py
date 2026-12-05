@@ -148,6 +148,27 @@ def research_question_intent(query: str) -> str | None:
     return next(iter(research_question_intents(query)), None)
 
 
+LEXICAL_STOPWORDS = frozenset({
+    "about", "after", "also", "and", "are", "can", "could", "does", "doesnt", "explain", "find",
+    "for", "from", "give", "how", "into", "its", "main", "much", "paper", "please", "show", "tell",
+    "that", "the", "their", "them", "these", "this", "those", "through", "under", "using", "was",
+    "value", "what", "when", "where", "which", "while", "who", "with", "work", "works", "would", "you",
+})
+
+
+def research_lexical_expansion(query: str) -> str | None:
+    """Build a bounded OR query so one exact scientific term can retrieve a passage."""
+    terms = []
+    for token in re.findall(r"[a-z][a-z0-9-]{2,}", query.lower()):
+        token = token.strip("-")
+        if len(token) >= 3 and token not in LEXICAL_STOPWORDS and token not in terms:
+            terms.append(token)
+    if not terms:
+        return None
+    chosen = set(sorted(terms, key=lambda term: (-len(term), terms.index(term)))[:8])
+    return " OR ".join(f'"{term}"' for term in terms if term in chosen)[:300]
+
+
 FOLLOW_UP_REFERENCE = re.compile(
     r"\b(?:it|its|they|their|these|those|(?:that|this) (?:finding|method|result|value))\b"
     r"|^\s*(?:and|what about|how about)\b", re.IGNORECASE,
@@ -162,43 +183,41 @@ PAGE_DECORATION = re.compile(
 
 
 def page_furniture_ids(groups):
-    """Identify exact page numbers and short lines repeated in page margins.
+    """Identify standalone page numbers and repeated lines at stable page edges.
 
     The stored passage IDs are returned unchanged: this only gates retrieval and
-    embedding, so PDF coordinates and citation provenance remain intact.
+    embedding, so PDF coordinates and citation provenance remain intact. Never
+    infer page dimensions from the text extents: sparse pages can make body text
+    look like a footer when the last extracted paragraph is used as page height.
     """
     explicit = set()
     candidates = {}
     for rows in groups:
-        bottom_by_page = {}
-        for row in rows:
-            try:
-                bottom_by_page[row.page] = max(bottom_by_page.get(row.page, 0), float(row.bbox[3]))
-            except (AttributeError, IndexError, TypeError, ValueError):
-                continue
         for row in rows:
             quote = " ".join(row.quote.split())
             if (PAGE_DECORATION.fullmatch(quote) or
                     re.search(r"\b(?:running\s+header|page\s+header|page\s+footer)\b", row.section or "", re.I)):
                 explicit.add(row.id)
                 continue
-            if row.kind != "text" or not 5 <= len(quote) <= 180 or len(quote.split()) > 20:
+            if (row.kind != "text" or not 5 <= len(quote) <= 120 or len(quote.split()) > 14
+                    or re.search(r"[.!?;:]\s*$", quote)):
                 continue
             try:
                 y0, y1 = float(row.bbox[1]), float(row.bbox[3])
-                page_bottom = bottom_by_page[row.page]
-            except (AttributeError, IndexError, KeyError, TypeError, ValueError):
-                continue
-            if page_bottom <= 0 or not (y0 <= page_bottom * 0.09 or y1 >= page_bottom * 0.91):
+            except (AttributeError, IndexError, TypeError, ValueError):
                 continue
             normalized = re.sub(r"\d+", "#", quote.casefold())
             normalized = re.sub(r"[^\w#]+", " ", normalized).strip()
             if normalized:
-                candidates.setdefault((row.paper_id, normalized), []).append(row)
+                candidates.setdefault((row.paper_id, normalized), []).append((row, y0, y1))
     repeated = set()
     for occurrences in candidates.values():
-        if len({row.page for row in occurrences}) >= 3:
-            repeated.update(row.id for row in occurrences)
+        if len({row.page for row, _, _ in occurrences}) < 3:
+            continue
+        top_header = all(y0 <= 72 and y1 <= 96 for _, y0, y1 in occurrences)
+        bottom_footer = all(y1 >= 720 for _, _, y1 in occurrences)
+        if top_header or bottom_footer:
+            repeated.update(row.id for row, _, _ in occurrences)
     return explicit | repeated
 
 
@@ -233,6 +252,15 @@ def contextual_bge_sources(candidates, passages, excluded_ids):
                  anchor.quote[:480], neighbor.quote[:220] if neighbor else None]
         result.append({"id": anchor.id, "text": "\n".join(part for part in parts if part)})
     return result
+
+
+def bge_manifest_indexed_ids(manifest):
+    values = manifest.get("indexed_ids") if isinstance(manifest, dict) else None
+    if (not isinstance(values, list) or len(values) > 48
+            or any(not isinstance(identity, str) or CITATION_ID.fullmatch(identity) is None for identity in values)
+            or len(set(values)) != len(values)):
+        raise DeliveryUnavailable()
+    return set(values)
 
 
 def substantive_evidence(query, rows, excluded_ids=()):
@@ -977,10 +1005,16 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                 intents = research_question_intents(data.query)
                 direct = await workspace_call(request, workspaces.search_selected_evidence,
                                               workspace, data.query.strip(), data.document_ids)
+                term_query = research_lexical_expansion(data.query)
+                term_matches = (await workspace_call(request, workspaces.search_selected_evidence,
+                                workspace, term_query, data.document_ids)
+                                if term_query and term_query != data.query.strip() else [])
                 expansions = await gather(*(workspace_call(request, workspaces.search_selected_evidence,
                     workspace, intent, data.document_ids) for intent in intents))
                 intent_query = intents[0] if intents else None
-                evidence = rank_selected_evidence(data.query, direct, expansions[0] if expansions else [], intent_query)
+                keyword_candidates = [*direct, *term_matches, *(row for group in expansions for row in group)]
+                evidence = rank_selected_evidence(data.query, [*direct, *term_matches],
+                                                  expansions[0] if expansions else [], intent_query)
                 if len(intents) > 1:
                     used_sections = {(row.paper_id, row.section) for row in evidence[:2]}
                     supplemental = []
@@ -999,6 +1033,7 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                     evidence = list(ordered.values())[:8]
             else:
                 evidence = await workspace_call(request, workspaces.search_evidence, workspace, data.query)
+                keyword_candidates = evidence
             if not evidence and previous and FOLLOW_UP_REFERENCE.search(data.query):
                 antecedent = next((prior for prior in reversed(previous) if not FOLLOW_UP_REFERENCE.search(prior)),
                                   previous[-1])
@@ -1008,9 +1043,12 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                 else:
                     evidence = await workspace_call(request, workspaces.search_evidence, workspace, antecedent)
                 evidence = evidence[:8]
+                keyword_candidates = evidence
             furniture_cache = {}
             furniture = await page_furniture_for(request, workspace, evidence, furniture_cache) if data.document_ids else set()
             evidence = substantive_evidence(data.query, evidence, furniture)
+            keyword_candidates = substantive_evidence(data.query, keyword_candidates, furniture)
+            keyword_results = len({row.id for row in keyword_candidates})
             if data.document_ids and evidence:
                 anchors = [row.id for row in evidence[:3]]
                 neighbors = await workspace_call(request, workspaces.passage_context,
@@ -1027,7 +1065,6 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
             if not external:
                 return {"mode": "evidence", "answer": "", "evidence": evidence,
                         "evidence_state": evidence_state(evidence), "ai_state": "not_requested"}
-            keyword_results = len(evidence)
             retrieval = "adaptive_lexical" if data.retrieval == "adaptive" else "lexical"
             semantic_results = 0
             fallback_reason = None
@@ -1070,7 +1107,6 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                         furniture.update(await page_furniture_for(request, workspace, rows, furniture_cache))
                         evidence = substantive_evidence(data.query, evidence, furniture)
                         rows = substantive_evidence(data.query, rows, furniture)
-                        keyword_results = len(evidence)
                     dense = [row for row in rows if allows_external_evidence(row, consent=data.allow_external)]
                     semantic_results = len(dense)
                     if data.retrieval == "dense":
@@ -1196,10 +1232,21 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                 if paper is None:
                     raise HTTPException(404, "Verified paper not found in this workspace.")
                 sources = contextual_bge_sources(manifest["sources"], passages, furniture)
-                if manifest["indexed"]:
-                    if len(sources) < len(manifest["sources"]):
-                        raise HTTPException(409, "Remove this older index, then reindex to exclude recurring page headers and footers.")
-                    return {"indexed_chunks": manifest["indexed"], "provider": "cloudflare"}
+                candidates = {row["id"] for row in sources}
+                manifest_indexed = manifest.get("indexed")
+                indexed_ids = bge_manifest_indexed_ids(manifest)
+                searchable_indexed = await run_in_threadpool(
+                    pdf_repository.bge_call, actor, workspace, "index_state", source_documents=[str(document)])
+                if (type(manifest_indexed) is not int or not 0 <= manifest_indexed <= 48
+                        or type(searchable_indexed) is not int or not 0 <= searchable_indexed <= 48
+                        or len(manifest["sources"]) > 48):
+                    raise DeliveryUnavailable()
+                if (manifest_indexed != len(indexed_ids) or searchable_indexed != len(indexed_ids)):
+                    raise HTTPException(409, "The index count is inconsistent with searchable vectors. Remove it before reindexing.")
+                if indexed_ids:
+                    if indexed_ids != candidates or len(sources) < len(manifest["sources"]):
+                        raise HTTPException(409, "The existing index has stale or incomplete sources. Remove it before reindexing.")
+                    return {"indexed_chunks": len(indexed_ids), "provider": "cloudflare"}
                 if not sources:
                     raise HTTPException(409, "This paper has no eligible text passages to index.")
                 vectors = await run_in_threadpool(lambda: document_embedder.embed(
@@ -1207,6 +1254,15 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                 stored = await run_in_threadpool(pdf_repository.bge_call, actor, workspace, "store", target=str(document),
                     vectors={row["id"]: vector for row, vector in zip(sources, vectors, strict=True)},
                     started_at=manifest["started_at"], external_consent=True)
+                if stored is True:
+                    verified_manifest = await run_in_threadpool(
+                        pdf_repository.bge_call, actor, workspace, "sources", target=str(document))
+                    verified_ids = bge_manifest_indexed_ids(verified_manifest)
+                    searchable_indexed = await run_in_threadpool(
+                        pdf_repository.bge_call, actor, workspace, "index_state", source_documents=[str(document)])
+                    if (type(searchable_indexed) is not int or verified_manifest.get("indexed") != len(verified_ids)
+                            or searchable_indexed != len(verified_ids) or verified_ids != candidates):
+                        raise HTTPException(409, "The index write does not match its verified citation IDs. Remove it before retrying.")
             except ProviderBudgetExceeded:
                 raise HTTPException(429, "The application’s embedding allowance is temporarily exhausted.") from None
             except ProviderFailure as error:
@@ -1234,17 +1290,32 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                 if paper is None:
                     raise HTTPException(404, "Verified paper not found in this workspace.")
                 eligible = contextual_bge_sources(manifest["sources"], passages, furniture)
-                candidates = len(eligible)
-                indexed = manifest.get("indexed")
-                if type(indexed) is not int or not 0 <= indexed <= 48 or candidates > 48:
+                candidate_ids = {row["id"] for row in eligible}
+                candidates = len(candidate_ids)
+                manifest_indexed = manifest.get("indexed")
+                indexed_ids = bge_manifest_indexed_ids(manifest)
+                indexed = await run_in_threadpool(
+                    pdf_repository.bge_call, actor, workspace, "index_state", source_documents=[str(document)])
+                if (type(manifest_indexed) is not int or not 0 <= manifest_indexed <= 48
+                        or type(indexed) is not int or not 0 <= indexed <= 48 or candidates > 48
+                        or len(manifest["sources"]) > 48):
                     raise DeliveryUnavailable()
                 excluded = len(manifest["sources"]) - candidates
-                needs_reindex = indexed > 0 and excluded > 0
-                state = ("reindex_required" if needs_reindex else
-                         "not_indexed" if indexed == 0 else "indexed" if indexed >= candidates else "partial")
-                return {"status": state, "indexed_chunks": indexed, "candidate_chunks": candidates,
-                        "coverage_percent": None if needs_reindex else round(indexed * 100 / candidates) if candidates else 0,
+                verified_ids = indexed_ids & candidate_ids
+                stale_ids = indexed_ids - candidate_ids
+                consistent = manifest_indexed == len(indexed_ids) == indexed
+                needs_reindex = bool(stale_ids or (indexed_ids and excluded > 0))
+                state = ("inconsistent" if not consistent else "reindex_required" if needs_reindex else
+                         "not_indexed" if not indexed_ids else "indexed" if len(verified_ids) == candidates else "partial")
+                diagnostic = ("index_state_mismatch" if not consistent else
+                              "stale_vector_sources" if stale_ids else
+                              "page_furniture_requires_reindex" if needs_reindex else None)
+                return {"status": state, "indexed_chunks": len(verified_ids), "candidate_chunks": candidates,
+                        "searchable_indexed_chunks": indexed, "stale_indexed_chunks": len(stale_ids),
+                        "coverage_percent": None if needs_reindex or not consistent else round(len(verified_ids) * 100 / candidates) if candidates else 0,
                         "excluded_page_furniture": excluded, "reindex_required": needs_reindex,
+                        "manifest_indexed_chunks": manifest_indexed, "counts_consistent": consistent and not stale_ids,
+                        "diagnostic_code": diagnostic,
                         "provider": "cloudflare"}
             except HTTPException:
                 raise

@@ -874,10 +874,10 @@ def test_workspace_conversation_followup_and_history_are_scoped():
         next_turn = payload | {"query": "What was its value?", "thread_id": thread}
         assert client.post(f"{base}/research-assistant", json=next_turn, headers=headers).json()["thread_id"] == thread
         assert questions == ["What was measured?", "Prior questions in this conversation:\nWhat was measured?\nCurrent follow-up: What was its value?"]
-        assert searches == ["What was measured?", "What was its value?", "What was measured?"]
+        assert searches == ["What was measured?", '"measured"', "What was its value?", "What was measured?"]
         unrelated = next_turn | {"query": "Who funded the study?", "allow_external": False, "save_turn": False}
         assert client.post(f"{base}/research-assistant", json=unrelated, headers=headers).json()["evidence"] == []
-        assert searches[-1] == "Who funded the study?" and len(searches) == 4
+        assert searches[-2:] == ["Who funded the study?", '"funded" OR "study"'] and len(searches) == 6
         sign_in(client, "b@example.test")
         assert client.get(f"{base}/research-history").status_code == 404
         login = sign_in(client)
@@ -945,8 +945,10 @@ def test_document_bge_consent_and_scope_are_independent_of_groq():
             return None
         if operation == "sources":
             assert params == {"target": str(PAPER)}
-            return {"indexed": len(stored), "started_at": "2026-12-05T08:00:00Z",
+            return {"indexed": len(stored), "indexed_ids": list(stored), "started_at": "2026-12-05T08:00:00Z",
                     "sources": [{"id": row.id, "text": row.quote} for row in (source, lexical_source)]}
+        if operation == "index_state":
+            return len(stored)
         if operation == "store":
             assert params["external_consent"]
             stored.update(params["vectors"])
@@ -977,7 +979,11 @@ def test_document_bge_consent_and_scope_are_independent_of_groq():
         document_id=PAPER, page_count=3, provenance="server_verified", created_at="2026-12-05T08:00:00Z",
     )]
     workspaces.reporting_sources = lambda *args: [source, lexical_source]
-    workspaces.search_selected_evidence = lambda *args: [lexical_source]
+    lexical_queries = []
+    def search_selected(_token, _workspace, query, _documents):
+        lexical_queries.append(query)
+        return [lexical_source] if query == '"temperature"' else []
+    workspaces.search_selected_evidence = search_selected
     answer_inputs = []
     def answer(_actor, _workspace, _question, sources, **_kwargs):
         answer_inputs.append({row.id for row in sources})
@@ -998,7 +1004,9 @@ def test_document_bge_consent_and_scope_are_independent_of_groq():
         assert indexed.status_code == 200
         assert indexed.json() == {"status": "indexed", "indexed_chunks": 2, "candidate_chunks": 2,
                                   "coverage_percent": 100, "excluded_page_furniture": 0,
-                                  "reindex_required": False, "provider": "cloudflare"}
+                                  "reindex_required": False, "manifest_indexed_chunks": 2,
+                                  "searchable_indexed_chunks": 2, "stale_indexed_chunks": 0,
+                                  "counts_consistent": True, "diagnostic_code": None, "provider": "cloudflare"}
         query = {"query": "What temperature?", "allow_external": True, "external_provider": "groq",
                  "retrieval": "hybrid", "document_ids": [str(PAPER)]}
         assert client.post(base + "/research-assistant", json=query, headers=headers).status_code == 422
@@ -1009,6 +1017,7 @@ def test_document_bge_consent_and_scope_are_independent_of_groq():
         assert response.json()["retrieval_fallback_reason"] is None
         assert response.json()["evidence"][0]["id"] == source.id
         assert answer_inputs == [{source.id, lexical_source.id}]
+        assert '"temperature"' in lexical_queries
         assert client.delete(path, headers=headers).status_code == 204
         assert client.get(path).json()["status"] == "not_indexed"
         fallback = client.post(base + "/research-assistant", json=query | {"embedding_provider": "cloudflare"}, headers=headers).json()
@@ -1038,18 +1047,81 @@ def test_repeated_page_furniture_is_excluded_without_changing_citation_ids():
         passages.extend((row(1, page, f"SentireCache · Page {page}", (40, 5, 500, 20)),
                          row(2, page, f"The cache protocol stores trace {page} for later validation.",
                              (40, 120, 500, 150)),
-                         row(3, page, f"Distinct footer note {page}.", (40, 475, 500, 490))))
+                         row(3, page, "Journal of Reliable Systems · Volume 18", (40, 760, 500, 778)),
+                         row(4, page, "The method used a private baseline.", (40, 730, 500, 748)),
+                         row(5, page, f"Distinct footer note {page}.", (40, 475, 500, 490))))
     passages.append(SimpleNamespace(id=f"{'a' * 64}.5.1", paper_id="a" * 64, page=5,
                                     quote="5", bbox=(40, 490, 500, 500), section="", kind="text"))
     excluded = page_furniture_ids([passages])
     headers = {entry.id for entry in passages if entry.quote.startswith("SentireCache")}
     assert headers <= excluded
+    footers = {entry.id for entry in passages if entry.quote.startswith("Journal of Reliable Systems")}
+    assert footers <= excluded
     assert f"{'a' * 64}.5.1" in excluded
     assert all(entry.id not in excluded for entry in passages if entry.quote.startswith("The cache protocol"))
+    assert all(entry.id not in excluded for entry in passages if entry.quote.startswith("The method used"))
 
     sources = contextual_bge_sources([{"id": passages[0].id}, {"id": passages[1].id}], passages, excluded)
     assert [source["id"] for source in sources] == [passages[1].id]
     assert "SentireCache" not in sources[0]["text"]
+
+
+def test_research_lexical_expansion_keeps_specific_terms_and_uses_or_semantics():
+    from navigator.cloud_web import research_lexical_expansion
+
+    assert research_lexical_expansion("How does SentireCache reduce stale reads?") == (
+        '"sentirecache" OR "reduce" OR "stale" OR "reads"'
+    )
+    assert research_lexical_expansion("How does it work?") is None
+
+
+def test_index_status_requires_rebuild_when_existing_vectors_contain_repeated_headers():
+    from navigator.cloud_workspaces import ResearchPaper, SearchCitation
+
+    paper_id = "a" * 64
+    rows = []
+    for page in range(1, 4):
+        rows.extend((
+            SearchCitation(id=f"{paper_id}.{page}.1", paper_id=paper_id, page=page,
+                bbox=(40, 8, 500, 24), section="Header", kind="text",
+                quote="Journal of Reliable Systems · Volume 18", provenance="server_verified", document_id=PAPER),
+            SearchCitation(id=f"{paper_id}.{page}.2", paper_id=paper_id, page=page,
+                bbox=(40, 150, 500, 190), section="Results", kind="text",
+                quote=f"The tested cache protocol reduced the replay latency by {page} percent.", provenance="server_verified",
+                document_id=PAPER),
+        ))
+    candidates = [{"id": row.id, "text": row.quote} for row in rows]
+    pdfs, workspaces = Pdfs(), Workspaces()
+    pdfs.bge_call = lambda _actor, _workspace, operation, **_params: (
+        ({"indexed": 0, "indexed_ids": [row["id"] for row in candidates],
+          "started_at": "2026-12-05T08:00:00Z", "sources": candidates}
+         if operation == "sources" else 6 if operation == "index_state" else None)
+    )
+    workspaces.research_papers = lambda *_args: [ResearchPaper(
+        id=paper_id, title="Study", authors=None, filename="study.pdf", doi=None, document_id=PAPER,
+        page_count=3, provenance="server_verified", created_at="2026-12-05T08:00:00Z",
+    )]
+    workspaces.reporting_sources = lambda *_args: rows
+    app = create_cloud_app(Auth(), workspaces, pdfs, origin=ORIGIN, lexical_enabled=True,
+                           research_desk=True, research_provider=SimpleNamespace(), research_provider_name="groq",
+                           document_embedder=SimpleNamespace())
+    path = f"/api/cloud/workspaces/{WORKSPACE}/pdfs/{PAPER}/semantic-index"
+    with TestClient(app, base_url=ORIGIN) as client:
+        login = sign_in(client)
+        headers = {"Origin": ORIGIN, "X-RPN-CSRF": login.json()["csrf"]}
+        status = client.get(path)
+        assert status.status_code == 200
+        assert status.json() == {
+            "status": "inconsistent", "indexed_chunks": 3, "candidate_chunks": 3,
+            "searchable_indexed_chunks": 6, "stale_indexed_chunks": 3,
+            "coverage_percent": None, "excluded_page_furniture": 3,
+            "reindex_required": True, "manifest_indexed_chunks": 0,
+            "counts_consistent": False, "diagnostic_code": "index_state_mismatch", "provider": "cloudflare",
+        }
+        response = client.post(path, headers=headers,
+                               json={"embedding_provider": "cloudflare", "allow_external": True})
+        assert response.status_code == 409
+        assert "inconsistent with searchable vectors" in response.json()["detail"]
 
 
 def test_claim_challenge_search_uses_selected_verified_workspace_papers():
