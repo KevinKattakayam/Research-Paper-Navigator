@@ -29,7 +29,8 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from navigator.cloud_auth import OAUTH_PROVIDERS, OPAQUE_TOKEN, CloudAuthUnavailable, CloudSession, SupabaseAuth
 from navigator.cloud_bge import CloudBge
 from navigator.cloud_claims import (
-    CloudClaimEdge, CloudClaimPair, CloudClaimReview, CloudClaimSave, claim_candidates, compare_cloud_claims,
+    CloudClaimChallengeSearch, CloudClaimEdge, CloudClaimPair, CloudClaimReview, CloudClaimSave,
+    claim_candidates, compare_cloud_claims,
 )
 from navigator.cloud_discovery import CloudDiscovery
 from navigator.cloud_gemini import CloudGemini
@@ -154,11 +155,91 @@ FOLLOW_UP_REFERENCE = re.compile(
 COMPARE_QUESTIONS = re.compile(r"\b(?:compare|comparison|compared|versus|vs|differences?|similarities)\b", re.IGNORECASE)
 NOVELTY_QUESTIONS = re.compile(r"\b(?:novelty|novel|contributions?|innovative)\b|\bwhat(?: is|'s) new\b", re.IGNORECASE)
 BIBLIOGRAPHY = re.compile(r"\b(?:references|bibliography|works cited)\b", re.IGNORECASE)
+PAGE_DECORATION = re.compile(
+    r"^\s*(?:(?:page|p\.?)[ \t]*)?(?:[0-9]{1,4}|[ivxlcdm]{1,8})"
+    r"(?:[ \t]*(?:of|/)[ \t]*(?:[0-9]{1,4}|[ivxlcdm]{1,8}))?\s*$", re.IGNORECASE,
+)
 
 
-def substantive_evidence(query, rows):
+def page_furniture_ids(groups):
+    """Identify exact page numbers and short lines repeated in page margins.
+
+    The stored passage IDs are returned unchanged: this only gates retrieval and
+    embedding, so PDF coordinates and citation provenance remain intact.
+    """
+    explicit = set()
+    candidates = {}
+    for rows in groups:
+        bottom_by_page = {}
+        for row in rows:
+            try:
+                bottom_by_page[row.page] = max(bottom_by_page.get(row.page, 0), float(row.bbox[3]))
+            except (AttributeError, IndexError, TypeError, ValueError):
+                continue
+        for row in rows:
+            quote = " ".join(row.quote.split())
+            if (PAGE_DECORATION.fullmatch(quote) or
+                    re.search(r"\b(?:running\s+header|page\s+header|page\s+footer)\b", row.section or "", re.I)):
+                explicit.add(row.id)
+                continue
+            if row.kind != "text" or not 5 <= len(quote) <= 180 or len(quote.split()) > 20:
+                continue
+            try:
+                y0, y1 = float(row.bbox[1]), float(row.bbox[3])
+                page_bottom = bottom_by_page[row.page]
+            except (AttributeError, IndexError, KeyError, TypeError, ValueError):
+                continue
+            if page_bottom <= 0 or not (y0 <= page_bottom * 0.09 or y1 >= page_bottom * 0.91):
+                continue
+            normalized = re.sub(r"\d+", "#", quote.casefold())
+            normalized = re.sub(r"[^\w#]+", " ", normalized).strip()
+            if normalized:
+                candidates.setdefault((row.paper_id, normalized), []).append(row)
+    repeated = set()
+    for occurrences in candidates.values():
+        if len({row.page for row in occurrences}) >= 3:
+            repeated.update(row.id for row in occurrences)
+    return explicit | repeated
+
+
+def contextual_bge_sources(candidates, passages, excluded_ids):
+    """Rebuild indexed context from exact stored passages, skipping page furniture."""
+    by_id = {row.id: row for row in passages}
+
+    def ordinal(identity):
+        try:
+            return int(identity.rsplit(".", 1)[1])
+        except (AttributeError, IndexError, ValueError):
+            return None
+
+    ordered = {}
+    for row in passages:
+        number = ordinal(row.id)
+        if number is not None:
+            ordered.setdefault((row.paper_id, row.page, row.section), []).append((number, row))
+    for values in ordered.values():
+        values.sort(key=lambda item: item[0])
+
+    result = []
+    for candidate in candidates:
+        anchor = by_id.get(candidate.get("id"))
+        if anchor is None or anchor.id in excluded_ids or not substantive_evidence("", [anchor]):
+            continue
+        sequence = ordered.get((anchor.paper_id, anchor.page, anchor.section), ())
+        number = ordinal(anchor.id)
+        neighbor = next((row for position, row in sequence
+                         if number is not None and position == number + 1 and row.id not in excluded_ids), None)
+        parts = [anchor.section[:100] if anchor.section else None,
+                 anchor.quote[:480], neighbor.quote[:220] if neighbor else None]
+        result.append({"id": anchor.id, "text": "\n".join(part for part in parts if part)})
+    return result
+
+
+def substantive_evidence(query, rows, excluded_ids=()):
     include_bibliography = BIBLIOGRAPHY.search(query)
-    return [row for row in rows if row.kind != "heading" and
+    excluded_ids = set(excluded_ids)
+    return [row for row in rows if row.id not in excluded_ids and not PAGE_DECORATION.fullmatch(row.quote.strip())
+            and row.kind != "heading" and
             (include_bibliography or not BIBLIOGRAPHY.search(row.section or ""))]
 
 
@@ -518,6 +599,25 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
         except (WorkspaceUnavailable, DeliveryUnavailable, TimeoutError):
             raise HTTPException(503, "Workspace storage is temporarily unavailable.") from None
 
+    async def page_furniture_for(request, workspace, rows, cache):
+        paper_ids = list(dict.fromkeys(row.paper_id for row in rows if row.provenance == "server_verified"))
+        missing = [identity for identity in paper_ids if identity not in cache]
+        if missing:
+            groups = await gather(*(workspace_call(request, workspaces.reporting_sources, workspace, paper_id)
+                                    for paper_id in missing))
+            for identity, group in zip(missing, groups, strict=True):
+                cache[identity] = page_furniture_ids([group])
+        return set().union(*(cache[identity] for identity in paper_ids)) if paper_ids else set()
+
+    async def document_passages(request, workspace, document):
+        papers = await workspace_call(request, workspaces.research_papers, workspace)
+        paper = next((row for row in papers if str(row.document_id) == str(document)
+                      and row.provenance == "server_verified"), None)
+        if paper is None:
+            return None, [], set()
+        rows = await workspace_call(request, workspaces.reporting_sources, workspace, paper.id)
+        return paper, rows, page_furniture_ids([rows])
+
     @app.get("/api/cloud/workspaces")
     async def list_workspaces(request: Request):
         return await workspace_call(request, workspaces.list)
@@ -634,6 +734,31 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                                     for paper in requested))
             return {"candidates": [candidate for group in groups for candidate in claim_candidates(group)],
                     "method": "extractive_candidates"}
+
+        @app.post("/api/cloud/workspaces/{workspace}/claim-challenge-search")
+        async def search_claim_challenges(request: Request, workspace: UUID, data: CloudClaimChallengeSearch):
+            graph = await claim_call(request, workspace, "list")
+            claim = next((item for item in graph["claims"] if item["id"] == str(data.claim_id)), None)
+            if claim is None:
+                raise HTTPException(404, "Select a claim from this workspace.")
+            if claim.get("reviews") and claim["reviews"][0]["decision"] == "rejected":
+                raise HTTPException(409, "Review the source claim before searching for counterevidence.")
+            papers = {row.id: row for row in await workspace_call(request, workspaces.research_papers, workspace)
+                      if row.provenance == "server_verified"}
+            if any(identity not in papers or identity == claim["paper_id"] for identity in data.paper_ids):
+                raise HTTPException(404, "Select verified papers in this workspace, excluding the source paper.")
+            documents = [papers[identity].document_id for identity in data.paper_ids]
+            if any(identity is None for identity in documents):
+                raise HTTPException(409, "A selected paper is no longer available. Refresh the library.")
+            matches = await workspace_call(
+                request, workspaces.search_selected_evidence, workspace, claim["statement"][:300], documents,
+            )
+            candidates = [item for item in claim_candidates(matches) if item["paper_id"] != claim["paper_id"]]
+            return {
+                "method": "keyword",
+                "candidates": candidates,
+                "limitation": "These are source passages matching the claim wording, not verified contradictions. Review their study context before saving a relationship.",
+            }
 
         @app.get("/api/cloud/workspaces/{workspace}/claim-graph")
         async def read_claim_graph(request: Request, workspace: UUID):
@@ -883,14 +1008,17 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                 else:
                     evidence = await workspace_call(request, workspaces.search_evidence, workspace, antecedent)
                 evidence = evidence[:8]
-            evidence = substantive_evidence(data.query, evidence)
+            furniture_cache = {}
+            furniture = await page_furniture_for(request, workspace, evidence, furniture_cache) if data.document_ids else set()
+            evidence = substantive_evidence(data.query, evidence, furniture)
             if data.document_ids and evidence:
                 anchors = [row.id for row in evidence[:3]]
                 neighbors = await workspace_call(request, workspaces.passage_context,
                                                  workspace, anchors, data.document_ids)
+                furniture.update(await page_furniture_for(request, workspace, neighbors, furniture_cache))
                 seen = {row.id for row in evidence}
                 contextual = []
-                for row in substantive_evidence(data.query, neighbors):
+                for row in substantive_evidence(data.query, neighbors, furniture):
                     if row.id not in seen:
                         contextual.append(row)
                         seen.add(row.id)
@@ -938,6 +1066,11 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                             actor, workspace, question, purpose="query", consent=data.allow_external))
                         rows = await run_in_threadpool(
                             pdf_repository.search_workspace_vectors, actor, workspace, vector, data.document_ids)
+                    if data.document_ids:
+                        furniture.update(await page_furniture_for(request, workspace, rows, furniture_cache))
+                        evidence = substantive_evidence(data.query, evidence, furniture)
+                        rows = substantive_evidence(data.query, rows, furniture)
+                        keyword_results = len(evidence)
                     dense = [row for row in rows if allows_external_evidence(row, consent=data.allow_external)]
                     semantic_results = len(dense)
                     if data.retrieval == "dense":
@@ -1059,9 +1192,14 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                 manifest = await run_in_threadpool(pdf_repository.bge_call, actor, workspace, "sources", target=str(document))
                 if manifest is None:
                     raise HTTPException(404, "Verified paper not found in this workspace.")
+                paper, passages, furniture = await document_passages(request, workspace, document)
+                if paper is None:
+                    raise HTTPException(404, "Verified paper not found in this workspace.")
+                sources = contextual_bge_sources(manifest["sources"], passages, furniture)
                 if manifest["indexed"]:
+                    if len(sources) < len(manifest["sources"]):
+                        raise HTTPException(409, "Remove this older index, then reindex to exclude recurring page headers and footers.")
                     return {"indexed_chunks": manifest["indexed"], "provider": "cloudflare"}
-                sources = manifest["sources"]
                 if not sources:
                     raise HTTPException(409, "This paper has no eligible text passages to index.")
                 vectors = await run_in_threadpool(lambda: document_embedder.embed(
@@ -1077,7 +1215,8 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                 raise HTTPException(503, "Could not complete the document index. Try again after refreshing.") from None
             if stored is not True:
                 raise HTTPException(409, "The paper changed or the semantic index reached its capacity.")
-            return {"indexed_chunks": len(sources), "provider": "cloudflare"}
+            return {"indexed_chunks": len(sources), "excluded_page_furniture": len(manifest["sources"]) - len(sources),
+                    "provider": "cloudflare"}
 
         @app.get("/api/cloud/workspaces/{workspace}/pdfs/{document}/semantic-index")
         async def document_index_status(request: Request, workspace: UUID, document: UUID):
@@ -1091,13 +1230,21 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                                                    target=str(document))
                 if not isinstance(manifest, dict) or not isinstance(manifest.get("sources"), list):
                     raise HTTPException(404, "Verified paper not found in this workspace.")
-                candidates = len(manifest["sources"])
+                paper, passages, furniture = await document_passages(request, workspace, document)
+                if paper is None:
+                    raise HTTPException(404, "Verified paper not found in this workspace.")
+                eligible = contextual_bge_sources(manifest["sources"], passages, furniture)
+                candidates = len(eligible)
                 indexed = manifest.get("indexed")
                 if type(indexed) is not int or not 0 <= indexed <= 48 or candidates > 48:
                     raise DeliveryUnavailable()
-                state = "not_indexed" if indexed == 0 else "indexed" if indexed >= candidates else "partial"
+                excluded = len(manifest["sources"]) - candidates
+                needs_reindex = indexed > 0 and excluded > 0
+                state = ("reindex_required" if needs_reindex else
+                         "not_indexed" if indexed == 0 else "indexed" if indexed >= candidates else "partial")
                 return {"status": state, "indexed_chunks": indexed, "candidate_chunks": candidates,
-                        "coverage_percent": round(indexed * 100 / candidates) if candidates else 0,
+                        "coverage_percent": None if needs_reindex else round(indexed * 100 / candidates) if candidates else 0,
+                        "excluded_page_furniture": excluded, "reindex_required": needs_reindex,
                         "provider": "cloudflare"}
             except HTTPException:
                 raise
