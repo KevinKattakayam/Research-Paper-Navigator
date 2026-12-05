@@ -7,6 +7,7 @@ authentication, Gemini, document-processing, or scientific-quality acceptance.
 import argparse
 import json
 import mimetypes
+from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
@@ -107,8 +108,17 @@ def run(screenshots: Path):
             return response(route, {"id": doc_id}, status=202)
         if path.endswith("/research-history") and method == "GET":
             return response(route, history)
+        if path.endswith("/research-budget") and method == "GET":
+            return response(route, {"reason": None, "retry_at": None, "reset_at": "2030-01-01T08:00:00Z",
+                                    "requests_remaining": 14, "tokens_remaining": 32000, "minute_tokens_remaining": 7000})
         if path.endswith("/research-assistant") and method == "POST":
             assert data.get("query")
+            if data["query"] == "Exercise the rolling limit":
+                retry_at = (datetime.now(timezone.utc) + timedelta(seconds=45)).isoformat()
+                return response(route, {"mode": "evidence", "ai_state": "budget_exhausted", "evidence": [],
+                    "budget": {"reason": "rolling_minute_requests", "retry_at": retry_at,
+                               "reset_at": "2030-01-01T08:00:00Z", "requests_remaining": 12,
+                               "tokens_remaining": 28000, "minute_tokens_remaining": 1500}})
             answer = ("Fixture answer: the first study reports calibration drift under the stated conditions."
                       if data.get("allow_external") else "")
             history.append({"id": "00000000-0000-0000-0000-000000000023", "thread_id": "00000000-0000-0000-0000-000000000021", "question": data["query"], "answer": answer, "citation_ids": [citation_id], "created_at": "2026-12-04T12:00:00Z"})
@@ -208,12 +218,18 @@ def run(screenshots: Path):
                 assert sent.value.post_data_json["retrieval"] == "lexical"
                 expect(page.get_by_label("Retrieval strategy")).to_have_count(0)
                 expect(page.get_by_role("button", name="Add to semantic index")).to_have_count(0)
+                expect(page.get_by_text("14 requests", exact=False)).to_be_visible()
             answer_locator = page.get_by_text("Fixture answer: the first study reports calibration drift under the stated conditions.")
             expect(answer_locator.first).to_be_visible()
             expect(answer_locator).to_have_count(1)
             expect(page.get_by_text("Which condition increased calibration error?", exact=True)).to_have_count(1)
             expect(page.locator(".evidence-state")).to_have_count(1)
             expect(page.locator(".evidence-results").get_by_text("The calibration error increased by 4.2% under the high-humidity condition.")).to_be_visible()
+            if provider == "groq":
+                question.fill("Exercise the rolling limit")
+                page.get_by_role("button", name="Ask Groq").click()
+                expect(page.get_by_role("button", name="Ask Groq")).to_be_disabled()
+                expect(page.get_by_text("Try again at", exact=False)).to_be_visible()
             if width == 1440:
                 page.screenshot(path=str(screenshots / "fixture-assistant-desktop.png"), full_page=True)
             if width == 390:

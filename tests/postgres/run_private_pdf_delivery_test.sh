@@ -75,4 +75,6 @@ pending=$("${pg[@]}" -Atf /rpn-sql/checks/cloud_workspace_vectors.sql)
     -f /rpn-tests/cloud_workspace_vectors.sql >/dev/null
 installed=$("${pg[@]}" -Atf /rpn-sql/checks/cloud_workspace_vectors.sql)
 [[ "$installed" == *'|t|2|t|2|t|t' ]]
+"${pg[@]}" -f /rpn-sql/proposals/202612030022_cloud_groq_budget.sql \
+    -f /rpn-tests/cloud_groq_budget.sql >/dev/null
 printf 'Private PDF database acceptance passed.\n'

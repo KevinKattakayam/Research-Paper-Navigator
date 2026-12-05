@@ -6,7 +6,7 @@ from uuid import UUID
 
 import pytest
 
-from navigator.cloud_groq import ENDPOINT, LIGHTWEIGHT_MODEL, MODEL, CloudGroq
+from navigator.cloud_groq import ENDPOINT, GROQ_MAX_RESERVATION, LIGHTWEIGHT_MODEL, MODEL, CloudGroq
 from navigator import providers
 from navigator.providers import ProviderBudgetExceeded, ProviderFailure
 
@@ -22,7 +22,7 @@ def test_groq_reserves_before_generation_and_checks_exact_citations(model):
 
     def reserve(actor, workspace, units):
         assert (actor, workspace) == (ACTOR, WORKSPACE)
-        assert 0 < units <= 4000
+        assert 0 < units <= GROQ_MAX_RESERVATION
         reservations.append(units)
         return True
 
@@ -87,3 +87,24 @@ def test_groq_defaults_to_preferred_model_and_rejects_unknown_models():
     assert CloudGroq("fixture-key", lambda *args: False).model == "openai/gpt-oss-120b"
     with pytest.raises(ValueError, match="supported Groq research model"):
         CloudGroq("fixture-key", lambda *args: False, model="unknown-model")
+
+
+def test_groq_settles_reported_usage_once_even_if_output_is_truncated():
+    reservations, settlements = [], []
+
+    def reserve(actor, workspace, units):
+        reservations.append(units)
+        return {"reservation": "fixture"}
+
+    def send(request):
+        assert json.loads(request.data)["max_completion_tokens"] == 1536
+        return {"choices": [{"finish_reason": "length"}], "usage": {
+            "prompt_tokens": 111, "completion_tokens": 1536, "total_tokens": 1647,
+            "completion_tokens_details": {"reasoning_tokens": 900},
+        }}
+
+    provider = CloudGroq("fixture-key", reserve, send=send, settle=lambda *args: settlements.append(args))
+    with pytest.raises(ProviderFailure) as caught:
+        provider.answer(ACTOR, WORKSPACE, "Temperature?", [SOURCE], consent=True)
+    assert caught.value.code == "provider_output_limit"
+    assert len(reservations) == 1 and settlements == [(ACTOR, WORKSPACE, "fixture", (111, 1536, 900))]

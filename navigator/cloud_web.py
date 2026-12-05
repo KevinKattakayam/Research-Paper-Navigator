@@ -30,7 +30,7 @@ from navigator.cloud_auth import OAUTH_PROVIDERS, OPAQUE_TOKEN, CloudAuthUnavail
 from navigator.cloud_discovery import CloudDiscovery
 from navigator.cloud_gemini import CloudGemini
 from navigator.cloud_groq import CloudGroq, MODEL as DEFAULT_GROQ_MODEL
-from navigator.cloud_research import allows_external_evidence
+from navigator.cloud_research import CloudBudgetExceeded, allows_external_evidence
 from navigator.cloud_ingestion import (
     ConfinedExtractionFailed, process_ingestion_job, render_document_page, render_stored_citation,
 )
@@ -137,17 +137,22 @@ FOLLOW_UP_REFERENCE = re.compile(
     r"|^\s*(?:and|what about|how about)\b", re.IGNORECASE,
 )
 COMPARE_QUESTIONS = re.compile(r"\b(?:compare|comparison|compared|versus|vs|differences?|similarities)\b", re.IGNORECASE)
+BIBLIOGRAPHY = re.compile(r"\b(?:references|bibliography|works cited)\b", re.IGNORECASE)
+
+
+def substantive_evidence(query, rows):
+    include_bibliography = BIBLIOGRAPHY.search(query)
+    return [row for row in rows if row.kind != "heading" and
+            (include_bibliography or not BIBLIOGRAPHY.search(row.section or ""))]
 
 
 def rank_selected_evidence(query, direct, expanded, intent_query):
     """Preserve direct matches and use stored headings to order expansion results."""
     section_terms = set(re.findall(r"[a-z]+", (intent_query or "").lower())) - {"or"}
-    expanded = sorted(expanded, key=lambda row: (
-        not section_terms.intersection(re.findall(r"[a-z]+", (row.section or "").lower())),
-        row.kind == "heading",
-    ))
+    expanded = sorted(substantive_evidence(query, expanded), key=lambda row:
+                      not section_terms.intersection(re.findall(r"[a-z]+", (row.section or "").lower())))
     by_id = {}
-    for row in [*direct, *expanded]:
+    for row in [*substantive_evidence(query, direct), *expanded]:
         by_id.setdefault(row.id, row)
     if COMPARE_QUESTIONS.search(query):
         first_by_paper = {}
@@ -613,6 +618,23 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
             # surface has no independent claim verifier or human-review record yet.
             return "candidates_available" if rows else "insufficient"
 
+        @app.get("/api/cloud/workspaces/{workspace}/research-budget")
+        async def research_budget(request: Request, workspace: UUID):
+            if not token(request):
+                raise HTTPException(401, "Sign in to continue.")
+            if research_provider_name != "groq" or not can_use_research_provider(request):
+                raise HTTPException(403, "Groq is unavailable for this session.")
+            try:
+                actor = await run_in_threadpool(pdf_repository.identity, token(request))
+                if actor is None:
+                    raise HTTPException(401, "Sign in to continue.")
+                allowance = await run_in_threadpool(pdf_repository.groq_budget, actor, workspace)
+            except DeliveryUnavailable:
+                raise HTTPException(503, "Research allowance is temporarily unavailable.") from None
+            if allowance.get("reason") == "workspace_unavailable":
+                raise HTTPException(404, "Workspace not found.")
+            return {name: value for name, value in allowance.items() if name != "reservation"}
+
         @app.post("/api/cloud/workspaces/{workspace}/research-assistant")
         async def research_assistant(request: Request, workspace: UUID, data: ResearchQuestion):
             if not data.query.strip():
@@ -648,7 +670,7 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                 if data.retrieval in {"dense", "hybrid"} and not embeddings_enabled:
                     raise HTTPException(422, "This provider configuration supports keyword retrieval only.")
             result = await answer_research_question(request, workspace, data, previous)
-            if data.save_turn:
+            if data.save_turn and (not data.allow_external or result["mode"] == "external"):
                 try:
                     saved = await conversation_call(
                         request, workspace, "save", parent_thread=str(data.thread_id) if data.thread_id else None,
@@ -699,6 +721,19 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                 else:
                     evidence = await workspace_call(request, workspaces.search_evidence, workspace, antecedent)
                 evidence = evidence[:8]
+            evidence = substantive_evidence(data.query, evidence)
+            if data.document_ids and evidence:
+                anchors = [row.id for row in evidence[:3]]
+                neighbors = await workspace_call(request, workspaces.passage_context,
+                                                 workspace, anchors, data.document_ids)
+                seen = {row.id for row in evidence}
+                contextual = []
+                for row in substantive_evidence(data.query, neighbors):
+                    if row.id not in seen:
+                        contextual.append(row)
+                        seen.add(row.id)
+                # Reserve two slots for context without burying the strongest matches.
+                evidence = [*evidence[:4], *contextual[:2], *evidence[4:]][:8]
             if not external:
                 return {"mode": "evidence", "answer": "", "evidence": evidence,
                         "evidence_state": evidence_state(evidence), "ai_state": "not_requested"}
@@ -764,6 +799,11 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                 answer = await run_in_threadpool(lambda: research_provider.answer(
                     actor, workspace, question, answer_sources, consent=data.allow_external,
                 ))
+            except CloudBudgetExceeded as error:
+                if error.allowance and error.allowance.get("reason") == "workspace_unavailable":
+                    raise HTTPException(404, "Workspace or session no longer available.") from None
+                allowance = {name: value for name, value in (error.allowance or {}).items() if name != "reservation"}
+                return result | {"external_unavailable": True, "ai_state": "budget_exhausted", "budget": allowance}
             except ProviderBudgetExceeded:
                 return result | {"external_unavailable": True, "ai_state": "budget_exhausted"}
             except ProviderFailure as error:
@@ -945,9 +985,15 @@ def staging_app():
             if research_provider_name == "groq":
                 from navigator.cloud_groq_sdk import sdk_json
 
-                research = CloudGroq(key, pdfs.reserve_cloud_ai,
+                def settle_groq(actor, workspace, reservation, usage):
+                    try:
+                        pdfs.settle_groq_budget(actor, workspace, reservation, usage)
+                    except DeliveryUnavailable:
+                        LOGGER.warning("cloud_groq: usage reconciliation unavailable; keeping reserved units")
+
+                research = CloudGroq(key, pdfs.groq_budget,
                                      model=os.environ.get("RPN_CLOUD_GROQ_MODEL", DEFAULT_GROQ_MODEL),
-                                     send=sdk_json)
+                                     send=sdk_json, settle=settle_groq)
             else:
                 research = CloudGemini(key, pdfs.reserve_cloud_ai)
     else:
