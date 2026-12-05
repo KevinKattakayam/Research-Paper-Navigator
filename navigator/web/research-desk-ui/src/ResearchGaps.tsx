@@ -8,6 +8,12 @@ type Gap = { id: string; claim_id: string; scope: string[]; citation_id: string;
     uncertainty: string; missing_information: string[]; search_plan: { provider: string; query: string }[] };
   source: { id: string; page: number; section: string | null; quote: string };
   reviews: { decision: string; note: string; created_at: string }[] };
+type ChallengeRun = { id: string; gap_id: string; query: string; status: string; created_at: string;
+  candidates: { id: string; citation_id: string; matched_terms: string[]; screening_hint: string;
+    source: { id: string; page: number; quote: string; section: string | null };
+    screenings: { verdict: string; note: string; created_at: string }[] }[] };
+type Dependencies = { version: string; nodes: { id: string; kind: string; citation_id?: string; status?: string }[];
+  edges: { child: string; parent: string; role: string }[]; truncated: boolean; limitation: string };
 type Props = { workspace: string; papers: Paper[];
   api: <T>(path: string, method?: string, body?: unknown) => Promise<T>;
   inspect: (id: string) => void };
@@ -16,17 +22,25 @@ export default function ResearchGaps({ workspace, papers, api, inspect }: Props)
   const base = `/api/cloud/workspaces/${workspace}`;
   const [claims, setClaims] = useState<Claim[]>([]);
   const [gaps, setGaps] = useState<Gap[]>([]);
+  const [runs, setRuns] = useState<ChallengeRun[]>([]);
+  const [dependencies, setDependencies] = useState<Dependencies | null>(null);
   const [claimId, setClaimId] = useState('');
   const [scope, setScope] = useState<string[]>([]);
   const [notes, setNotes] = useState<Record<string, string>>({});
+  const [screenNotes, setScreenNotes] = useState<Record<string, string>>({});
+  const [verdicts, setVerdicts] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const refresh = async () => {
-    const [graph, saved] = await Promise.all([
+    const [graph, saved, challenges, lineage] = await Promise.all([
       api<{ claims: Claim[] }>(`${base}/claim-graph`), api<Gap[]>(`${base}/research-gaps`),
+      api<ChallengeRun[]>(`${base}/research-gap-challenges`),
+      api<Dependencies>(`${base}/research-gap-dependencies`),
     ]);
     setClaims(graph.claims.filter((claim) => Boolean(claim.context.limitation || claim.context.future_work)));
     setGaps(saved);
+    setRuns(challenges);
+    setDependencies(lineage);
   };
   useEffect(() => { void refresh().catch((error) => setMessage(String(error))); }, [workspace]);
   const selected = claims.find((claim) => claim.id === claimId);
@@ -53,6 +67,22 @@ export default function ResearchGaps({ workspace, papers, api, inspect }: Props)
     try { await api(`${base}/research-gaps/${gap.id}`, 'DELETE'); await refresh(); setMessage('Gap removed.'); }
     catch (error) { setMessage(String(error)); } finally { setBusy(false); }
   };
+  const challenge = async (gap: Gap) => {
+    setBusy(true); setMessage('');
+    try {
+      const result = await api<{ candidate_count: number }>(`${base}/research-gaps/${gap.id}/challenges`, 'POST', {});
+      await refresh(); setMessage(`Saved private-paper challenge run with ${result.candidate_count} passage candidates.`);
+    } catch (error) { setMessage(String(error)); } finally { setBusy(false); }
+  };
+  const screen = async (candidateId: string) => {
+    const note = screenNotes[candidateId]?.trim(); if (!note) return;
+    setBusy(true); setMessage('');
+    try {
+      await api(`${base}/research-gap-challenges/${candidateId}/screenings`, 'POST',
+        { verdict: verdicts[candidateId] || 'requires_full_text_review', note });
+      await refresh(); setMessage('Screening verdict saved with the exact passage.');
+    } catch (error) { setMessage(String(error)); } finally { setBusy(false); }
+  };
   return <section className="analysis-page"><div className="page-intro compact"><div>
     <p className="eyebrow">SOURCE-BOUNDED HYPOTHESES</p><h1>Research gaps</h1>
     <p>Develop a question from an exact reported limitation or future-work statement. A gap here is a hypothesis within the selected papers, not a claim of global novelty.</p>
@@ -74,6 +104,41 @@ export default function ResearchGaps({ workspace, papers, api, inspect }: Props)
       <p>Missing context: {gap.proposal.missing_information.join(', ')}</p>}
     <details><summary>Bounded literature challenge plan</summary><ul>{gap.proposal.search_plan.map((step) =>
       <li key={step.provider}>{step.provider}: {step.query}</li>)}</ul><p>These searches are proposed; they have not been run.</p></details>
+    <button className="button secondary" disabled={busy || gap.scope.length < 2}
+      onClick={() => void challenge(gap)}>Search selected private papers for possible counterevidence</button>
+    {gap.scope.length < 2 && <p>Select another paper when saving a gap to run a private-corpus challenge.</p>}
+    {runs.filter((run) => run.gap_id === gap.id).map((run) => <section className="gap-run" key={run.id}>
+      <h3>Private-paper challenge · {new Date(run.created_at).toLocaleString()}</h3>
+      <p>{run.candidates.length} exact passage candidates. Matches are not verified counterexamples.</p>
+      {!run.candidates.length && <p>No matching evidence was found in the selected papers; this does not establish global novelty.</p>}
+      {run.candidates.map((candidate) => <div className="gap-candidate" key={candidate.id}>
+        <p><strong>{candidate.screenings[0]?.verdict.replaceAll('_', ' ') || 'Requires full-text review'}</strong>
+          {' · '}matched terms: {candidate.matched_terms.join(', ')}</p>
+        <blockquote>{candidate.source.quote}</blockquote>
+        <button className="button quiet" onClick={() => inspect(candidate.citation_id)}>
+          <BookOpen size={15}/> Inspect cited passage · p. {candidate.source.page}</button>
+        <label className="gap-review">Screening note<input value={screenNotes[candidate.id] || ''} maxLength={600}
+          onChange={(event) => setScreenNotes((items) => ({ ...items, [candidate.id]: event.target.value }))}/></label>
+        <select aria-label="Screening verdict" className="gap-select" value={verdicts[candidate.id] || 'requires_full_text_review'}
+          onChange={(event) => setVerdicts((items) => ({ ...items, [candidate.id]: event.target.value }))}>
+          {['requires_full_text_review', 'direct_counterexample', 'partial_counterexample',
+            'related_but_different', 'insufficient_information', 'not_relevant'].map((value) =>
+            <option key={value} value={value}>{value.replaceAll('_', ' ')}</option>)}</select>
+        <button className="button secondary" disabled={busy || !screenNotes[candidate.id]?.trim()}
+          onClick={() => void screen(candidate.id)}>Save screening</button>
+        {candidate.screenings.length > 0 && <details><summary>{candidate.screenings.length} review events</summary><ul>
+          {candidate.screenings.map((review, index) => <li key={`${review.created_at}-${index}`}>
+            {review.verdict.replaceAll('_', ' ')} · {review.note}</li>)}</ul></details>}
+      </div>)}
+    </section>)}
+    {dependencies && <details className="gap-lineage"><summary>Evidence dependencies</summary>
+      <p>{dependencies.limitation}{dependencies.truncated ? ' The dependency view reached its display limit.' : ''}</p>
+      <ul>{dependencies.edges.filter((edge) => edge.child === `gap:${gap.id}` ||
+        runs.some((run) => run.gap_id === gap.id && edge.parent === `challenge_run:${run.id}`)).map((edge, index) => {
+          const parent = dependencies.nodes.find((node) => node.id === edge.parent);
+          return <li key={`${edge.child}-${edge.parent}-${index}`}>{edge.role.replaceAll('_', ' ')} · {parent?.kind || 'source'}
+            {parent?.citation_id && <button className="text-link" onClick={() => inspect(parent.citation_id!)}>Inspect source</button>}</li>;
+        })}</ul></details>}
     <label className="gap-review">Review note<input value={notes[gap.id] || ''} maxLength={600}
       onChange={(event) => setNotes((items) => ({...items, [gap.id]: event.target.value}))}/></label>
     <div className="paper-card-actions gap-actions">{(['needs_review', 'narrow_scope', 'approve_within_scope', 'reject'] as const).map((decision) =>

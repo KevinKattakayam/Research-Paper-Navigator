@@ -84,6 +84,8 @@ installed=$("${pg[@]}" -Atf /rpn-sql/checks/cloud_workspace_vectors.sql)
     -f /rpn-sql/proposals/202612030026_cloud_claim_graph.sql \
     -f /rpn-sql/proposals/202612030027_cloud_bge_index_provenance.sql \
     -f /rpn-sql/proposals/202612030028_cloud_scientific_records.sql \
+    -f /rpn-sql/proposals/202612030029_cloud_gap_challenges.sql \
+    -f /rpn-sql/proposals/202612030030_cloud_claim_comparisons.sql \
     -f /rpn-tests/cloud_document_embeddings.sql >/dev/null
 provenance=$("${pg[@]}" -AtF '|' -f /rpn-sql/checks/cloud_bge_index_provenance.sql)
 [[ "$provenance" =~ ^[0-9]+\|[0-9]+\|t\|t\|t\|t\|t\|t\|t\|t$ ]]

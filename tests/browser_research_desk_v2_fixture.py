@@ -65,6 +65,8 @@ def run(screenshots: Path):
     calculations = []
     claim_nodes = []
     gap_records = []
+    challenge_runs = []
+    comparison_runs = []
     semantic_indexes = {}
     history = [{"id": "00000000-0000-0000-0000-000000000020", "thread_id": "00000000-0000-0000-0000-000000000021", "question": "Which studies reported calibration drift?", "answer": "The selected papers report different forms of calibration drift. This interpretation needs human review.", "citation_ids": ["a" * 64 + ".1.1"], "created_at": "2026-12-03T12:00:00Z"}]
     browser_errors = []
@@ -194,8 +196,45 @@ def run(screenshots: Path):
                 "page": 1, "section": "Results", "statement": "The calibration error increased by 4.2% under the high-humidity condition."}]})
         if path.endswith("/claim-graph") and method == "GET":
             return response(route, {"claims": claim_nodes, "edges": []})
+        if path.endswith("/claim-comparison-runs") and method == "GET":
+            return response(route, comparison_runs)
+        if path.endswith("/claim-comparison-runs") and method == "POST":
+            result = {"relationship": "insufficient_evidence", "compatibility_state": "undetermined",
+                "explanation": "Required experimental information is missing or ambiguous.",
+                "required_information": ["metric"], "numeric": {"status": "comparison_not_permitted"},
+                "limitation": "Context matching is literal and requires researcher review.",
+                "left_citation_id": citation_id, "right_citation_id": "b" * 64 + ".1.1",
+                "findings": [{"facet": "metric", "state": "unknown"}]}
+            comparison_runs.append({"id": "00000000-0000-0000-0000-000000000064",
+                "left_id": data["source_id"], "right_id": data["target_id"], "result": result, "reviews": []})
+            return response(route, {"id": comparison_runs[-1]["id"], "result": result}, 201)
+        if "/claim-comparison-runs/" in path and path.endswith("/reviews") and method == "POST":
+            comparison_runs[0]["reviews"].insert(0, data | {"created_at": "2026-12-03T12:03:00Z"})
+            return response(route, {}, 204)
         if path.endswith("/research-gaps") and method == "GET":
             return response(route, gap_records)
+        if path.endswith("/research-gap-challenges") and method == "GET":
+            return response(route, challenge_runs)
+        if path.endswith("/research-gap-dependencies") and method == "GET":
+            return response(route, {"version": "gap-dependency-v1", "truncated": False,
+                "limitation": "This lineage covers saved gap hypotheses and private-paper challenges only.",
+                "nodes": [{"id": "passage:" + citation_id, "kind": "passage", "citation_id": citation_id}],
+                "edges": ([{"child": "gap:" + gap_records[0]["id"], "parent": "passage:" + citation_id,
+                           "role": "reported_limitation_or_future_work"}] if gap_records else [])})
+        if "/research-gaps/" in path and path.endswith("/challenges") and method == "POST":
+            challenge_runs.append({"id": "00000000-0000-0000-0000-000000000062",
+                "gap_id": gap_records[0]["id"], "query": '"calibration" OR "dataset"',
+                "status": "searched_private_corpus", "created_at": "2026-12-03T12:01:00Z",
+                "candidates": [{"id": "00000000-0000-0000-0000-000000000063",
+                    "citation_id": "b" * 64 + ".1.1", "matched_terms": ["calibration"],
+                    "screening_hint": "requires_full_text_review",
+                    "source": {"id": "b" * 64 + ".1.1", "page": 1, "section": "Evaluation",
+                        "quote": "Independent calibration was tested across three sites."}, "screenings": []}]})
+            return response(route, {"id": challenge_runs[-1]["id"], "candidate_count": 1}, 201)
+        if "/research-gap-challenges/" in path and path.endswith("/screenings") and method == "POST":
+            challenge_runs[0]["candidates"][0]["screenings"].insert(0,
+                data | {"created_at": "2026-12-03T12:02:00Z"})
+            return response(route, {}, 204)
         if path.endswith("/research-gaps") and method == "POST":
             gap_records.append({"id": "00000000-0000-0000-0000-000000000060", "claim_id": data["claim_id"],
                 "citation_id": citation_id, "scope": data["paper_ids"],
@@ -413,6 +452,16 @@ def run(screenshots: Path):
                     "citation_id": citation_id, "paper_id": papers[0]["id"],
                     "statement": "The study was limited to one dataset.",
                     "context": {"limitation": "one dataset"}, "reviews": []})
+                claim_nodes.append({"id": "00000000-0000-0000-0000-000000000065",
+                    "citation_id": "b" * 64 + ".1.1", "paper_id": papers[1]["id"],
+                    "statement": "The independent replication reported calibration drift across sites.",
+                    "context": {}, "reviews": []})
+                page.reload()
+                page.get_by_role("button", name="Scientific engine").click()
+                page.get_by_label("First claim").select_option("00000000-0000-0000-0000-000000000050")
+                page.get_by_label("Second claim").select_option("00000000-0000-0000-0000-000000000065")
+                page.get_by_role("button", name="Analyze and save disclosed context").click()
+                expect(page.get_by_text("1 saved comparison runs")).to_be_visible()
             page.screenshot(path=str(screenshots / f"fixture-claims-{width}.png"), full_page=True)
             if width == 390:
                 page.get_by_role("button", name="Open navigation").click()
@@ -420,8 +469,16 @@ def run(screenshots: Path):
             expect(page.get_by_role("heading", name="Research gaps")).to_be_visible()
             if width == 1440:
                 page.get_by_label("Source claim").select_option("00000000-0000-0000-0000-000000000061")
+                page.get_by_label("Independent replication across sites").check()
                 page.get_by_role("button", name="Save gap hypothesis").click()
                 expect(page.get_by_text("The reported limitation may remain open within these selected papers.")).to_be_visible()
+                page.get_by_role("button", name="Search selected private papers for possible counterevidence").click()
+                expect(page.get_by_text("Independent calibration was tested across three sites.")).to_be_visible()
+                page.get_by_label("Screening note").fill("Compare the full protocols.")
+                page.get_by_role("button", name="Save screening").click()
+                expect(page.get_by_text("1 review events")).to_be_visible()
+                page.get_by_text("Evidence dependencies").click()
+                expect(page.get_by_text("reported limitation or future work")).to_be_visible()
                 page.get_by_label("Review note").fill("Review external replications before acceptance.")
                 page.get_by_role("button", name="needs review", exact=True).click()
                 expect(page.get_by_text("Review saved.")).to_be_visible()

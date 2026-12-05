@@ -39,6 +39,11 @@ def _terms(text):
     return list(dict.fromkeys(word for word in WORD.findall(text.casefold()) if len(word) > 2 and word not in STOP))
 
 
+def matching_terms(text, domain_terms):
+    """Shared bounded full-text challenge overlap for SQLite and hosted evidence."""
+    return sorted(set(_terms(text)) & set(domain_terms))
+
+
 def _known(claim, kind):
     return [entry["exact_value"] for entry in claim["context"] if entry["kind"] == kind][:2]
 
@@ -247,7 +252,7 @@ def challenge(corpus, discovery, identity, scope):
     selected = []
     for record in groups:
         paper = record["primary"]
-        overlap = sorted(set(_terms(paper["title"] + " " + (paper["abstract"] or ""))) & terms)
+        overlap = matching_terms(paper["title"] + " " + (paper["abstract"] or ""), terms)
         hint = ("requires_full_text_review" if paper["abstract"] and overlap else "insufficient_information")
         selected.append((record, overlap, hint))
     selected.sort(key=lambda item: (-len(item[1]), item[0]["primary"]["identifier"]))

@@ -30,9 +30,11 @@ from navigator.cloud_auth import OAUTH_PROVIDERS, OPAQUE_TOKEN, CloudAuthUnavail
 from navigator.cloud_bge import CloudBge
 from navigator.cloud_claims import (
     CloudClaimChallengeSearch, CloudClaimEdge, CloudClaimPair, CloudClaimReview, CloudClaimSave,
+    CloudComparisonReview,
     claim_candidates, compare_cloud_claims,
 )
-from navigator.cloud_scientific_records import GapCreate, GapReview, cloud_gap_proposal
+from navigator.cloud_scientific_records import (GapCreate, GapReview, GapScreen, challenge_passages,
+                                                cloud_gap_proposal, gap_evidence_dependencies)
 from navigator.cloud_discovery import CloudDiscovery
 from navigator.cloud_gemini import CloudGemini
 from navigator.cloud_groq import CloudGroq, MODEL as DEFAULT_GROQ_MODEL
@@ -773,7 +775,7 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                         raise HTTPException(401, "Sign in to continue.")
                     result = await run_in_threadpool(pdf_repository.scientific_records,
                                                       actor, workspace, operation, options)
-                    if result is None and operation == "list_gaps":
+                    if result is None and operation in {"list_gaps", "list_challenges"}:
                         raise HTTPException(404, "Workspace not found.")
                     return result
                 except DeliveryUnavailable:
@@ -782,6 +784,50 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
             @app.get("/api/cloud/workspaces/{workspace}/research-gaps")
             async def list_research_gaps(request: Request, workspace: UUID):
                 return await gap_call(request, workspace, "list_gaps")
+
+            @app.get("/api/cloud/workspaces/{workspace}/research-gap-challenges")
+            async def list_gap_challenges(request: Request, workspace: UUID):
+                return await gap_call(request, workspace, "list_challenges")
+
+            @app.get("/api/cloud/workspaces/{workspace}/research-gap-dependencies")
+            async def list_gap_dependencies(request: Request, workspace: UUID):
+                gaps = await gap_call(request, workspace, "list_gaps")
+                runs = await gap_call(request, workspace, "list_challenges")
+                graph = await claim_call(request, workspace, "list")
+                return gap_evidence_dependencies(gaps, runs, graph["claims"])
+
+            @app.post("/api/cloud/workspaces/{workspace}/research-gaps/{record}/challenges", status_code=201)
+            async def challenge_research_gap(request: Request, workspace: UUID, record: UUID):
+                gaps = await gap_call(request, workspace, "list_gaps")
+                gap = next((item for item in gaps if item["id"] == str(record)), None)
+                if gap is None:
+                    raise HTTPException(404, "Research gap not found.")
+                papers = {paper.id: paper for paper in await workspace_call(
+                    request, workspaces.research_papers, workspace) if paper.provenance == "server_verified"}
+                selected = [papers[identity].document_id for identity in gap["scope"]
+                            if identity in papers and identity != gap["source"]["paper_id"]]
+                if not selected or any(document is None for document in selected):
+                    raise HTTPException(422, "Select another verified paper in this gap's saved scope.")
+                terms = gap["proposal"].get("domain_terms", [])[:10]
+                query = research_lexical_expansion(" ".join(terms))
+                if not query:
+                    raise HTTPException(422, "The gap has no searchable scientific terms.")
+                matches = await workspace_call(request, workspaces.search_selected_evidence, workspace, query, selected)
+                furniture = await page_furniture_for(request, workspace, matches, {})
+                candidates = challenge_passages(substantive_evidence(query, matches, furniture),
+                                                gap["citation_id"], terms)
+                saved = await gap_call(request, workspace, "challenge_gap", gap_id=str(record),
+                                       query=query, candidates=candidates)
+                if not saved:
+                    raise HTTPException(409, "The gap changed or reached its six-run limit.")
+                return saved | {"scope": "selected_private_papers",
+                                "limitation": "Matching passages require full-text review; no contradiction verdict was inferred."}
+
+            @app.post("/api/cloud/workspaces/{workspace}/research-gap-challenges/{candidate}/screenings", status_code=204)
+            async def screen_gap_candidate(request: Request, workspace: UUID, candidate: UUID, data: GapScreen):
+                if not await gap_call(request, workspace, "screen_gap", candidate_id=str(candidate), **data.model_dump()):
+                    raise HTTPException(409, "Candidate unavailable or its review limit was reached.")
+                return Response(status_code=204)
 
             @app.post("/api/cloud/workspaces/{workspace}/research-gaps", status_code=201)
             async def create_research_gap(request: Request, workspace: UUID, data: GapCreate):
@@ -871,8 +917,7 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                 raise HTTPException(404, "Claim not found.")
             return Response(status_code=204)
 
-        @app.post("/api/cloud/workspaces/{workspace}/claim-comparison")
-        async def compare_claim_nodes(request: Request, workspace: UUID, data: CloudClaimPair):
+        async def comparison_inputs(request, workspace, data):
             graph = await claim_call(request, workspace, "list")
             nodes = {node["id"]: node for node in graph["claims"]}
             identities = [str(data.source_id), str(data.target_id)]
@@ -883,7 +928,36 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                                      for node in selected))
             if any(source is None or source.provenance != "server_verified" for source in sources):
                 raise HTTPException(409, "A claim source changed. Refresh the graph before comparing.")
+            return selected, sources
+
+        @app.post("/api/cloud/workspaces/{workspace}/claim-comparison")
+        async def compare_claim_nodes(request: Request, workspace: UUID, data: CloudClaimPair):
+            selected, sources = await comparison_inputs(request, workspace, data)
             return compare_cloud_claims(zip(selected, sources, strict=True))
+
+        @app.get("/api/cloud/workspaces/{workspace}/claim-comparison-runs")
+        async def list_claim_comparisons(request: Request, workspace: UUID):
+            result = await gap_call(request, workspace, "list_comparisons")
+            if result is None:
+                raise HTTPException(404, "Workspace not found.")
+            return result
+
+        @app.post("/api/cloud/workspaces/{workspace}/claim-comparison-runs", status_code=201)
+        async def save_claim_comparison(request: Request, workspace: UUID, data: CloudClaimPair):
+            selected, sources = await comparison_inputs(request, workspace, data)
+            result = compare_cloud_claims(zip(selected, sources, strict=True))
+            saved = await gap_call(request, workspace, "save_comparison", left_id=str(data.source_id),
+                                   right_id=str(data.target_id), left_citation_id=sources[0].id,
+                                   right_citation_id=sources[1].id, algorithm=result["algorithm"], result=result)
+            if not saved:
+                raise HTTPException(409, "Claims changed or the comparison limit was reached.")
+            return saved | {"result": result}
+
+        @app.post("/api/cloud/workspaces/{workspace}/claim-comparison-runs/{run}/reviews", status_code=204)
+        async def review_claim_comparison(request: Request, workspace: UUID, run: UUID, data: CloudComparisonReview):
+            if not await gap_call(request, workspace, "review_comparison", run_id=str(run), **data.model_dump()):
+                raise HTTPException(409, "Comparison unavailable or its review limit was reached.")
+            return Response(status_code=204)
 
         @app.post("/api/cloud/workspaces/{workspace}/claim-graph/{source}/{target}/relationships", status_code=204)
         async def link_claim_nodes(request: Request, workspace: UUID, source: UUID, target: UUID, data: CloudClaimEdge):

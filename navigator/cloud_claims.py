@@ -7,7 +7,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from navigator.claims import ContextKind, Relationship, ReviewDecision
-from navigator.comparisons import compatibility
+from navigator.comparisons import ALGORITHM, ComparisonDecision, compatibility
 from navigator.evidence_text import DIRECTIVE, reported_numbers
 
 ExactContext = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=160)]
@@ -42,6 +42,12 @@ class CloudClaimPair(BaseModel):
     model_config = ConfigDict(extra="forbid")
     source_id: UUID
     target_id: UUID
+
+
+class CloudComparisonReview(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    decision: ComparisonDecision
+    note: Note
 
 
 class CloudClaimChallengeSearch(BaseModel):
@@ -97,4 +103,7 @@ def compare_cloud_claims(pairs):
     report = compatibility(left, right)
     return {key: report[key] for key in (
         "compatibility_state", "relationship", "explanation", "required_information", "numeric", "limitation",
-    )}
+        "findings", "missing_information", "judgment", "verification_status",
+    )} | {"algorithm": ALGORITHM,
+         "left_citation_id": left["evidence"][0]["passage_id"],
+         "right_citation_id": right["evidence"][0]["passage_id"]}
