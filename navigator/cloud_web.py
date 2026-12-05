@@ -1304,7 +1304,10 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                 verified_ids = indexed_ids & candidate_ids
                 stale_ids = indexed_ids - candidate_ids
                 consistent = manifest_indexed == len(indexed_ids) == indexed
-                needs_reindex = bool(stale_ids or (indexed_ids and excluded > 0))
+                # Decorations in the source manifest are expected when indexing
+                # correctly filters page furniture. Reindex only if stored vector
+                # IDs are no longer eligible; the excluded count alone is not stale.
+                needs_reindex = bool(stale_ids)
                 state = ("inconsistent" if not consistent else "reindex_required" if needs_reindex else
                          "not_indexed" if not indexed_ids else "indexed" if len(verified_ids) == candidates else "partial")
                 diagnostic = ("index_state_mismatch" if not consistent else
