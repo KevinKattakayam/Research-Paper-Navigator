@@ -21,7 +21,7 @@ type Turn = { id?: string; thread_id: string; question: string; answer: string; 
 type Job = { document: string; state: string; attempts?: number };
 type ResearchProvider = 'gemini' | 'groq';
 type ResearchBudget = { reason: string | null; retry_at: string | null; reset_at: string; requests_remaining: number; tokens_remaining: number; minute_tokens_remaining: number };
-type SemanticIndex = { status: 'indexed' | 'partial' | 'not_indexed' | 'reindex_required'; indexed_chunks: number; candidate_chunks: number; coverage_percent: number | null; excluded_page_furniture?: number; reindex_required?: boolean; provider: 'cloudflare' };
+type SemanticIndex = { status: 'indexed' | 'partial' | 'not_indexed' | 'reindex_required' | 'inconsistent'; indexed_chunks: number; candidate_chunks: number; coverage_percent: number | null; excluded_page_furniture?: number; reindex_required?: boolean; manifest_indexed_chunks?: number; searchable_indexed_chunks?: number; stale_indexed_chunks?: number; counts_consistent?: boolean; diagnostic_code?: string | null; provider: 'cloudflare' };
 type RetrievalDiagnostics = { method: string; keyword_results: number; semantic_results: number; fallback_reason: string | null };
 type Capabilities = { discovery: boolean; lexical: boolean; ingestion: boolean; pdf_upload: null | { max_bytes: number; max_pages: number; approved_files_only: boolean }; citation_preview: boolean; gemini: boolean; claim_graph?: boolean; numerical_records?: boolean; document_embeddings?: 'cloudflare' | null; research_ai?: { provider: ResearchProvider; status: string; embeddings: boolean }; gemini_status?: 'available' | 'sign_in_required' | 'provider_not_configured' | 'provider_key_missing' | 'free_tier_not_confirmed' | 'tester_allowlist_not_configured' | 'account_not_eligible'; pdf_reader: boolean; research_desk: boolean; saved_reports: boolean; research_conversations: boolean; paper_library: boolean; account_entry: boolean };
 type Report = { id: string; title: string; query: string; source_count: number; created_at: string };
@@ -534,8 +534,11 @@ function App() {
             { embedding_provider: 'cloudflare', allow_external: true });
           indexedChunks += result.indexed_chunks;
           const status = await api<SemanticIndex>(path);
-          if (status.indexed_chunks !== result.indexed_chunks || status.status !== 'indexed') throw new Error('The completed index could not be verified.');
           setSemanticIndexes((rows) => ({ ...rows, [document]: status }));
+          if (status.status === 'inconsistent' || status.counts_consistent === false) {
+            throw new Error(`Index count mismatch: ${status.indexed_chunks} eligible passages, ${status.stale_indexed_chunks || 0} stale vector records, ${status.searchable_indexed_chunks ?? 'unknown'} searchable vectors, and ${status.manifest_indexed_chunks ?? 'unknown'} in the document manifest [${status.diagnostic_code || 'index_state_mismatch'}]. Remove the index before retrying.`);
+          }
+          if (status.indexed_chunks !== result.indexed_chunks || status.status !== 'indexed') throw new Error('The completed index could not be verified.');
         }
         completed++;
       }
@@ -543,6 +546,12 @@ function App() {
         ? `Removed ${completed === 1 ? 'the semantic index' : `semantic indexes for ${completed} papers`}. Verified zero indexed chunks; the original PDF${completed === 1 ? ' remains' : 's remain'} available.`
         : `Indexed ${completed} ${completed === 1 ? 'paper' : 'papers'} · ${indexedChunks} passages embedded.`);
     } catch (cause) {
+      const statuses = await Promise.all(selectedDocs.map(async (document) => {
+        try {
+          return [document, await api<SemanticIndex>(`/api/cloud/workspaces/${workspace}/pdfs/${document}/semantic-index`)] as const;
+        } catch { return null; }
+      }));
+      setSemanticIndexes((rows) => ({ ...rows, ...Object.fromEntries(statuses.filter((row): row is NonNullable<typeof row> => row !== null)) }));
       setError(`${completed ? `Completed ${completed} of ${selectedDocs.length}. ` : ''}${cause instanceof Error ? cause.message : 'Semantic index update failed.'}`);
     } finally { setSemanticBusy(false); }
   };
@@ -763,6 +772,9 @@ function StatusBadge({ state }: { state: string }) { const text = state === 'rea
 function PaperRow({ paper, open }: { paper: Paper; open: () => void; busyDelete: () => void }) { return <button className="recent-paper" onClick={open}><span className="doc-icon"><FileText size={18}/></span><span className="recent-paper-copy"><b>{paper.title || paper.filename}</b><small>{paper.authors || 'Research paper'} · {paper.page_count} pages</small></span><span className="recent-paper-date">{new Date(paper.created_at).toLocaleDateString()}</span><ChevronRight size={16}/></button>; }
 function SemanticIndexBadge({ index }: { index?: SemanticIndex }) {
   if (!index) return <small className="semantic-index-status unavailable">Index status unavailable</small>;
+  if (index.status === 'inconsistent' || index.counts_consistent === false) return <small className="semantic-index-status partial" title={`${index.indexed_chunks} current eligible vector IDs; ${index.stale_indexed_chunks || 0} stale IDs; ${index.searchable_indexed_chunks ?? 'unknown'} searchable count; ${index.manifest_indexed_chunks ?? 'unknown'} manifest count. ${index.diagnostic_code || 'index_state_mismatch'}. Remove and rebuild this index.`}>
+    Index mismatch · eligible {index.indexed_chunks} · stale {index.stale_indexed_chunks || 0} · searchable {index.searchable_indexed_chunks ?? 'unknown'} · manifest {index.manifest_indexed_chunks ?? 'unknown'}
+  </small>;
   if (index.status === 'reindex_required') return <small className="semantic-index-status partial" title="Remove and recreate this index to exclude repeated page headers, footers, and page numbers.">
     Reindex required · {index.indexed_chunks} stored · {index.excluded_page_furniture || 0} page decorations excluded
   </small>;

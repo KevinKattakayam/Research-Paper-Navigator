@@ -108,9 +108,20 @@ def run(screenshots: Path):
             if method == "GET":
                 indexed = semantic_indexes.get(document, 0)
                 candidates = 2
+                if document == DOCS[1] and indexed == 0:
+                    return response(route, {"status": "inconsistent", "indexed_chunks": 1,
+                        "candidate_chunks": 2, "coverage_percent": None, "manifest_indexed_chunks": 0,
+                        "searchable_indexed_chunks": 2, "stale_indexed_chunks": 1,
+                        "excluded_page_furniture": 0, "counts_consistent": False,
+                        "diagnostic_code": "index_state_mismatch", "reindex_required": True,
+                        "provider": "cloudflare"})
                 status = "not_indexed" if indexed == 0 else "indexed" if indexed >= candidates else "partial"
                 return response(route, {"status": status, "indexed_chunks": indexed, "candidate_chunks": candidates,
-                                        "coverage_percent": round(indexed * 100 / candidates), "provider": "cloudflare"})
+                                        "coverage_percent": round(indexed * 100 / candidates),
+                                        "manifest_indexed_chunks": indexed, "searchable_indexed_chunks": indexed,
+                                        "stale_indexed_chunks": 0, "counts_consistent": True,
+                                        "diagnostic_code": None, "reindex_required": False,
+                                        "provider": "cloudflare"})
             if method == "POST":
                 assert data == {"embedding_provider": "cloudflare", "allow_external": True}
                 semantic_indexes[document] = 2
@@ -232,6 +243,9 @@ def run(screenshots: Path):
             expect(page.get_by_role("heading", name="Field study of calibration methods")).to_be_visible()
             if width == 390:
                 page.screenshot(path=str(screenshots / "fixture-library-mobile.png"), full_page=True)
+            if width == 768:
+                expect(page.get_by_text("Index mismatch · eligible 1 · stale 1 · searchable 2 · manifest 0")).to_be_visible()
+                page.screenshot(path=str(screenshots / "fixture-index-mismatch-tablet.png"), full_page=True)
             if width == 1440:
                 page.screenshot(path=str(screenshots / "fixture-library-populated.png"), full_page=True)
                 page.get_by_role("button", name="Search workspace").click()
