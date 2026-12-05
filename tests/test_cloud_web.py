@@ -919,3 +919,108 @@ def test_groq_requires_recipient_specific_consent_and_has_no_embedding_route():
         assert result.json()["provider"] == "groq"
         assert result.json()["evidence"][0]["id"] == source.id
         assert calls == [True]
+
+
+def test_document_bge_consent_and_scope_are_independent_of_groq():
+    import json
+
+    from navigator.cloud_bge import CloudBge, QUERY_PREFIX
+    from navigator.cloud_workspaces import SearchCitation
+
+    source = SearchCitation(id="a" * 64 + ".100.1", paper_id="a" * 64, page=2, bbox=(1, 2, 3, 4),
+                            section="Evaluation", kind="text", quote="The calibrated baseline was 23 degrees.",
+                            provenance="server_verified", document_id=PAPER)
+    events = []
+    pdfs = Pdfs()
+    stored = {}
+
+    def rpc(actor, workspace, operation, **params):
+        if actor.user != "owner-token" or workspace != WORKSPACE:
+            return None
+        if operation == "sources":
+            assert params == {"target": str(PAPER)}
+            return {"indexed": len(stored), "started_at": "2026-12-05T08:00:00Z",
+                    "sources": [{"id": source.id, "text": source.quote}]}
+        if operation == "store":
+            assert params["external_consent"]
+            stored.update(params["vectors"])
+            return True
+        if operation == "index_state":
+            return len(stored)
+        if operation == "search":
+            assert params["source_documents"] == [str(PAPER)]
+            return [source] if stored else []
+        raise AssertionError(operation)
+
+    def send(request):
+        payload = json.loads(request.data)
+        assert request.full_url.startswith("https://api.cloudflare.com/")
+        assert payload["pooling"] == "cls"
+        events.extend(payload["text"])
+        return {"success": True, "result": {"shape": [1, 768], "data": [[1.0] + [0.0] * 767]}}
+
+    pdfs.bge_call = rpc
+    cloudflare = CloudBge("a" * 32, "fixture", lambda *args: True, send=send)
+    workspaces = Workspaces()
+    workspaces.search_selected_evidence = lambda *args: []
+    groq = SimpleNamespace(answer=lambda *args, **kwargs: {"answer": "23 degrees [1]", "citations": [source.id]})
+    app = create_cloud_app(Auth(), workspaces, pdfs, origin=ORIGIN, lexical_enabled=True, research_desk=True,
+                           research_provider=groq, research_provider_name="groq", document_embedder=cloudflare)
+    base = f"/api/cloud/workspaces/{WORKSPACE}"
+    path = base + f"/pdfs/{PAPER}/semantic-index"
+    with TestClient(app, base_url=ORIGIN) as client:
+        session = sign_in(client)
+        headers = {"Origin": ORIGIN, "X-RPN-CSRF": session.json()["csrf"]}
+        assert client.post(path, json={"embedding_provider": "cloudflare", "allow_external": False}, headers=headers).status_code == 422
+        assert not events
+        assert client.post(path, json={"embedding_provider": "cloudflare", "allow_external": True}, headers=headers).json()["indexed_chunks"] == 1
+        assert client.post(path, json={"embedding_provider": "cloudflare", "allow_external": True}, headers=headers).json()["indexed_chunks"] == 1
+        query = {"query": "What temperature?", "allow_external": True, "external_provider": "groq",
+                 "retrieval": "dense", "document_ids": [str(PAPER)]}
+        assert client.post(base + "/research-assistant", json=query, headers=headers).status_code == 422
+        response = client.post(base + "/research-assistant", json=query | {"embedding_provider": "cloudflare"}, headers=headers)
+        assert response.json()["evidence"] == [source.model_dump(mode="json")]
+        assert response.json()["retrieval"] == "dense"
+        other = sign_in(client, "b@example.test")
+        other_headers = {"Origin": ORIGIN, "X-RPN-CSRF": other.json()["csrf"]}
+        assert client.post(path, json={"embedding_provider": "cloudflare", "allow_external": True}, headers=other_headers).status_code == 404
+    assert events == [source.quote, QUERY_PREFIX + "What temperature?"]
+
+
+def test_cloud_calculation_uses_exact_scoped_operands():
+    from navigator.cloud_workspaces import SearchCitation
+
+    source = SearchCitation(id="a" * 64 + ".100.1", paper_id="a" * 64, page=1, bbox=(1, 2, 3, 4),
+                            section="Results", kind="text", quote="Latency fell from 250 ms to 200 ms.",
+                            provenance="server_verified", document_id=PAPER)
+    workspaces, pdfs = Workspaces(), Pdfs()
+    workspaces.citation = lambda token, workspace, identity: (
+        source if (token, workspace, identity) == ("owner-token", WORKSPACE, source.id) else None)
+    saved = {}
+    record = str(UUID(int=16))
+
+    def records(actor, workspace, **values):
+        assert actor.user == "owner-token" and workspace == WORKSPACE
+        if values:
+            assert values["sources"] == [source.id, source.id]
+            saved.update(values["snapshot"])
+            return {"id": record}
+        return [saved | {"id": record}]
+
+    pdfs.numerical_records = records
+    app = create_cloud_app(Auth(), workspaces, pdfs, origin=ORIGIN, lexical_enabled=True, numerical_enabled=True)
+    path = f"/api/cloud/workspaces/{WORKSPACE}/numerical-records"
+    body = {"operation": "relative_change", "context_note": "Same metric and test settings.", "operands": [
+        {"source_id": source.id, "original": "250", "unit": "ms"},
+        {"source_id": source.id, "original": "200", "unit": "ms"},
+    ]}
+    with TestClient(app, base_url=ORIGIN) as client:
+        login = sign_in(client)
+        headers = {"Origin": ORIGIN, "X-RPN-CSRF": login.json()["csrf"]}
+        response = client.post(path, json=body, headers=headers)
+        assert response.status_code == 201
+        assert response.json()["result"]["value"] == "-20.0"
+        assert client.get(path).json()[0]["operands"][0]["source"]["id"] == source.id
+        assert "quote" not in saved["operands"][0]["source"]
+        body["operands"][0]["original"] = "999"
+        assert client.post(path, json=body, headers=headers).status_code == 422

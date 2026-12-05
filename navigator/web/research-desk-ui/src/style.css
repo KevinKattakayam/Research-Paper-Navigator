@@ -92,3 +92,17 @@
 .claim-citation { padding: 0 .25em; margin-inline: .1em; border: 1px solid var(--line); border-radius: .3em; background: var(--accent-soft); color: var(--accent); cursor: pointer; font: inherit; font-size: .82em; }
 .answer-actions { display: flex; flex-wrap: wrap; gap: .65rem; margin: .5rem 0; }
 .answer-actions .text-link { padding: 3px 0; font-size: 12px; }
+.document-index-controls { display: flex; flex-wrap: wrap; gap: .45rem .85rem; margin-top: .65rem; }
+.document-index-controls .consent-toggle { flex-basis: 100%; }
+
+.numerical-workflow { display: grid; gap: 1rem; }
+.numerical-search { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem; }
+.numerical-search .input-search { flex: 1 1 18rem; }
+.numerical-form { display: grid; align-items: start; gap: 1rem; }
+.numerical-form .number-source-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); }
+.numerical-form label, .numerical-form fieldset { display: grid; gap: .5rem; min-width: 0; }
+.numerical-form fieldset { border: 1px solid var(--border, #777); padding: .8rem; border-radius: .75rem; }
+.numerical-form input, .numerical-form select, .numerical-form textarea { width: 100%; min-width: 0; padding: .55rem; color: inherit; background: inherit; }
+.numerical-form textarea { min-height: 5rem; resize: vertical; }
+.numerical-form .primary { justify-self: start; }
+.numerical-history { display: grid; gap: .65rem; }

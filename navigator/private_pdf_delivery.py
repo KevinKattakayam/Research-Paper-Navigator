@@ -172,6 +172,24 @@ class PrivatePdfRepository(SupabaseProject):
         except ValidationError:
             raise DeliveryUnavailable() from None
 
+    def bge_call(self, actor, workspace, operation, **params):
+        function = {
+            "reserve": "rpn_bge_reserve", "sources": "rpn_bge_document_sources", "store": "rpn_bge_store",
+            "index_state": "rpn_bge_index_state", "remove": "rpn_bge_remove", "search": "rpn_bge_search",
+        }[operation]
+        result = self._server_rpc(function, {"actor_id": str(actor.user_id),
+            "actor_session": str(actor.session_id), "corpus_id": str(workspace), **params})
+        if operation == "search":
+            try:
+                return SEARCH_CITATIONS.validate_python(result)
+            except ValidationError:
+                raise DeliveryUnavailable() from None
+        return result
+
+    def numerical_records(self, actor, workspace, **params):
+        return self._server_rpc("rpn_cloud_numerical_records", {"actor_id": str(actor.user_id),
+            "actor_session": str(actor.session_id), "corpus_id": str(workspace), **params})
+
     def put(self, actor, workspace, data):
         result = self._rpc("put", actor, workspace, payload=base64.b64encode(data).decode())
         try:
