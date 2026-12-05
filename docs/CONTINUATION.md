@@ -218,7 +218,8 @@ The revised Groq response schema requires exact source labels per Markdown block
 
 - [x] Persistent research gaps, literature challenges and screening, exact claim comparisons, two-to-four-paper synthesis, cross-module citation lineage, deterministic stress lanes and researcher reviews. Proposals 028–033 are installed on staging with owner/session scope and source-deletion cleanup.
 - [x] Optional two-paper semantic assessment API and React view with explicit provider consent, existing quota enforcement, both-source citation validation, saved deterministic baseline and review. Staging image `sha256:d896654f…` is live; offline fixtures pass. Authenticated real-paper assessment remains unmeasured.
-- [ ] Experiment planning, hosted systematic reviews, durable scientific workflow orchestration and comprehensive scientific reports/exports.
+- [x] Versioned, cited experiment planning with researcher review and Markdown export is deployed to staging after offline scope/deletion checks. Migration 034 has forced RLS. Authenticated real-paper acceptance remains open.
+- [ ] Hosted systematic reviews, durable scientific workflow orchestration and comprehensive scientific reports/exports.
 - [ ] Consolidated authenticated scientific acceptance, production account/eligibility/security gates and final production deployment. Preserve the existing production URL and prior rollback images.
 
 ### 2026-12-05 — BGE retrieval diagnostics and coverage

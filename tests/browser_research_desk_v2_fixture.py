@@ -69,6 +69,7 @@ def run(screenshots: Path):
     comparison_runs = []
     synthesis_runs = []
     stress_runs = []
+    experiment_plans = []
     semantic_runs = []
     semantic_indexes = {}
     history = [{"id": "00000000-0000-0000-0000-000000000020", "thread_id": "00000000-0000-0000-0000-000000000021", "question": "Which studies reported calibration drift?", "answer": "The selected papers report different forms of calibration drift. This interpretation needs human review.", "citation_ids": ["a" * 64 + ".1.1"], "created_at": "2026-12-03T12:00:00Z"}]
@@ -95,7 +96,7 @@ def run(screenshots: Path):
         if path == "/api/cloud/session":
             return response(route, {"csrf": "fixture-csrf"})
         if path == "/api/cloud/capabilities":
-            return response(route, {"discovery": True, "lexical": True, "ingestion": True, "pdf_upload": {"max_bytes": 10485760, "max_pages": 24, "approved_files_only": False}, "citation_preview": True, "gemini": provider == "gemini", "research_ai": {"provider": provider, "status": "available", "embeddings": provider == "gemini"}, "document_embeddings": "cloudflare" if provider == "groq" else None, "pdf_reader": True, "research_desk": True, "saved_reports": True, "research_conversations": True, "paper_library": True, "account_entry": True, "numerical_records": True, "claim_graph": True, "research_gaps": True, "scientific_synthesis": True, "scientific_stress": True})
+            return response(route, {"discovery": True, "lexical": True, "ingestion": True, "pdf_upload": {"max_bytes": 10485760, "max_pages": 24, "approved_files_only": False}, "citation_preview": True, "gemini": provider == "gemini", "research_ai": {"provider": provider, "status": "available", "embeddings": provider == "gemini"}, "document_embeddings": "cloudflare" if provider == "groq" else None, "pdf_reader": True, "research_desk": True, "saved_reports": True, "research_conversations": True, "paper_library": True, "account_entry": True, "numerical_records": True, "claim_graph": True, "research_gaps": True, "scientific_synthesis": True, "scientific_stress": True, "experiment_plans": True})
         if path == "/api/cloud/workspaces":
             return response(route, [{"id": WORKSPACE, "title": "Reproducibility project", "theme": "light", "created_at": "2026-12-01T12:00:00Z"}, {"id": WORKSPACE_B, "title": "Private field project", "theme": "light", "created_at": "2026-12-01T12:01:00Z"}])
         alt_workspace = WORKSPACE_B in path
@@ -269,6 +270,27 @@ def run(screenshots: Path):
             return response(route, {"id": stress_runs[0]["id"], "payload": stress_runs[0]["payload"]})
         if "/scientific-stress/" in path and path.endswith("/reviews") and method == "POST":
             stress_runs[0]["reviews"].insert(0, data)
+            return response(route, {}, 204)
+        if path.endswith("/experiment-plans") and method == "GET":
+            return response(route, [{"id": item["id"], "question": item["snapshot"]["fields"]["question"]["text"],
+                "scope": item["snapshot"]["paper_ids"], "stale": False,
+                "created_at": "2026-12-06T10:00:00Z"} for item in experiment_plans])
+        if path.endswith("/experiment-plans") and method == "POST":
+            assert data["gap_id"] == gap_records[0]["id"]
+            snapshot = {"paper_ids": data["paper_ids"], "fields": {key: {"text": value, "kind": "researcher_authored"}
+                for key, value in data["fields"].items()}, "source_ids": [citation_id],
+                "premises": [{"id": citation_id, "paper_id": papers[0]["id"], "page": 1,
+                    "section": "Limitations", "quote": "The study was limited to one dataset."}],
+                "checklist": [{"field": "method", "state": "missing"}],
+                "suggestions": [], "limitations": ["This is a proposed experiment, not an executed study."]}
+            item = {"id": "00000000-0000-0000-0000-000000000069", "snapshot": snapshot,
+                    "gap_id": data["gap_id"], "previous_id": None, "stale": False, "reviews": []}
+            experiment_plans.append(item)
+            return response(route, item, 201)
+        if "/experiment-plans/" in path and method == "GET":
+            return response(route, experiment_plans[0])
+        if "/experiment-plans/" in path and path.endswith("/reviews") and method == "POST":
+            experiment_plans[0]["reviews"].insert(0, data)
             return response(route, {}, 204)
         if path.endswith("/scientific-syntheses") and method == "GET":
             return response(route, [{"id": item["id"], "scope": item["payload"]["scope"],
@@ -578,6 +600,18 @@ def run(screenshots: Path):
                 page.get_by_role("button", name="Save evidence-based decision").click()
                 expect(page.get_by_text("Researcher decision saved with the selected exact evidence.")).to_be_visible()
                 page.screenshot(path=str(screenshots / "fixture-scientific-stress.png"), full_page=True)
+                gap_records[0]["reviews"][0]["decision"] = "approve_within_scope"
+                page.get_by_role("button", name="Experiment plans").click()
+                page.get_by_label("Reviewed research gap").select_option(gap_records[0]["id"])
+                page.get_by_role("button", name="Save versioned design").click()
+                expect(page.get_by_role("heading", name="Exact source premises")).to_be_visible()
+                expect(page.get_by_text("This is a proposed experiment, not an executed study.")).to_be_visible()
+                with page.expect_download() as transfer:
+                    page.get_by_role("button", name="Export Markdown design").click()
+                exported = Path(transfer.value.path()).read_text()
+                assert "Field study of calibration methods, p. 1" in exported
+                assert citation_id not in exported
+                page.screenshot(path=str(screenshots / "fixture-experiment-plan.png"), full_page=True)
             if width == 390:
                 page.get_by_role("button", name="Open navigation").click()
             page.get_by_role("button", name="Research history").click()

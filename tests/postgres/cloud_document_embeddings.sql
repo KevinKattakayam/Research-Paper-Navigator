@@ -32,6 +32,7 @@ declare
     comparison_id uuid;
     semantic_claim_id uuid;
     semantic_id uuid;
+    plan_id uuid;
     synthesis_id uuid;
     stress_id uuid;
 begin
@@ -227,6 +228,36 @@ begin
     if has_function_privilege('authenticated','public.rpn_stress_records(uuid,uuid,uuid,text,jsonb)','execute') then
         raise exception 'stress scope, review evidence or direct access failed';
     end if;
+    if public.rpn_scientific_records(actor,session,workspace,'review_gap',jsonb_build_object(
+        'record_id',gap_id,'decision','approve_within_scope','note','Suitable for a proposed design.'))
+        is distinct from 'true'::jsonb then raise exception 'gap plan origin review failed'; end if;
+    plan_id := (public.rpn_experiment_plans(actor,session,workspace,'save_plan',jsonb_build_object(
+        'gap_id',gap_id,'previous_id',null,
+        'scope',jsonb_build_array(split_part(citation,'.',1),split_part(challenge_citation,'.',1)),
+        'source_ids',jsonb_build_array(citation,challenge_citation),
+        'snapshot',jsonb_build_object('version','experiment-plan-v1',
+            'paper_ids',jsonb_build_array(split_part(citation,'.',1),split_part(challenge_citation,'.',1)),
+            'source_ids',jsonb_build_array(citation,challenge_citation),
+            'origin',jsonb_build_object('kind','reviewed_gap','gap_id',gap_id,'source_id',citation,
+                'review_count',1),
+            'fields',jsonb_build_object('question',jsonb_build_object('text','Can the method replicate?',
+                'kind','researcher_authored')),
+            'checklist',jsonb_build_array(jsonb_build_object('field','method','state','missing')),
+            'premises',jsonb_build_array(
+                jsonb_build_object('id',citation,'paper_id',split_part(citation,'.',1),'page',1,
+                    'quote','The thermal experiment reports the exact baseline temperature for the controlled trial.'),
+                jsonb_build_object('id',challenge_citation,'paper_id',split_part(challenge_citation,'.',1),
+                    'page',1,'quote','The independent controlled trial reported a different baseline temperature.')))))
+        ->>'id')::uuid;
+    if plan_id is null or public.rpn_experiment_plans(other_actor,other_session,workspace,'list_plans','{}') is not null
+        or public.rpn_experiment_plans(actor,session,workspace,'review_plan',jsonb_build_object(
+            'plan_id',plan_id,'decision','changes_requested','note','Specify the evaluation method.'))
+            is distinct from 'true'::jsonb
+        or public.rpn_experiment_plans(actor,session,workspace,'review_plan',jsonb_build_object(
+            'plan_id',plan_id,'decision','approve_design','note','Premature approval.'))
+            is distinct from 'false'::jsonb
+        or has_function_privilege('authenticated','public.rpn_experiment_plans(uuid,uuid,uuid,text,jsonb)','execute')
+        then raise exception 'experiment plan persistence, review gate or owner isolation failed'; end if;
     if not public.rpn_private_pdf_delete(actor,session,workspace,document) then
         raise exception 'indexed paper could not be deleted';
     end if;
@@ -254,6 +285,9 @@ begin
     end if;
     if jsonb_array_length(public.rpn_semantic_comparisons(actor,session,workspace,'list_semantic','{}')) <> 0 then
         raise exception 'semantic assessment source deletion cascade failed';
+    end if;
+    if jsonb_array_length(public.rpn_experiment_plans(actor,session,workspace,'list_plans','{}')) <> 0 then
+        raise exception 'experiment premise source deletion cascade failed';
     end if;
     if not public.rpn_private_pdf_delete(actor,session,workspace,challenge_document)
         or jsonb_array_length(public.rpn_cloud_claim_graph(actor,session,workspace,'list','{}')->'claims') <> 0 then

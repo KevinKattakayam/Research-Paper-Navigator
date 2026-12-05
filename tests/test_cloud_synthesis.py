@@ -38,7 +38,10 @@ def test_dependency_graph_links_saved_comparison_and_synthesis_to_exact_sources(
         [{"id": str(UUID(int=2)), "left_id": str(UUID(int=1)), "right_id": str(UUID(int=3)),
           "left_citation_id": cited, "right_citation_id": "b" * 64 + ".1.1", "reviews": []}],
         [{"id": str(UUID(int=4)), "scope": ["a" * 64, "b" * 64],
-          "source_ids": [cited], "reviews": []}])
+          "source_ids": [cited], "reviews": []}], plans=[
+          {"id": str(UUID(int=5)), "gap_id": None, "previous_id": None,
+           "source_ids": [cited], "stale": False, "reviews": []}])
     assert graph["version"] == "scientific-dependency-v1"
-    assert {edge["role"] for edge in graph["edges"]} >= {"left_evidence", "exact_matrix_evidence", "selected_paper"}
+    assert {edge["role"] for edge in graph["edges"]} >= {
+        "left_evidence", "exact_matrix_evidence", "selected_paper", "exact_plan_premise"}
     assert any(node["citation_id"] == cited for node in graph["nodes"] if node["kind"] == "passage")

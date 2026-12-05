@@ -112,7 +112,7 @@ def gap_evidence_dependencies(gaps: list[dict], runs: list[dict], claims: list[d
             "limitation": "This lineage covers saved gap hypotheses and private-paper challenges only."}
 
 
-def scientific_evidence_dependencies(gaps, challenges, claims, comparisons, syntheses, stress=(), semantic=()):
+def scientific_evidence_dependencies(gaps, challenges, claims, comparisons, syntheses, stress=(), semantic=(), plans=()):
     """Extend the original bounded impact shape across persisted hosted artifacts."""
     base = gap_evidence_dependencies(gaps, challenges, claims)
     nodes = {item["id"]: item for item in base["nodes"]}
@@ -163,13 +163,22 @@ def scientific_evidence_dependencies(gaps, challenges, claims, comparisons, synt
                 link(root, node("claim", identity, status="available"), f"{side}_claim")
             if citation:
                 link(root, node("passage", citation, citation_id=citation), f"{side}_exact_evidence")
+    for plan in plans[:20]:
+        root = node("experiment_plan", plan["id"], status="stale" if plan.get("stale") else
+                    (plan.get("reviews") or [{}])[0].get("decision") or "draft")
+        if plan.get("gap_id"):
+            link(root, node("gap", plan["gap_id"]), "reviewed_gap_origin")
+        if plan.get("previous_id"):
+            link(root, node("experiment_plan", plan["previous_id"]), "revises_plan")
+        for citation in plan.get("source_ids", [])[:8]:
+            link(root, node("passage", citation, citation_id=citation), "exact_plan_premise")
     kept = list(nodes.values())[:NODE_BUDGET]
     kept_ids = {item["id"] for item in kept}
     visible_edges = [edge for edge in edges if edge["child"] in kept_ids and edge["parent"] in kept_ids]
     return {"version": "scientific-dependency-v1", "nodes": kept,
             "edges": visible_edges[:EDGE_BUDGET],
             "truncated": base["truncated"] or len(nodes)>NODE_BUDGET or len(visible_edges)>EDGE_BUDGET,
-            "limitation": "Lineage covers persisted gaps, private-paper challenges, claim comparisons, syntheses, stress runs and reviewed semantic assessments. It does not establish the truth of a scientific relationship."}
+            "limitation": "Lineage covers persisted gaps, private-paper challenges, claim comparisons, syntheses, stress runs, semantic assessments and proposed experiment designs. It does not establish scientific truth or plan feasibility."}
 
 
 def cloud_gap_proposal(node: dict, source, scope: list[str]) -> dict | None:
