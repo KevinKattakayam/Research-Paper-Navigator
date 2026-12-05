@@ -28,6 +28,9 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from navigator.cloud_auth import OAUTH_PROVIDERS, OPAQUE_TOKEN, CloudAuthUnavailable, CloudSession, SupabaseAuth
 from navigator.cloud_bge import CloudBge
+from navigator.cloud_claims import (
+    CloudClaimEdge, CloudClaimPair, CloudClaimReview, CloudClaimSave, claim_candidates, compare_cloud_claims,
+)
 from navigator.cloud_discovery import CloudDiscovery
 from navigator.cloud_gemini import CloudGemini
 from navigator.cloud_groq import CloudGroq, MODEL as DEFAULT_GROQ_MODEL
@@ -190,7 +193,7 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                      oauth_providers=(), guest_snapshot=None, account_entry=False, qualified_uploads=False,
                      research_desk=False, research_test_users=None, conversations_enabled=False,
                      research_provider_unavailable_reason=None, research_provider_name="gemini", document_embedder=None,
-                     numerical_enabled=False):
+                     numerical_enabled=False, claim_graph_enabled=False):
     address = urlsplit(origin)
     if address.scheme != "https" or not address.hostname or origin != f"https://{address.netloc}" or address.username:
         raise ValueError("Set the exact HTTPS application origin.")
@@ -207,7 +210,8 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
     upload_hashes = None if qualified_uploads else allowed_upload_hashes
     max_pdf_bytes = QUALIFIED_PDF_BYTES if qualified_uploads else MAX_PDF_BYTES
     if pdf_repository is None and (ingestion_enabled or preview_interpreter is not None
-                                   or research_provider is not None or document_embedder is not None or numerical_enabled):
+                                   or research_provider is not None or document_embedder is not None
+                                   or numerical_enabled or claim_graph_enabled):
         raise ValueError("PDF ingestion, previews and external inference require an approved backend repository.")
     if conversations_enabled and (pdf_repository is None or not lexical_enabled):
         raise ValueError("Research conversations require the private research backend.")
@@ -477,6 +481,7 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                 "document_embeddings": "cloudflare" if document_embedder is not None
                 and can_use_research_provider(request) else None,
                 "numerical_records": numerical_enabled and current(request) is not None,
+                "claim_graph": claim_graph_enabled and current(request) is not None,
                 "pdf_reader": preview_interpreter is not None, "research_desk": research_desk,
                 "saved_reports": saved_reports_enabled, "oauth_providers": oauth_providers,
                 "guest_available": guest_available, "paper_library": pdf_repository is not None,
@@ -603,6 +608,83 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
             if source is None:
                 raise HTTPException(404, "Citation not found.")
             return source
+
+    if claim_graph_enabled:
+        async def claim_call(request, workspace, operation, **options):
+            try:
+                actor = await run_in_threadpool(pdf_repository.identity, token(request))
+                if actor is None:
+                    raise HTTPException(401, "Sign in to continue.")
+                result = await run_in_threadpool(pdf_repository.claim_graph, actor, workspace, operation, options)
+                if operation == "list" and result is None:
+                    raise HTTPException(404, "Workspace not found.")
+                return result
+            except DeliveryUnavailable:
+                raise HTTPException(503, "The claim graph is temporarily unavailable.") from None
+
+        @app.post("/api/cloud/workspaces/{workspace}/claim-candidates")
+        async def extract_claim_candidates(request: Request, workspace: UUID, data: ReportingSelection):
+            await claim_call(request, workspace, "list")
+            papers = {row.id for row in await workspace_call(request, workspaces.research_papers, workspace)
+                      if row.provenance == "server_verified"}
+            requested = list(dict.fromkeys(data.paper_ids))
+            if any(identity not in papers for identity in requested):
+                raise HTTPException(404, "A selected paper is unavailable.")
+            groups = await gather(*(workspace_call(request, workspaces.reporting_sources, workspace, paper)
+                                    for paper in requested))
+            return {"candidates": [candidate for group in groups for candidate in claim_candidates(group)],
+                    "method": "extractive_candidates"}
+
+        @app.get("/api/cloud/workspaces/{workspace}/claim-graph")
+        async def read_claim_graph(request: Request, workspace: UUID):
+            return await claim_call(request, workspace, "list")
+
+        @app.post("/api/cloud/workspaces/{workspace}/claim-graph", status_code=201)
+        async def save_claim_node(request: Request, workspace: UUID, data: CloudClaimSave):
+            if not CITATION_ID.fullmatch(data.citation_id):
+                raise HTTPException(404, "Source passage not found.")
+            source = await workspace_call(request, workspaces.citation, workspace, data.citation_id)
+            if source is None or source.provenance != "server_verified" or source.kind != "text":
+                raise HTTPException(404, "Verified source passage not found.")
+            if (DIRECTIVE.search(source.quote) or data.statement not in source.quote
+                    or any(value not in source.quote for value in data.context.values())):
+                raise HTTPException(422, "Use a verbatim claim and exact context values from the cited passage.")
+            saved = await claim_call(request, workspace, "save", **data.model_dump(mode="json"))
+            if not saved:
+                raise HTTPException(409, "The source changed or this workspace reached its claim limit.")
+            return saved
+
+        @app.post("/api/cloud/workspaces/{workspace}/claim-graph/{claim}/reviews", status_code=204)
+        async def review_claim_node(request: Request, workspace: UUID, claim: UUID, data: CloudClaimReview):
+            if not await claim_call(request, workspace, "review", claim_id=str(claim), **data.model_dump()):
+                raise HTTPException(409, "This claim is unavailable or has reached its review limit.")
+            return Response(status_code=204)
+
+        @app.delete("/api/cloud/workspaces/{workspace}/claim-graph/{claim}", status_code=204)
+        async def delete_claim_node(request: Request, workspace: UUID, claim: UUID):
+            if not await claim_call(request, workspace, "remove", claim_id=str(claim)):
+                raise HTTPException(404, "Claim not found.")
+            return Response(status_code=204)
+
+        @app.post("/api/cloud/workspaces/{workspace}/claim-comparison")
+        async def compare_claim_nodes(request: Request, workspace: UUID, data: CloudClaimPair):
+            graph = await claim_call(request, workspace, "list")
+            nodes = {node["id"]: node for node in graph["claims"]}
+            identities = [str(data.source_id), str(data.target_id)]
+            if len(set(identities)) != 2 or any(identity not in nodes for identity in identities):
+                raise HTTPException(404, "Select two distinct claims from this workspace.")
+            selected = [nodes[identity] for identity in identities]
+            sources = await gather(*(workspace_call(request, workspaces.citation, workspace, node["citation_id"])
+                                     for node in selected))
+            if any(source is None or source.provenance != "server_verified" for source in sources):
+                raise HTTPException(409, "A claim source changed. Refresh the graph before comparing.")
+            return compare_cloud_claims(zip(selected, sources, strict=True))
+
+        @app.post("/api/cloud/workspaces/{workspace}/claim-graph/{source}/{target}/relationships", status_code=204)
+        async def link_claim_nodes(request: Request, workspace: UUID, source: UUID, target: UUID, data: CloudClaimEdge):
+            if not await claim_call(request, workspace, "link", source_id=str(source), target_id=str(target), **data.model_dump()):
+                raise HTTPException(409, "Select distinct claims and a relationship that has not already been saved.")
+            return Response(status_code=204)
 
     if numerical_enabled:
         async def numerical_call(request, workspace, **params):
@@ -1158,7 +1240,8 @@ def staging_app():
                             conversations_enabled=os.environ.get("RPN_CLOUD_CONVERSATIONS_ENABLED") == "1",
                             research_provider_unavailable_reason=research_provider_unavailable_reason,
                             research_provider_name=research_provider_name, document_embedder=document_embedder,
-                            numerical_enabled=os.environ.get("RPN_CLOUD_NUMERICAL_RECORDS", "1") == "1")
+                            numerical_enabled=os.environ.get("RPN_CLOUD_NUMERICAL_RECORDS", "1") == "1",
+                            claim_graph_enabled=os.environ.get("RPN_CLOUD_CLAIM_GRAPH") == "1")
 
 
 def workspace_release_app():

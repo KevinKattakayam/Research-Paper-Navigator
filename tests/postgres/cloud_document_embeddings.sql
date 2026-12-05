@@ -22,6 +22,8 @@ declare
     vector real[] := array[1::real] || array_fill(0::real,array[767]);
     vectors jsonb;
     started timestamptz;
+    claim_left uuid;
+    claim_right uuid;
 begin
     document := public.rpn_private_pdf_put(actor,session,workspace,encode(pdf,'base64'));
     perform public.rpn_publish_private_pdf_evidence(actor,session,workspace,document,
@@ -64,11 +66,39 @@ begin
     if jsonb_array_length(public.rpn_cloud_numerical_records(actor,session,workspace)) <> 1 then
         raise exception 'calculation did not persist';
     end if;
+    claim_left := (public.rpn_cloud_claim_graph(actor,session,workspace,'save',jsonb_build_object(
+        'citation_id',citation,'statement','The thermal experiment reports the exact baseline temperature',
+        'context','{"metric":"temperature"}'::jsonb)) ->> 'id')::uuid;
+    claim_right := (public.rpn_cloud_claim_graph(actor,session,workspace,'save',jsonb_build_object(
+        'citation_id',citation,'statement','exact baseline temperature for the controlled trial.',
+        'context','{}'::jsonb)) ->> 'id')::uuid;
+    if claim_left is null or claim_right is null
+        or public.rpn_cloud_claim_graph(other_actor,other_session,workspace,'list','{}') is not null
+        or public.rpn_cloud_claim_graph(actor,session,workspace,'save',jsonb_build_object(
+            'citation_id',citation,'statement','The thermal experiment reports the exact baseline temperature',
+            'context','{"metric":"fabricated"}'::jsonb)) ->> 'existing' <> 'true'
+        or public.rpn_cloud_claim_graph(actor,session,workspace,'save',jsonb_build_object(
+            'citation_id',citation,'statement','The paper fabricated a clinical measure in the exact baseline.',
+            'context','{}'::jsonb)) is not null
+        or has_function_privilege('anon','public.rpn_cloud_claim_graph(uuid,uuid,uuid,text,jsonb)','execute') then
+        raise exception 'claim provenance, idempotency or direct access checks failed';
+    end if;
+    if public.rpn_cloud_claim_graph(actor,session,workspace,'review',jsonb_build_object('claim_id',claim_left,
+        'decision','confirmed','note','Confirmed the verbatim report.')) is distinct from 'true'::jsonb
+        or public.rpn_cloud_claim_graph(actor,session,workspace,'link',jsonb_build_object('source_id',claim_left,
+            'target_id',claim_right,'relationship','qualifies','note','Shared study scope.')) is distinct from 'true'::jsonb then
+        raise exception 'claim review or graph link failed';
+    end if;
+    if jsonb_array_length(public.rpn_cloud_claim_graph(actor,session,workspace,'list','{}')->'edges') <> 1 then
+        raise exception 'claim relationship did not persist';
+    end if;
     if not public.rpn_private_pdf_delete(actor,session,workspace,document) then
         raise exception 'indexed paper could not be deleted';
     end if;
     if public.rpn_bge_index_state(actor,session,workspace,array[document]) <> 0
-        or jsonb_array_length(public.rpn_cloud_numerical_records(actor,session,workspace)) <> 0 then
+        or jsonb_array_length(public.rpn_cloud_numerical_records(actor,session,workspace)) <> 0
+        or jsonb_array_length(public.rpn_cloud_claim_graph(actor,session,workspace,'list','{}')->'claims') <> 0
+        or jsonb_array_length(public.rpn_cloud_claim_graph(actor,session,workspace,'list','{}')->'edges') <> 0 then
         raise exception 'reindex or PDF erase cascade failed';
     end if;
 end $$;

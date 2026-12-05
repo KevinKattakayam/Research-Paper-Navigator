@@ -1,0 +1,157 @@
+import { useEffect, useState } from 'react';
+import { ArrowRight, BookOpen, GitBranch, Search, Trash2 } from 'lucide-react';
+
+type Paper = {id: string; title: string | null; filename: string; provenance: string};
+type Candidate = {citation_id: string; paper_id: string; page: number; section: string | null; statement: string};
+type Review = {decision: string; note: string; created_at: string};
+type Claim = Candidate & {id: string; context: Record<string, string>; reviews: Review[]};
+type Edge = {id: string; source_id: string; target_id: string; relationship: string; note: string};
+type Graph = {claims: Claim[]; edges: Edge[]};
+type Comparison = {relationship: string; explanation: string; required_information: string[];
+  numeric: {status: string; absolute_difference?: string; unit?: string}; limitation: string};
+type Props = {
+  workspace: string; papers: Paper[];
+  api: <T>(path: string, method?: string, body?: unknown) => Promise<T>;
+  inspect: (id: string) => void;
+};
+const contextFields = [
+  ['research_question', 'Research question'], ['dataset', 'Dataset'], ['population', 'Population'],
+  ['method', 'Method'], ['protocol', 'Protocol'], ['metric', 'Metric'],
+  ['metric_definition', 'Metric definition'], ['unit', 'Unit'], ['numerical_result', 'Reported value'],
+];
+const relationships = ['supports', 'contradicts', 'qualifies', 'extends', 'replicates',
+  'partially_supports', 'not_comparable', 'insufficient_evidence'];
+const label = (value: string) => value.replaceAll('_', ' ');
+
+export default function ClaimGraph({ workspace, papers, api, inspect }: Props) {
+  const base = `/api/cloud/workspaces/${workspace}`;
+  const graphPath = base + '/claim-graph';
+  const [graph, setGraph] = useState<Graph>({claims: [], edges: []});
+  const [scoped, setScoped] = useState<string[]>([]);
+  const [candidates, setCandidates] = useState<Candidate[]>([]);
+  const [draft, setDraft] = useState<Candidate | null>(null);
+  const [context, setContext] = useState<Record<string, string>>({});
+  const [review, setReview] = useState<string | null>(null);
+  const [decision, setDecision] = useState('needs_review');
+  const [note, setNote] = useState('');
+  const [pair, setPair] = useState({source_id: '', target_id: ''});
+  const [relation, setRelation] = useState('insufficient_evidence');
+  const [linkNote, setLinkNote] = useState('');
+  const [comparison, setComparison] = useState<Comparison | null>(null);
+  const [status, setStatus] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const describe = (cause: unknown) => cause instanceof Error ? cause.message : 'The claim operation failed.';
+  useEffect(() => {
+    let active = true;
+    api<Graph>(graphPath).then(data => { if (active) setGraph(data); }).catch(cause => { if (active) setError(describe(cause)); });
+    return () => { active = false; };
+  }, [api, graphPath]);
+  const action = async (work: () => Promise<void>) => {
+    setError(''); setStatus(''); setBusy(true);
+    try { await work(); } catch (cause) { setError(describe(cause)); } finally { setBusy(false); }
+  };
+  const reload = async () => setGraph(await api<Graph>(graphPath));
+  const paperName = (id: string) => {
+    const paper = papers.find(item => item.id === id);
+    return paper?.title || paper?.filename || 'Research paper';
+  };
+  const lookupClaim = (id: string) => graph.claims.find(item => item.id === id);
+  const pairReady = Boolean(pair.source_id && pair.target_id && pair.source_id !== pair.target_id);
+
+  return <section className="analysis-page claim-workflow">
+    <div className="page-intro compact"><div><h1>Scientific claims</h1>
+      <p>Extract verbatim claim candidates, review their cited evidence and compare what each study reports.</p>
+    </div></div>
+    {error && <p className="notice warning" role="alert">{error}</p>}
+    {status && <p className="notice" role="status">{status}</p>}
+    <section className="claim-panel">
+      <h2>Extract candidates</h2>
+      {papers.filter(item => item.provenance === 'server_verified').length === 0 && <p>Upload a paper to start reviewing claims.</p>}
+      <div className="claim-paper-choices">{papers.filter(item => item.provenance === 'server_verified').map(paper =>
+        <label key={paper.id}><input type="checkbox" checked={scoped.includes(paper.id)}
+          disabled={!scoped.includes(paper.id) && scoped.length >= 4}
+          onChange={event => setScoped(rows => event.target.checked ? [...rows, paper.id] : rows.filter(id => id !== paper.id))}/>
+          {paperName(paper.id)}</label>)}</div>
+      <button className="button secondary" disabled={busy || !scoped.length} onClick={() => void action(async () => {
+        const result = await api<{candidates: Candidate[]}>(base + '/claim-candidates', 'POST', {paper_ids: scoped});
+        setCandidates(result.candidates); setDraft(null);
+        setStatus(result.candidates.length ? `Found ${result.candidates.length} extractive candidates.` : 'No eligible candidates matched these papers.');
+      })}><Search size={15}/> Extract from selected papers</button>
+      {candidates.map((candidate, index) => <article className="claim-candidate" key={candidate.citation_id}>
+        <small>{paperName(candidate.paper_id)} · page {candidate.page}{candidate.section ? ` · ${candidate.section}` : ''}</small>
+        <blockquote>{candidate.statement}</blockquote>
+        <div className="report-actions"><button className="text-link" onClick={() => inspect(candidate.citation_id)}><BookOpen size={14}/> Open source</button>
+          <button className="button quiet" onClick={() => { setDraft(candidate); setContext({}); }}>Prepare claim {index + 1}</button></div>
+      </article>)}
+      {draft && <form className="numerical-form claim-draft" onSubmit={event => { event.preventDefault(); void action(async () => {
+        await api(graphPath, 'POST', {citation_id: draft.citation_id, statement: draft.statement,
+          context: Object.fromEntries(Object.entries(context).filter(([, value]) => value.trim()))});
+        await reload(); setDraft(null); setStatus('Claim saved with its exact passage.');
+      }); }}>
+        <h3>Save exact claim</h3><blockquote>{draft.statement}</blockquote>
+        <details><summary>Record disclosed study context</summary>
+          <p>Use exact wording from the cited passage. Leave undisclosed fields empty.</p>
+          <div className="claim-context-grid">{contextFields.map(([key, name]) => <label key={key}>{name}<input
+            maxLength={160} value={context[key] || ''} onChange={event => setContext(values => ({ ...values, [key]: event.target.value }))}/></label>)}</div>
+        </details>
+        <button className="button primary" disabled={busy}>Save claim</button>
+      </form>}
+    </section>
+    <section className="claim-panel">
+      <h2>Evidence graph</h2>
+      {graph.claims.length === 0 && <p>Save a candidate to create your first evidence node.</p>}
+      <div className="claim-node-list">{graph.claims.map(claim => <article key={claim.id} className="claim-node">
+        <small>{paperName(claim.paper_id)} · page {claim.page} · {label(claim.reviews[0]?.decision || 'needs_review')}</small>
+        <blockquote>{claim.statement}</blockquote>
+        <div className="report-actions">
+          <button className="text-link" onClick={() => inspect(claim.citation_id)}>Inspect evidence <ArrowRight size={14}/></button>
+          <button className="button quiet" onClick={() => { setReview(claim.id); setDecision('needs_review'); setNote(''); }}>Review</button>
+          <button className="icon-button" aria-label="Delete claim" disabled={busy} onClick={() => void action(async () => {
+            await api(graphPath + '/' + claim.id, 'DELETE'); await reload(); setComparison(null);
+          })}><Trash2 size={16}/></button>
+        </div>
+        {claim.reviews.length > 0 && <details><summary>{claim.reviews.length} {claim.reviews.length === 1 ? 'saved review' : 'saved reviews'}</summary>
+          <ul>{claim.reviews.map((item, index) => <li key={index}>{label(item.decision)} · {item.note}</li>)}</ul></details>}
+        {review === claim.id && <form className="numerical-form" onSubmit={event => { event.preventDefault(); void action(async () => {
+          await api(graphPath + '/' + claim.id + '/reviews', 'POST', {decision, note}); await reload(); setReview(null);
+        }); }}>
+          <label>Review decision<select aria-label="Review decision" value={decision} onChange={event => setDecision(event.target.value)}>
+            <option value="needs_review">Needs review</option><option value="confirmed">Confirmed by reviewer</option><option value="rejected">Rejected</option>
+          </select></label>
+          <label>Review rationale<textarea value={note} onChange={event => setNote(event.target.value)} required maxLength={600}/></label>
+          <button className="button secondary" disabled={busy}>Save review</button>
+        </form>}
+      </article>)}</div>
+      {graph.edges.length > 0 && <ul className="claim-edge-list">{graph.edges.map(edge => <li key={edge.id}>
+        <GitBranch size={16}/><div><b>{label(edge.relationship)} · researcher judgment</b><p>{edge.note}</p>
+          <small>{lookupClaim(edge.source_id)?.statement} → {lookupClaim(edge.target_id)?.statement}</small></div></li>)}</ul>}
+    </section>
+    {graph.claims.length >= 2 && <section className="claim-panel">
+      <h2>Compare claim context</h2>
+      <div className="numerical-form"><div className="claim-context-grid">
+        <label>First claim<select aria-label="First claim" value={pair.source_id} onChange={event => { setPair(old => ({...old, source_id: event.target.value})); setComparison(null); }}>
+          <option value="">Select a claim</option>{graph.claims.map(item => <option key={item.id} value={item.id}>{item.statement}</option>)}
+        </select></label>
+        <label>Second claim<select aria-label="Second claim" value={pair.target_id} onChange={event => { setPair(old => ({...old, target_id: event.target.value})); setComparison(null); }}>
+          <option value="">Select a claim</option>{graph.claims.map(item => <option key={item.id} value={item.id}>{item.statement}</option>)}
+        </select></label>
+      </div>
+      <button className="button secondary" disabled={busy || !pairReady} onClick={() => void action(async () => {
+        setComparison(await api<Comparison>(base + '/claim-comparison', 'POST', pair));
+      })}>Check disclosed context</button>
+      {comparison && <div className="claim-comparison" role="status"><b>{label(comparison.relationship)}</b>
+        <p>{comparison.explanation}</p>
+        {comparison.required_information.length > 0 && <p>Required context: {comparison.required_information.map(label).join(', ')}.</p>}
+        {comparison.numeric.status === 'compared' && <p>Reported difference: {comparison.numeric.absolute_difference} {comparison.numeric.unit}.</p>}
+        <small>{comparison.limitation}</small></div>}
+      <label>Researcher relationship<select aria-label="Researcher relationship" value={relation} onChange={event => setRelation(event.target.value)}>
+        {relationships.map(item => <option key={item} value={item}>{label(item)}</option>)}</select></label>
+      <label>Relationship rationale<textarea value={linkNote} onChange={event => setLinkNote(event.target.value)} maxLength={600}/></label>
+      <button className="button primary" disabled={busy || !pairReady || linkNote.trim().length < 12} onClick={() => void action(async () => {
+        await api(`${graphPath}/${pair.source_id}/${pair.target_id}/relationships`, 'POST', {relationship: relation, note: linkNote});
+        await reload(); setLinkNote(''); setStatus('Researcher relationship saved.');
+      })}>Save research relationship</button></div>
+    </section>}
+  </section>;
+}
