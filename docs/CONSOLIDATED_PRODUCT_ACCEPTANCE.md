@@ -2,7 +2,7 @@
 
 Use one supervised session on the **existing staging service** with two independent adult test identities and two authorized, non-confidential research PDFs. Keep provider calls disabled unless the operator has confirmed the provider's no-billing Free eligibility and the per-account and project quota. Do not enter credentials, tokens, paper text, or screenshots containing private content into this repository or the validation log. Record sanitized pass/fail, image digest, migration versions, browser width, and exact failure stage only.
 
-Protocols (035), research workflows (036), and scientific reports (037) are installed on staging after ordered read-only preflight and postflight. The pinned staging image is live. The original public URL stays on its current account-entry image until every required gate below passes. Do not repeat completed provider setup or audits.
+Protocols (035), research workflows (036), scientific reports (037) and the review-workspace erasure correction (038) are installed on staging after ordered read-only preflight and postflight. The pinned staging image is live. The original public URL stays on its current account-entry image until every required gate below passes. Do not repeat completed provider setup or audits.
 
 | Gate | One-session action | Required result |
 | --- | --- | --- |
@@ -20,6 +20,6 @@ Protocols (035), research workflows (036), and scientific reports (037) are inst
 
 ### Current status
 
-The new hosted review, workflow and report implementations are **live on staging** at image `sha256:7acef04df20aeadf3efc9f6657f13033a08fba775d3fafa5e622777dbd640426`. Migrations 035–037 passed hosted postflight; all 12 tables have forced RLS, the three RPCs are service-role only, anonymous module requests return 401, and all 17 hosted frontend assets match the reviewed local build by SHA-256. The pinned full regression passed 268 tests with two intentional OCR skips. No authenticated staging scientific run, production image promotion, account deletion or email recovery has been performed for this batch. The original public URL remains unchanged.
+The new hosted review, workflow and report implementations are **live on staging** at image `sha256:7acef04df20aeadf3efc9f6657f13033a08fba775d3fafa5e622777dbd640426`. Migrations 035–038 passed hosted postflight; all 12 tables have forced RLS, the three RPCs are service-role only, the review root now cascades on workspace deletion, anonymous module requests return 401, and all 17 hosted frontend assets match the reviewed local build by SHA-256. The pinned full regression passed 268 tests with two intentional OCR skips; the additional disposable account-cascade database test passed. No authenticated staging scientific run, production image promotion, real account deletion or email recovery has been performed for this batch. The original public URL remains unchanged.
 
 The candidate includes a local Google recovery entry page that reuses the existing OAuth callback. It does not establish hosted returning-account recovery, and it does not offer email/password reset.

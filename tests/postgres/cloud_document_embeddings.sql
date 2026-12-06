@@ -415,4 +415,23 @@ begin
         raise exception 'remaining private paper deletion cascade failed';
     end if;
 end $$;
+reset role;
+grant usage on schema auth to supabase_auth_admin;
+grant select,delete on auth.users to supabase_auth_admin;
+set local role supabase_auth_admin;
+delete from auth.users where id='88888888-8888-4888-8888-888888888888';
+reset role;
+do $$
+begin
+    if exists(select 1 from auth.users where id='88888888-8888-4888-8888-888888888888')
+       or exists(select 1 from auth.sessions where user_id='88888888-8888-4888-8888-888888888888')
+       or exists(select 1 from rpn_cloud.workspaces where owner_id='88888888-8888-4888-8888-888888888888')
+       or exists(select 1 from rpn_cloud.private_pdfs where workspace_id='dddddddd-dddd-4ddd-8ddd-dddddddddddd')
+       or exists(select 1 from rpn_cloud.research_workflows where workspace_id='dddddddd-dddd-4ddd-8ddd-dddddddddddd')
+       or exists(select 1 from rpn_cloud.scientific_reports where workspace_id='dddddddd-dddd-4ddd-8ddd-dddddddddddd')
+       or exists(select 1 from rpn_cloud.literature_reviews where workspace_id='dddddddd-dddd-4ddd-8ddd-dddddddddddd')
+       or not exists(select 1 from auth.users where id='77777777-7777-4777-8777-777777777777') then
+        raise exception 'disposable account cascade or independent account preservation failed';
+    end if;
+end $$;
 rollback;
