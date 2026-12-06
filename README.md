@@ -34,6 +34,8 @@ The landing and account images are current hosted Chromium captures (December 20
 
 [Staging landing · desktop](docs/screenshots/staging-landing-1440.webp) · [Staging Sign Up · mobile](docs/screenshots/staging-signup-390.webp) · [Staging Sign In · tablet](docs/screenshots/staging-signin-768.webp)
 
+[Live staging account recovery · mobile](docs/screenshots/staging-account-recovery-390.webp) · [Live staging account recovery · desktop](docs/screenshots/staging-account-recovery-1440.webp)
+
 [Production landing · desktop](docs/screenshots/production-landing-1440.webp) · [Production landing · mobile](docs/screenshots/production-landing-390.webp) · [Production create-account page](docs/screenshots/production-signup-1440.webp)
 
 ![Three-panel research workspace with source selection, a quotation, and its exact highlight](docs/screenshots/fixture-evidence-and-citation.webp)
