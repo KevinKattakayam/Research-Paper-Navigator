@@ -39,6 +39,14 @@ from navigator.cloud_scientific_records import (GapCreate, GapReview, GapScreen,
 from navigator.cloud_synthesis import SynthesisCreate, SynthesisReview, build_cloud_synthesis
 from navigator.cloud_stress import CloudStressCreate, CloudStressReview, stress_lane_candidates
 from navigator.cloud_experiment import CloudPlanCreate, CloudPlanReview, build_cloud_plan
+from navigator.cloud_literature import (CloudReviewCreate, CloudReviewRevision, CloudReviewScreen,
+                                        CloudReviewExtract, suspected_duplicates, review_progress, review_synthesis)
+from navigator.cloud_workflows import (WorkflowCreate, Checkpoint, WorkflowDecision,
+                                       OPERATIONS as WORKFLOW_OPERATIONS, LIST_KEYS as WORKFLOW_LIST_KEYS,
+                                       artifact_sources, definition as workflow_definition, visible_steps)
+from navigator.cloud_reports import (ScientificReportDraft, ScientificReportReview, Kind as ScientificReportKind,
+                                     artifact_citations, compose_report, export_report, report_sections)
+from navigator.reports import Format as ScientificReportFormat
 from navigator.cloud_discovery import CloudDiscovery
 from navigator.cloud_gemini import CloudGemini
 from navigator.cloud_groq import CloudGroq, MODEL as DEFAULT_GROQ_MODEL
@@ -480,6 +488,12 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
             return RedirectResponse("/workspace", status_code=303)
         return FileResponse(STATIC / "cloud_app" / "index.html", headers={"Cache-Control": "no-store"})
 
+    @app.get("/account-recovery")
+    async def account_recovery_page(request: Request):
+        if current(request) is not None or "google" not in oauth_providers:
+            return RedirectResponse("/workspace", status_code=303)
+        return FileResponse(STATIC / "cloud_app" / "index.html", headers={"Cache-Control": "no-store"})
+
     @app.get("/readyz")
     async def ready():
         return {"status": "ready"}
@@ -602,6 +616,9 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                 "scientific_synthesis": research_gaps_enabled and claim_graph_enabled and current(request) is not None,
                 "scientific_stress": research_gaps_enabled and claim_graph_enabled and current(request) is not None,
                 "experiment_plans": research_gaps_enabled and claim_graph_enabled and current(request) is not None,
+                "literature_reviews": research_gaps_enabled and claim_graph_enabled and current(request) is not None,
+                "research_workflows": research_gaps_enabled and claim_graph_enabled and current(request) is not None,
+                "scientific_reports": research_gaps_enabled and claim_graph_enabled and current(request) is not None,
                 "pdf_reader": preview_interpreter is not None, "research_desk": research_desk,
                 "saved_reports": saved_reports_enabled, "oauth_providers": oauth_providers,
                 "guest_available": guest_available, "paper_library": pdf_repository is not None,
@@ -782,7 +799,7 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                         raise HTTPException(401, "Sign in to continue.")
                     result = await run_in_threadpool(pdf_repository.scientific_records,
                                                       actor, workspace, operation, options)
-                    if result is None and operation in {"list_gaps", "list_challenges", "list_syntheses", "list_stress", "list_semantic", "list_plans"}:
+                    if result is None and operation in {"list_gaps", "list_challenges", "list_syntheses", "list_stress", "list_semantic", "list_plans", "list_reviews", "list_workflows"}:
                         raise HTTPException(404, "Workspace not found.")
                     return result
                 except DeliveryUnavailable:
@@ -900,6 +917,316 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
             async def remove_experiment_plan(request: Request, workspace: UUID, plan: UUID):
                 if not await gap_call(request, workspace, "remove_plan", plan_id=str(plan)):
                     raise HTTPException(404, "Experiment plan unavailable in this workspace.")
+                return Response(status_code=204)
+
+            async def workflow_artifact(request, workspace, stage, identity):
+                if stage == "claim":
+                    graph = await claim_call(request, workspace, "list")
+                    rows = graph[WORKFLOW_LIST_KEYS[stage]]
+                else:
+                    rows = await gap_call(request, workspace, WORKFLOW_OPERATIONS[stage])
+                return next((row for row in rows if row["id"] == identity), None)
+
+            async def report_call(request, workspace, operation, **options):
+                try:
+                    actor = await run_in_threadpool(pdf_repository.identity, token(request))
+                    if actor is None:
+                        raise HTTPException(401, "Sign in to continue.")
+                    result = await run_in_threadpool(pdf_repository.scientific_reports,
+                                                      actor, workspace, operation, options)
+                    if result is None and operation == "list":
+                        raise HTTPException(404, "Workspace not found.")
+                    return result
+                except DeliveryUnavailable:
+                    raise HTTPException(503, "Scientific reports are temporarily unavailable.") from None
+
+            @app.get("/api/cloud/workspaces/{workspace}/research-workflows")
+            async def list_research_workflows(request: Request, workspace: UUID):
+                return await gap_call(request, workspace, "list_workflows")
+
+            @app.get("/api/cloud/workspaces/{workspace}/research-workflows/{workflow}")
+            async def read_research_workflow(request: Request, workspace: UUID, workflow: UUID):
+                saved = await gap_call(request, workspace, "get_workflow", workflow_id=str(workflow))
+                if saved is None:
+                    raise HTTPException(404, "Research workflow unavailable in this workspace.")
+                return saved | {"progress": visible_steps(saved)}
+
+            @app.post("/api/cloud/workspaces/{workspace}/research-workflows", status_code=201)
+            async def create_research_workflow(request: Request, workspace: UUID, data: WorkflowCreate):
+                available = {paper.id for paper in await workspace_call(
+                    request, workspaces.research_papers, workspace) if paper.provenance == "server_verified"}
+                if any(identity not in available for identity in data.paper_ids):
+                    raise HTTPException(404, "Select verified papers in this workspace.")
+                saved = await gap_call(request, workspace, "create_workflow", definition=workflow_definition(data))
+                if not saved:
+                    raise HTTPException(409, "Workspace papers changed or workflow capacity was reached.")
+                return saved
+
+            @app.post("/api/cloud/workspaces/{workspace}/research-workflows/{workflow}/checkpoints")
+            async def checkpoint_research_workflow(request: Request, workspace: UUID, workflow: UUID,
+                                                   data: Checkpoint):
+                saved = await gap_call(request, workspace, "get_workflow", workflow_id=str(workflow))
+                if saved is None:
+                    raise HTTPException(404, "Research workflow unavailable in this workspace.")
+                if saved["revision"] != data.expected_revision:
+                    raise HTTPException(409, "Workflow changed. Reload its progress.")
+                artifact = await workflow_artifact(request, workspace, data.stage, str(data.artifact_id))
+                if artifact is None:
+                    raise HTTPException(404, "Select a current artifact in this workspace.")
+                try:
+                    source_ids = artifact_sources(data.stage, artifact, saved["definition"]["paper_ids"])
+                except ValueError as error:
+                    raise HTTPException(422, str(error)) from None
+                sources = await gather(*(workspace_call(request, workspaces.citation, workspace, identity)
+                                         for identity in source_ids))
+                if any(row is None or row.provenance != "server_verified" or row.kind != "text"
+                       or row.paper_id not in saved["definition"]["paper_ids"] for row in sources):
+                    raise HTTPException(409, "Checkpoint evidence changed or left the workflow scope.")
+                result = await gap_call(request, workspace, "checkpoint_workflow", workflow_id=str(workflow),
+                                        stage=data.stage, artifact_id=str(data.artifact_id),
+                                        expected_revision=data.expected_revision, source_ids=source_ids)
+                if not result:
+                    raise HTTPException(409, "Dependencies, sources, retry limit or workflow state changed.")
+                return await read_research_workflow(request, workspace, workflow)
+
+            @app.post("/api/cloud/workspaces/{workspace}/research-workflows/{workflow}/decisions")
+            async def decide_research_workflow(request: Request, workspace: UUID, workflow: UUID,
+                                               data: WorkflowDecision):
+                saved = await gap_call(request, workspace, "get_workflow", workflow_id=str(workflow))
+                if saved is None:
+                    raise HTTPException(404, "Research workflow unavailable in this workspace.")
+                step = next((row for row in saved["steps"] if row["stage"] == data.stage), None)
+                if saved["revision"] != data.expected_revision or step is None or not step["artifact_id"]:
+                    raise HTTPException(409, "Workflow checkpoint changed. Reload it.")
+                artifact = await workflow_artifact(request, workspace, data.stage, step["artifact_id"])
+                if artifact is None or artifact_sources(data.stage, artifact, saved["definition"]["paper_ids"]) != step["source_ids"]:
+                    raise HTTPException(409, "The checkpoint artifact or evidence changed.")
+                result = await gap_call(request, workspace, "decide_workflow", workflow_id=str(workflow),
+                                        **data.model_dump())
+                if not result:
+                    raise HTTPException(409, "Workflow checkpoint changed. Reload it.")
+                return await read_research_workflow(request, workspace, workflow)
+
+            @app.post("/api/cloud/workspaces/{workspace}/research-workflows/{workflow}/cancel")
+            async def cancel_research_workflow(request: Request, workspace: UUID, workflow: UUID,
+                                               expected_revision: int):
+                result = await gap_call(request, workspace, "cancel_workflow", workflow_id=str(workflow),
+                                        expected_revision=expected_revision)
+                if not result:
+                    raise HTTPException(409, "Workflow unavailable or changed.")
+                return result
+
+            async def report_artifact(request, workspace, kind: ScientificReportKind, identity: str):
+                if kind == "claim":
+                    graph = await claim_call(request, workspace, "list")
+                    return next((row for row in graph["claims"] if row["id"] == identity), None)
+                if kind == "literature":
+                    reviews = await gap_call(request, workspace, "list_reviews")
+                    for summary in reviews[:20]:
+                        review = await gap_call(request, workspace, "get_review", review_id=summary["id"])
+                        selected = next((row for row in review["syntheses"] if row["id"] == identity), None)
+                        if selected:
+                            return selected | {"scope": [paper["id"] for paper in review["papers"]]}
+                    return None
+                if kind == "workflow":
+                    record = await gap_call(request, workspace, "get_workflow", workflow_id=identity)
+                    return record | {"progress": visible_steps(record)} if record and record["status"] == "completed" else None
+                operation = {"comparison": "list_comparisons", "gap": "list_gaps",
+                             "challenge": "list_challenges", "synthesis": "list_syntheses",
+                             "stress": "list_stress", "experiment": "list_plans"}[kind]
+                rows = await gap_call(request, workspace, operation)
+                selected = next((row for row in rows if row["id"] == identity), None)
+                if selected and kind == "synthesis":
+                    detail = await gap_call(request, workspace, "get_synthesis", run_id=identity)
+                    return selected | {"payload": detail["payload"]} if detail else None
+                if selected and kind == "experiment":
+                    detail = await gap_call(request, workspace, "get_plan", plan_id=identity)
+                    return selected | {"snapshot": detail["snapshot"]} if detail and not detail["stale"] else None
+                return selected
+
+            async def report_is_stale(request, workspace, saved):
+                for cited in saved["snapshot"]["citations"]:
+                    source = await workspace_call(request, workspaces.citation, workspace, cited["id"])
+                    if (source is None or source.provenance != "server_verified" or
+                            source.paper_id != cited["paper_id"] or source.page != cited["page"] or
+                            source.quote[:700] != cited["quote"]):
+                        return True
+                for expected in saved["snapshot"]["sections"]:
+                    artifact = await report_artifact(request, workspace, expected["kind"], expected["id"])
+                    if artifact is None:
+                        return True
+                    current_section = report_sections([(expected["kind"], artifact)])[0]
+                    if any(current_section[key] != expected[key] for key in
+                           ("summary", "citation_ids", "review_state", "record")):
+                        return True
+                return False
+
+            @app.get("/api/cloud/workspaces/{workspace}/scientific-reports")
+            async def list_scientific_reports(request: Request, workspace: UUID):
+                return await report_call(request, workspace, "list")
+
+            @app.get("/api/cloud/workspaces/{workspace}/scientific-reports/{report}")
+            async def read_scientific_report(request: Request, workspace: UUID, report: UUID):
+                saved = await report_call(request, workspace, "get", report_id=str(report))
+                if saved is None:
+                    raise HTTPException(404, "Scientific report unavailable in this workspace.")
+                return saved | {"stale": await report_is_stale(request, workspace, saved)}
+
+            @app.post("/api/cloud/workspaces/{workspace}/scientific-reports", status_code=201)
+            async def create_scientific_report(request: Request, workspace: UUID, data: ScientificReportDraft):
+                available = {paper.id: paper for paper in await workspace_call(
+                    request, workspaces.research_papers, workspace) if paper.provenance == "server_verified"}
+                if any(identity not in available for identity in data.paper_ids):
+                    raise HTTPException(404, "A selected report paper is unavailable in this workspace.")
+                previous = None
+                if data.previous_id:
+                    previous = await report_call(request, workspace, "get", report_id=str(data.previous_id))
+                    if previous is None or previous["paper_ids"] != data.paper_ids:
+                        raise HTTPException(409, "A revision must retain its current paper scope.")
+                artifacts = []
+                for item in data.inputs:
+                    saved = await report_artifact(request, workspace, item.kind, str(item.id))
+                    if saved is None:
+                        raise HTTPException(404, "A selected scientific artifact is unavailable.")
+                    if saved.get("scope") and not set(saved["scope"]).issubset(data.paper_ids):
+                        raise HTTPException(422, "An artifact extends beyond the report paper scope.")
+                    artifacts.append((item.kind, saved))
+                sections = report_sections(artifacts)
+                source_ids = list(dict.fromkeys(identity for section in sections
+                                                 for identity in section["citation_ids"]))
+                if not source_ids or len(source_ids) > 24 or any(
+                        CITATION_ID.fullmatch(identity) is None for identity in source_ids):
+                    raise HTTPException(422, "Select artifacts with at most 24 exact source citations.")
+                sources = await gather(*(workspace_call(request, workspaces.citation, workspace, identity)
+                                         for identity in source_ids))
+                if any(row is None for row in sources):
+                    raise HTTPException(409, "A source citation changed during report composition.")
+                try:
+                    snapshot = compose_report(data, artifacts, [available[identity] for identity in data.paper_ids],
+                                              sources)
+                except ValueError as error:
+                    raise HTTPException(422, str(error)) from None
+                created = await report_call(request, workspace, "save", paper_ids=data.paper_ids,
+                                            inputs=[item.model_dump(mode="json") for item in data.inputs],
+                                            source_ids=source_ids, snapshot=snapshot,
+                                            previous_id=str(data.previous_id) if data.previous_id else None)
+                if not created:
+                    raise HTTPException(409, "Scientific sources changed or report capacity was reached.")
+                return created | {"snapshot": snapshot}
+
+            @app.post("/api/cloud/workspaces/{workspace}/scientific-reports/{report}/reviews", status_code=204)
+            async def review_scientific_report(request: Request, workspace: UUID, report: UUID,
+                                               data: ScientificReportReview):
+                if not await report_call(request, workspace, "review", report_id=str(report), **data.model_dump()):
+                    raise HTTPException(409, "Report unavailable or review capacity reached.")
+                return Response(status_code=204)
+
+            @app.get("/api/cloud/workspaces/{workspace}/scientific-reports/{report}/exports/{format}")
+            async def export_scientific_report(request: Request, workspace: UUID, report: UUID,
+                                               format: ScientificReportFormat):
+                saved = await report_call(request, workspace, "get", report_id=str(report))
+                if saved is None:
+                    raise HTTPException(404, "Report or exact source evidence unavailable.")
+                if await report_is_stale(request, workspace, saved):
+                    raise HTTPException(409, "A scientific artifact or review changed. Create a fresh report revision.")
+                # Database erasure triggers remove a report when its sources or inputs disappear.
+                content_type, body = export_report(saved["snapshot"], format)
+                return Response(body, media_type=content_type, headers={
+                    "Content-Disposition": f'attachment; filename="scientific-report.{format}"',
+                    "Cache-Control": "private, no-store"})
+
+            @app.delete("/api/cloud/workspaces/{workspace}/scientific-reports/{report}", status_code=204)
+            async def remove_scientific_report(request: Request, workspace: UUID, report: UUID):
+                if not await report_call(request, workspace, "remove", report_id=str(report)):
+                    raise HTTPException(404, "Scientific report unavailable in this workspace.")
+                return Response(status_code=204)
+
+            @app.get("/api/cloud/workspaces/{workspace}/literature-reviews")
+            async def list_literature_reviews(request: Request, workspace: UUID):
+                return await gap_call(request, workspace, "list_reviews")
+
+            @app.get("/api/cloud/workspaces/{workspace}/literature-reviews/{review}")
+            async def read_literature_review(request: Request, workspace: UUID, review: UUID):
+                saved = await gap_call(request, workspace, "get_review", review_id=str(review))
+                if saved is None:
+                    raise HTTPException(404, "Literature review unavailable in this workspace.")
+                return saved | {"progress": review_progress(saved)}
+
+            @app.get("/api/cloud/workspaces/{workspace}/literature-reviews/{review}/papers/{paper}/sources")
+            async def literature_review_sources(request: Request, workspace: UUID, review: UUID, paper: str):
+                saved = await gap_call(request, workspace, "get_review", review_id=str(review))
+                if saved is None or paper not in {item["id"] for item in saved["papers"]}:
+                    raise HTTPException(404, "Selected review paper unavailable in this workspace.")
+                rows = await workspace_call(request, workspaces.reporting_sources, workspace, paper)
+                excluded = page_furniture_ids([rows])
+                return [{"id": row.id, "paper_id": row.paper_id, "page": row.page,
+                         "section": row.section, "quote": row.quote, "bbox": row.bbox}
+                        for row in rows if row.paper_id == paper and row.provenance == "server_verified"
+                        and row.kind == "text" and row.id not in excluded][:80]
+
+            @app.post("/api/cloud/workspaces/{workspace}/literature-reviews", status_code=201)
+            async def create_literature_review(request: Request, workspace: UUID, data: CloudReviewCreate):
+                available = {paper.id: paper for paper in await workspace_call(
+                    request, workspaces.research_papers, workspace) if paper.provenance == "server_verified"}
+                if any(identity not in available for identity in data.paper_ids):
+                    raise HTTPException(404, "Select verified workspace papers for this review.")
+                papers = [available[identity] for identity in data.paper_ids]
+                saved = await gap_call(request, workspace, "create_review", protocol=data.protocol.model_dump(),
+                                       paper_ids=data.paper_ids, duplicates=suspected_duplicates(papers))
+                if not saved:
+                    raise HTTPException(409, "Selected papers changed or review capacity was reached.")
+                return saved
+
+            @app.post("/api/cloud/workspaces/{workspace}/literature-reviews/{review}/revisions", status_code=201)
+            async def revise_literature_review(request: Request, workspace: UUID, review: UUID,
+                                               data: CloudReviewRevision):
+                saved = await gap_call(request, workspace, "revise_review", review_id=str(review),
+                                       expected_revision=data.expected_revision, protocol=data.protocol.model_dump())
+                if not saved:
+                    raise HTTPException(409, "Protocol revision changed or reached its revision limit.")
+                return saved
+
+            @app.post("/api/cloud/workspaces/{workspace}/literature-reviews/{review}/screenings", status_code=204)
+            async def screen_literature_paper(request: Request, workspace: UUID, review: UUID,
+                                              data: CloudReviewScreen):
+                if data.citation_id:
+                    source = await workspace_call(request, workspaces.citation, workspace, data.citation_id)
+                    if source is None or source.paper_id != data.paper_id or source.provenance != "server_verified":
+                        raise HTTPException(404, "Exact screening citation unavailable in this workspace.")
+                if not await gap_call(request, workspace, "screen_paper", review_id=str(review), **data.model_dump()):
+                    raise HTTPException(409, "Review, paper or cited evidence changed.")
+                return Response(status_code=204)
+
+            @app.post("/api/cloud/workspaces/{workspace}/literature-reviews/{review}/extractions", status_code=204)
+            async def extract_literature_evidence(request: Request, workspace: UUID, review: UUID,
+                                                  data: CloudReviewExtract):
+                if data.citation_id:
+                    source = await workspace_call(request, workspaces.citation, workspace, data.citation_id)
+                    if (source is None or source.paper_id != data.paper_id or source.provenance != "server_verified"
+                            or data.quote not in source.quote):
+                        raise HTTPException(404, "Exact extraction quotation unavailable in this workspace.")
+                if not await gap_call(request, workspace, "extract_paper", review_id=str(review), **data.model_dump()):
+                    raise HTTPException(409, "Review, field or cited evidence changed.")
+                return Response(status_code=204)
+
+            @app.post("/api/cloud/workspaces/{workspace}/literature-reviews/{review}/syntheses", status_code=201)
+            async def synthesize_literature_review(request: Request, workspace: UUID, review: UUID):
+                saved = await gap_call(request, workspace, "get_review", review_id=str(review))
+                if saved is None:
+                    raise HTTPException(404, "Literature review unavailable in this workspace.")
+                snapshot = review_synthesis(saved)
+                if not snapshot["reported_extractions"] or not snapshot["citation_ids"]:
+                    raise HTTPException(422, "Include and extract cited full-text evidence before synthesis.")
+                created = await gap_call(request, workspace, "save_review_synthesis", review_id=str(review),
+                                         snapshot=snapshot, source_ids=snapshot["citation_ids"])
+                if not created:
+                    raise HTTPException(409, "Review evidence changed or synthesis capacity was reached.")
+                return created | {"snapshot": snapshot}
+
+            @app.delete("/api/cloud/workspaces/{workspace}/literature-reviews/{review}", status_code=204)
+            async def remove_literature_review(request: Request, workspace: UUID, review: UUID):
+                if not await gap_call(request, workspace, "remove_review", review_id=str(review)):
+                    raise HTTPException(404, "Literature review unavailable in this workspace.")
                 return Response(status_code=204)
 
             @app.get("/api/cloud/workspaces/{workspace}/scientific-syntheses")

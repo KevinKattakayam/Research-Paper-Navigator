@@ -208,9 +208,23 @@ class PrivatePdfRepository(SupabaseProject):
             function = "rpn_semantic_comparisons"
         elif operation in {"list_plans", "get_plan", "save_plan", "review_plan", "remove_plan"}:
             function = "rpn_experiment_plans"
+        elif operation in {"list_reviews", "get_review", "create_review", "revise_review", "screen_paper",
+                           "extract_paper", "save_review_synthesis", "remove_review"}:
+            function = "rpn_literature_records"
+        elif operation in {"list_workflows", "get_workflow", "create_workflow", "checkpoint_workflow",
+                           "decide_workflow", "cancel_workflow"}:
+            function = "rpn_research_workflows"
+            operation = {"list_workflows": "list", "get_workflow": "get", "create_workflow": "create",
+                         "checkpoint_workflow": "checkpoint", "decide_workflow": "decide",
+                         "cancel_workflow": "cancel"}[operation]
         else:
             function = "rpn_scientific_records"
         return self._server_rpc(function, {"actor_id": str(actor.user_id),
+            "actor_session": str(actor.session_id), "corpus_id": str(workspace),
+            "operation": operation, "options": options})
+
+    def scientific_reports(self, actor, workspace, operation, options):
+        return self._server_rpc("rpn_scientific_reports", {"actor_id": str(actor.user_id),
             "actor_session": str(actor.session_id), "corpus_id": str(workspace),
             "operation": operation, "options": options})
 

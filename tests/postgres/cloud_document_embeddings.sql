@@ -33,8 +33,16 @@ declare
     semantic_claim_id uuid;
     semantic_id uuid;
     plan_id uuid;
+    literature_id uuid;
+    literature_synthesis_id uuid;
     synthesis_id uuid;
     stress_id uuid;
+    workflow_id uuid;
+    scientific_report_id uuid;
+    workflow_revision int := 0;
+    workflow_stage text;
+    workflow_artifact uuid;
+    workflow_sources jsonb;
 begin
     document := public.rpn_private_pdf_put(actor,session,workspace,encode(pdf,'base64'));
     perform public.rpn_publish_private_pdf_evidence(actor,session,workspace,document,
@@ -258,6 +266,107 @@ begin
             is distinct from 'false'::jsonb
         or has_function_privilege('authenticated','public.rpn_experiment_plans(uuid,uuid,uuid,text,jsonb)','execute')
         then raise exception 'experiment plan persistence, review gate or owner isolation failed'; end if;
+    literature_id := (public.rpn_literature_records(actor,session,workspace,'create_review',jsonb_build_object(
+        'paper_ids',jsonb_build_array(split_part(citation,'.',1),split_part(challenge_citation,'.',1)),
+        'protocol',jsonb_build_object('title','Thermal baseline evidence','questions',jsonb_build_array(
+            'Do independent trials report comparable baselines?'),'inclusion',jsonb_build_array('Controlled trial'),
+            'exclusion',jsonb_build_array('No baseline reported'),
+            'extraction_fields',jsonb_build_array('Methodology'))))->>'id')::uuid;
+    if literature_id is null or public.rpn_literature_records(other_actor,other_session,workspace,
+        'get_review',jsonb_build_object('review_id',literature_id)) is not null
+        or public.rpn_literature_records(actor,session,workspace,'screen_paper',jsonb_build_object(
+            'review_id',literature_id,'paper_id',split_part(citation,'.',1),'stage','full_text',
+            'decision','included','reason','Exact full text reports the baseline.',
+            'citation_id',citation)) is distinct from 'true'::jsonb
+        or public.rpn_literature_records(actor,session,workspace,'extract_paper',jsonb_build_object(
+            'review_id',literature_id,'paper_id',split_part(citation,'.',1),'field','Methodology',
+            'state','reported','citation_id',citation,'quote','The thermal experiment reports',
+            'quality','moderate','quality_note','Single controlled trial.')) is distinct from 'true'::jsonb
+        or has_function_privilege('authenticated','public.rpn_literature_records(uuid,uuid,uuid,text,jsonb)','execute')
+        then raise exception 'literature protocol, screening, extraction or owner scope failed'; end if;
+    literature_synthesis_id := (public.rpn_literature_records(actor,session,workspace,
+        'save_review_synthesis',jsonb_build_object('review_id',literature_id,
+        'source_ids',jsonb_build_array(citation),
+        'snapshot',jsonb_build_object('protocol_revision',1,'citation_ids',jsonb_build_array(citation),
+            'limitations',jsonb_build_array('Selected papers only.'))))->>'id')::uuid;
+    if literature_synthesis_id is null
+        or jsonb_array_length(public.rpn_literature_records(actor,session,workspace,'get_review',
+            jsonb_build_object('review_id',literature_id))->'syntheses')<>1
+        then raise exception 'literature synthesis persistence failed'; end if;
+    if public.rpn_research_workflows(actor,session,workspace,'create',jsonb_build_object(
+        'definition',jsonb_build_object('version','research-workflow-v1','title','Invalid scope')))
+        is not null then raise exception 'missing workflow paper scope accepted'; end if;
+    workflow_id := (public.rpn_research_workflows(actor,session,workspace,'create',jsonb_build_object(
+        'definition',jsonb_build_object('version','research-workflow-v1','title','Thermal research',
+        'objective','Trace exact thermal evidence through design review.',
+        'paper_ids',jsonb_build_array(split_part(citation,'.',1),split_part(challenge_citation,'.',1)))))
+        ->>'id')::uuid;
+    if workflow_id is null or public.rpn_research_workflows(other_actor,other_session,workspace,
+        'get',jsonb_build_object('workflow_id',workflow_id)) is not null
+        or has_function_privilege('authenticated','public.rpn_research_workflows(uuid,uuid,uuid,text,jsonb)','execute')
+        then raise exception 'workflow creation or isolation failed'; end if;
+    if public.rpn_research_workflows(actor,session,workspace,'checkpoint',jsonb_build_object(
+        'workflow_id',workflow_id,'stage','gap','artifact_id',gap_id,'source_ids',jsonb_build_array(citation),
+        'expected_revision',0)) is not null then raise exception 'workflow dependency was bypassed'; end if;
+    foreach workflow_stage in array array['claim','gap','challenge','synthesis','stress','experiment'] loop
+        workflow_artifact := case workflow_stage when 'claim' then claim_left when 'gap' then gap_id
+          when 'challenge' then run_id when 'synthesis' then synthesis_id when 'stress' then stress_id
+          else plan_id end;
+        workflow_sources := case workflow_stage when 'claim' then jsonb_build_array(citation)
+          when 'gap' then jsonb_build_array(citation) when 'challenge' then jsonb_build_array(challenge_citation)
+          else jsonb_build_array(citation,challenge_citation) end;
+        if public.rpn_research_workflows(actor,session,workspace,'checkpoint',jsonb_build_object(
+            'workflow_id',workflow_id,'stage',workflow_stage,'artifact_id',workflow_artifact,
+            'source_ids',workflow_sources,'expected_revision',workflow_revision)) is null
+            then raise exception 'workflow checkpoint failed: %',workflow_stage; end if;
+        workflow_revision := workflow_revision+1;
+        if public.rpn_research_workflows(actor,session,workspace,'decide',jsonb_build_object(
+            'workflow_id',workflow_id,'stage',workflow_stage,'decision','approve',
+            'note','Reviewed exact source evidence.','expected_revision',workflow_revision)) is null
+            then raise exception 'workflow approval failed: %',workflow_stage; end if;
+        workflow_revision := workflow_revision+1;
+    end loop;
+    if public.rpn_research_workflows(actor,session,workspace,'get',jsonb_build_object(
+        'workflow_id',workflow_id))->>'status'<>'completed' then
+        raise exception 'workflow did not complete'; end if;
+    if public.rpn_scientific_reports(actor,session,workspace,'save',jsonb_build_object(
+        'paper_ids',jsonb_build_array(split_part(citation,'.',1)),
+        'inputs',jsonb_build_array(jsonb_build_object('kind','claim','id',claim_left)),
+        'source_ids',jsonb_build_array(citation),
+        'snapshot',jsonb_build_object('version','scientific-report-v1','paper_ids',
+            jsonb_build_array(split_part(citation,'.',1)), 'source_ids',jsonb_build_array(citation))))
+        is not null then raise exception 'missing report citation payload accepted'; end if;
+    if public.rpn_scientific_reports(actor,session,workspace,'save',jsonb_build_object(
+        'paper_ids',jsonb_build_array(split_part(citation,'.',1)),
+        'inputs',jsonb_build_array(jsonb_build_object('kind','claim','id',claim_left)),
+        'source_ids',jsonb_build_array(citation),
+        'snapshot',jsonb_build_object('version','scientific-report-v1','paper_ids',
+            jsonb_build_array(split_part(citation,'.',1)), 'source_ids',jsonb_build_array(citation),
+            'citations',jsonb_build_array(jsonb_build_object('id',citation,
+                'paper_id',split_part(citation,'.',1),'page',1,'quote','Invented quotation')))))
+        is not null then raise exception 'invented report quotation accepted'; end if;
+    scientific_report_id := (public.rpn_scientific_reports(actor,session,workspace,'save',jsonb_build_object(
+        'paper_ids',jsonb_build_array(split_part(citation,'.',1),split_part(challenge_citation,'.',1)),
+        'inputs',jsonb_build_array(jsonb_build_object('kind','workflow','id',workflow_id),
+            jsonb_build_object('kind','synthesis','id',synthesis_id)),
+        'source_ids',jsonb_build_array(citation,challenge_citation),
+        'snapshot',jsonb_build_object('version','scientific-report-v1',
+            'title','Thermal report','paper_ids',jsonb_build_array(split_part(citation,'.',1),
+                split_part(challenge_citation,'.',1)),
+            'source_ids',jsonb_build_array(citation,challenge_citation),
+            'citations',jsonb_build_array(jsonb_build_object('id',citation,
+                'paper_id',split_part(citation,'.',1),'page',1,
+                'quote','The thermal experiment reports the exact baseline temperature for the controlled trial.'),
+                jsonb_build_object('id',challenge_citation,'paper_id',split_part(challenge_citation,'.',1),
+                'page',1,'quote','The independent controlled trial reported a different baseline temperature.')))))
+        ->>'id')::uuid;
+    if scientific_report_id is null
+        or public.rpn_scientific_reports(other_actor,other_session,workspace,'get',
+            jsonb_build_object('report_id',scientific_report_id)) is not null
+        or has_function_privilege('authenticated','public.rpn_scientific_reports(uuid,uuid,uuid,text,jsonb)','execute')
+        or public.rpn_scientific_reports(actor,session,workspace,'review',jsonb_build_object(
+            'report_id',scientific_report_id,'decision','reviewed','note','Checked exact citations.'))
+            is distinct from 'true'::jsonb then raise exception 'scientific report save, review or scope failed'; end if;
     if not public.rpn_private_pdf_delete(actor,session,workspace,document) then
         raise exception 'indexed paper could not be deleted';
     end if;
@@ -288,6 +397,18 @@ begin
     end if;
     if jsonb_array_length(public.rpn_experiment_plans(actor,session,workspace,'list_plans','{}')) <> 0 then
         raise exception 'experiment premise source deletion cascade failed';
+    end if;
+    if jsonb_array_length(public.rpn_literature_records(actor,session,workspace,'get_review',
+        jsonb_build_object('review_id',literature_id))->'syntheses')<>0 then
+        raise exception 'literature source deletion cascade failed';
+    end if;
+    if public.rpn_research_workflows(actor,session,workspace,'get',jsonb_build_object(
+        'workflow_id',workflow_id)) is not null then
+        raise exception 'workflow source deletion cascade failed';
+    end if;
+    if public.rpn_scientific_reports(actor,session,workspace,'get',jsonb_build_object(
+        'report_id',scientific_report_id)) is not null then
+        raise exception 'scientific report source deletion cascade failed';
     end if;
     if not public.rpn_private_pdf_delete(actor,session,workspace,challenge_document)
         or jsonb_array_length(public.rpn_cloud_claim_graph(actor,session,workspace,'list','{}')->'claims') <> 0 then

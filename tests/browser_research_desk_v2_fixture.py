@@ -32,7 +32,7 @@ PNG = bytes.fromhex(
 class StaticHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         path = urlsplit(self.path).path
-        if path == "/workspace":
+        if path in ("/workspace", "/sign-in", "/account-recovery"):
             target = WEB / "index.html"
         elif path.startswith("/cloud-app-assets/"):
             target = WEB / path.removeprefix("/cloud-app-assets/")
@@ -71,6 +71,9 @@ def run(screenshots: Path):
     stress_runs = []
     experiment_plans = []
     semantic_runs = []
+    literature_reviews = []
+    research_workflows = []
+    scientific_report_id = "00000000-0000-0000-0000-000000000096"
     semantic_indexes = {}
     history = [{"id": "00000000-0000-0000-0000-000000000020", "thread_id": "00000000-0000-0000-0000-000000000021", "question": "Which studies reported calibration drift?", "answer": "The selected papers report different forms of calibration drift. This interpretation needs human review.", "citation_ids": ["a" * 64 + ".1.1"], "created_at": "2026-12-03T12:00:00Z"}]
     browser_errors = []
@@ -96,7 +99,7 @@ def run(screenshots: Path):
         if path == "/api/cloud/session":
             return response(route, {"csrf": "fixture-csrf"})
         if path == "/api/cloud/capabilities":
-            return response(route, {"discovery": True, "lexical": True, "ingestion": True, "pdf_upload": {"max_bytes": 10485760, "max_pages": 24, "approved_files_only": False}, "citation_preview": True, "gemini": provider == "gemini", "research_ai": {"provider": provider, "status": "available", "embeddings": provider == "gemini"}, "document_embeddings": "cloudflare" if provider == "groq" else None, "pdf_reader": True, "research_desk": True, "saved_reports": True, "research_conversations": True, "paper_library": True, "account_entry": True, "numerical_records": True, "claim_graph": True, "research_gaps": True, "scientific_synthesis": True, "scientific_stress": True, "experiment_plans": True})
+            return response(route, {"discovery": True, "lexical": True, "ingestion": True, "pdf_upload": {"max_bytes": 10485760, "max_pages": 24, "approved_files_only": False}, "citation_preview": True, "gemini": provider == "gemini", "research_ai": {"provider": provider, "status": "available", "embeddings": provider == "gemini"}, "document_embeddings": "cloudflare" if provider == "groq" else None, "pdf_reader": True, "research_desk": True, "saved_reports": True, "research_conversations": True, "paper_library": True, "account_entry": True, "numerical_records": True, "claim_graph": True, "research_gaps": True, "scientific_synthesis": True, "scientific_stress": True, "experiment_plans": True, "literature_reviews": True, "research_workflows": True, "scientific_reports": True})
         if path == "/api/cloud/workspaces":
             return response(route, [{"id": WORKSPACE, "title": "Reproducibility project", "theme": "light", "created_at": "2026-12-01T12:00:00Z"}, {"id": WORKSPACE_B, "title": "Private field project", "theme": "light", "created_at": "2026-12-01T12:01:00Z"}])
         alt_workspace = WORKSPACE_B in path
@@ -146,6 +149,35 @@ def run(screenshots: Path):
             return response(route, {"id": doc_id}, status=202)
         if path.endswith("/research-history") and method == "GET":
             return response(route, history)
+        if path.endswith("/research-workflows") and method == "GET":
+            return response(route, [{"id": item["id"], "definition": item["definition"],
+                "status": item["status"], "completed_steps": 0} for item in research_workflows])
+        if path.endswith("/research-workflows") and method == "POST":
+            stages = ['claim','gap','challenge','synthesis','stress','experiment']
+            item = {"id": "00000000-0000-0000-0000-000000000095",
+                    "definition": data, "status": "running", "revision": 0, "events": [],
+                    "progress": [{"id": stage, "depends_on": [] if index == 0 else [stages[index-1]],
+                        "state": "ready" if index == 0 else "blocked", "artifact_id": None,
+                        "citation_ids": [], "decision": None, "attempts": 0, "ready": index == 0}
+                        for index, stage in enumerate(stages)]}
+            research_workflows.append(item)
+            return response(route, {"id": item["id"]}, 201)
+        if "/research-workflows/" in path and method == "GET":
+            return response(route, research_workflows[0])
+        if path.endswith("/literature-reviews") and method == "GET":
+            return response(route, [{"id": item["id"], "title": item["protocol"]["title"],
+                                     "revision": 1, "paper_count": len(item["papers"])} for item in literature_reviews])
+        if path.endswith("/literature-reviews") and method == "POST":
+            item = {"id": "00000000-0000-0000-0000-000000000093", "revision": 1,
+                    "protocol": data["protocol"], "papers": [paper | {"suspected_duplicate_of": None}
+                    for paper in papers if paper["id"] in data["paper_ids"]],
+                    "screenings": [], "extractions": [], "syntheses": [],
+                    "progress": {"awaiting_screening": len(data["paper_ids"]), "included": 0,
+                                 "excluded": 0, "duplicate": 0, "requires_full_text": 0, "unresolved": 0}}
+            literature_reviews.append(item)
+            return response(route, {"id": item["id"]}, 201)
+        if "/literature-reviews/" in path and method == "GET":
+            return response(route, literature_reviews[0])
         if path.endswith("/research-budget") and method == "GET":
             return response(route, {"reason": None, "retry_at": None, "reset_at": "2030-01-01T08:00:00Z",
                                     "requests_remaining": 14, "tokens_remaining": 32000, "minute_tokens_remaining": 7000})
@@ -176,6 +208,26 @@ def run(screenshots: Path):
             return response(route, {"rubric_version": 1, "comparisons": [{"paper": paper, "coverage": {"passages_examined": 12}, "items": [item]} for paper in selected]})
         if path.endswith("/evidence-search"):
             return response(route, [{"id": citation_id, "paper_id": papers[0]["id"], "document_id": DOCS[0], "page": 1, "bbox": [10, 10, 120, 40], "section": "Results", "kind": "text", "quote": "The calibration error increased by 4.2% under the high-humidity condition.", "provenance": "server_verified"}])
+        if path.endswith("/scientific-reports") and method == "GET":
+            return response(route, [{"id": scientific_report_id, "title": "Calibration scientific report",
+                "revision": 1, "source_count": 1}])
+        if path.endswith("/scientific-reports/" + scientific_report_id) and method == "GET":
+            return response(route, {"id": scientific_report_id, "revision": 1,
+                "paper_ids": [papers[0]["id"]], "inputs": [{"kind": "claim", "id": "00000000-0000-0000-0000-000000000050"}],
+                "reviews": [], "snapshot": {"title": "Calibration scientific report",
+                "objective": "Inspect cited calibration evidence.", "interpretation": "Further replication is needed.",
+                "paper_ids": [papers[0]["id"]], "papers": [{"id": papers[0]["id"], "title": papers[0]["title"]}],
+                "sections": [{"kind": "claim", "label": "Claim", "id": "00000000-0000-0000-0000-000000000050",
+                    "summary": "Calibration error increased under high humidity.", "review_state": "confirmed",
+                    "citation_ids": [citation_id]}],
+                "citations": [{"id": citation_id, "paper_id": papers[0]["id"], "page": 1,
+                    "section": "Results", "quote": "The calibration error increased by 4.2%."}],
+                "dependencies": [{"artifact_kind": "claim", "citation_ids": [citation_id]}],
+                "uncertainty": "The evidence is limited to the selected corpus.",
+                "limitations": ["No pooled effect was calculated."]}})
+        if "/scientific-reports/" in path and "/exports/" in path:
+            return route.fulfill(status=200, body="# Calibration scientific report\n\nField study of calibration methods, p. 1",
+                content_type="text/markdown", headers={"Content-Disposition": "attachment; filename=scientific-report.md"})
         if path.endswith("/evidence-reports") and method == "GET":
             return response(route, [{"id": "00000000-0000-0000-0000-000000000030", "title": "Calibration evidence", "query": "Which studies reported calibration drift?", "source_count": 1, "created_at": "2026-12-03T12:00:00Z"}])
         if path.endswith("/evidence-reports") and method == "POST":
@@ -526,6 +578,39 @@ def run(screenshots: Path):
                 page.screenshot(path=str(screenshots / "fixture-history.png"), full_page=True)
             if width == 390:
                 page.get_by_role("button", name="Open navigation").click()
+            if width == 1440:
+                page.get_by_role("button", name="Literature reviews").click()
+                expect(page.get_by_role("heading", name="Systematic literature reviews")).to_be_visible()
+                page.get_by_label("Review title").fill("Calibration evidence review")
+                page.get_by_label("Objectives").fill("Compare selected calibration papers.")
+                page.get_by_label("Research questions · one per line").fill("What calibration effects are reported?")
+                page.get_by_label("Inclusion criteria · one per line").fill("Measured calibration")
+                page.get_by_label("Exclusion criteria · one per line").fill("No calibration data")
+                page.get_by_label("Field study of calibration methods").check()
+                page.get_by_role("button", name="Create review").click()
+                expect(page.get_by_text("Review protocol saved.", exact=False)).to_be_visible()
+                expect(page.get_by_text("awaiting screening 1", exact=False)).to_be_visible()
+                page.screenshot(path=str(screenshots / "fixture-literature-review.png"), full_page=True)
+                page.get_by_role("button", name="Research workflows").click()
+                expect(page.get_by_role("heading", name="Research workflows")).to_be_visible()
+                page.get_by_label("Title", exact=True).fill("Calibration workflow")
+                page.get_by_label("Research objective").fill("Trace exact calibration evidence through review.")
+                page.get_by_label("Field study of calibration methods").check()
+                page.get_by_role("button", name="Create workflow").click()
+                expect(page.get_by_text("Workflow saved.", exact=False)).to_be_visible()
+                expect(page.get_by_role("heading", name="Claim", exact=False)).to_be_visible()
+                page.get_by_role("heading", name="Claim", exact=False).scroll_into_view_if_needed()
+                page.screenshot(path=str(screenshots / "fixture-research-workflow.png"), full_page=True)
+                page.get_by_role("button", name="Scientific reports").click()
+                expect(page.get_by_role("heading", name="Scientific reports", exact=True)).to_be_visible()
+                page.get_by_role("button", name="Open report").click()
+                expect(page.get_by_text("Calibration error increased under high humidity.")).to_be_visible()
+                expect(page.get_by_text("No pooled effect was calculated.")).to_be_visible()
+                assert page.get_by_role("link", name="MD").get_attribute("href").endswith(
+                    f"/scientific-reports/{scientific_report_id}/exports/md")
+                page.get_by_role("heading", name="Calibration scientific report").last.scroll_into_view_if_needed()
+                page.locator(".scientific-reports .claim-panel").last.screenshot(
+                    path=str(screenshots / "fixture-scientific-report.png"))
             page.get_by_role("button", name="Scientific engine").click()
             expect(page.get_by_role("heading", name="Scientific claims")).to_be_visible()
             expect(page.get_by_role("heading", name="Scientific engine status")).to_be_visible()
@@ -664,6 +749,14 @@ def run(screenshots: Path):
         empty_page.screenshot(path=str(screenshots / "fixture-library-empty.png"), full_page=True)
         papers.extend(saved_papers)
         empty_context.close()
+        recovery_page = browser.new_page(viewport={"width": 390, "height": 844})
+        recovery_page.goto(origin + "/sign-in", wait_until="networkidle")
+        recovery_page.get_by_role("link", name="Recover account access").click()
+        expect(recovery_page).to_have_url(origin + "/account-recovery")
+        expect(recovery_page.get_by_role("heading", name="Recover account access")).to_be_visible()
+        expect(recovery_page.get_by_text("Use the same Google account you used before.", exact=False)).to_be_visible()
+        recovery_page.screenshot(path=str(screenshots / "fixture-account-recovery-mobile.png"), full_page=True)
+        recovery_page.close()
         browser.close()
     server.shutdown()
     if browser_errors:

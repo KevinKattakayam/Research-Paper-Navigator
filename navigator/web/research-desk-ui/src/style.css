@@ -166,3 +166,29 @@
 .experiment-plans .claim-context-grid textarea { display: block; width: 100%; min-height: 5.5rem; padding: .7rem; resize: vertical; }
 .experiment-optional { margin: 1.25rem 0; }
 @media (max-width: 700px) { .experiment-plans .claim-context-grid { grid-template-columns: 1fr; } }
+.literature-reviews .review-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; margin: 1.1rem 0; }
+.literature-reviews .review-form label { display: flex; flex-direction: column; gap: .35rem; min-width: 0; }
+.literature-reviews .review-form textarea { width: 100%; min-height: 5rem; padding: .7rem; resize: vertical; }
+.literature-reviews .comparison-card { margin: 1rem 0; }
+@media (max-width: 700px) { .literature-reviews .review-form { grid-template-columns: 1fr; } }
+.research-workflows .review-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; margin: 1.1rem 0; align-items: end; }
+.research-workflows .review-form label { display: flex; flex-direction: column; gap: .35rem; min-width: 0; }
+.research-workflows .review-form input, .research-workflows .review-form select,
+.research-workflows .review-form textarea { width: 100%; min-height: 2.8rem; padding: .7rem; }
+.research-workflows .review-form textarea { min-height: 5rem; resize: vertical; }
+.research-workflows .comparison-card { margin: 1rem 0; }
+.research-workflows .comparison-card h3 small { color: var(--muted); font-size: .8em; font-weight: 500; }
+.research-workflows .comparison-card .text-link { display: inline-flex; margin-right: .75rem; }
+@media (max-width: 700px) { .research-workflows .review-form { grid-template-columns: 1fr; } }
+.scientific-reports .review-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; margin: 1.1rem 0; align-items: end; }
+.scientific-reports .review-form label { display: flex; flex-direction: column; gap: .35rem; min-width: 0; }
+.scientific-reports .review-form input, .scientific-reports .review-form select,
+.scientific-reports .review-form textarea { width: 100%; min-height: 2.8rem; padding: .7rem; }
+.scientific-reports .review-form textarea { min-height: 5rem; resize: vertical; }
+.scientific-reports .comparison-card { margin: 1rem 0; }
+.scientific-reports .report-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: 1rem; }
+.scientific-reports .text-link { margin-right: .75rem; }
+@media (max-width: 700px) { .scientific-reports .review-form { grid-template-columns: 1fr; } }
+.sidebar .nav-groups { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+  scrollbar-width: thin; padding-bottom: .5rem; }
+.sidebar .sidebar-bottom { flex: 0 0 auto; }
