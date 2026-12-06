@@ -11,10 +11,10 @@ The project separates extraction, retrieval, scientific checks, and researcher r
 | Environment | Verified scope | Open gates |
 | --- | --- | --- |
 | Production | The original public URL serves the public landing and Google account-entry pages. Anonymous workspace access is denied. The existing account-entry image remains the rollback-safe production release. | Authenticated research features, account recovery and deletion, production AI policy, and intended-host recovery have not passed release acceptance. |
-| Staging | Authenticated paper upload, exact citation viewing, consented Groq answers, Cloudflare BGE indexing, claim/gap analysis, multi-paper synthesis, stress review, experiment planning, literature reviews, workflow checkpoints, scientific reports and Google account recovery entry are deployed. Migrations 035–038, RLS/RPC restrictions, anonymous denial, review erasure linkage and all 17 frontend asset hashes passed hosted checks. | A complete authenticated real-paper scientific replay, independent-account isolation, real account deletion, production quota and runtime recovery checks remain open. |
+| Staging | The authenticated V2 candidate is deployed to the existing Free service. Migrations 035–038, RLS/RPC restrictions, anonymous denial, review erasure linkage and all 17 frontend asset hashes passed hosted checks. The owner confirmed two-paper evidence-only retrieval returned eight exact candidate passages and PDF citation highlighting worked. | Full real-paper scientific replay, independent-account isolation, disposable-account deletion, production AI eligibility/quota and intended-host runtime recovery remain open. Staging is not production. |
 | Local candidate | The original SQLite scientific engine remains intact. The full pinned regression passed with 268 tests and two intentional OCR skips. Disposable PostgreSQL and generated-data desktop/tablet/mobile browser fixtures cover the new scientific modules. | Representative scientific accuracy and the consolidated hosted acceptance remain open. |
 
-The work runs on the configured Free profiles without a paid subscription or local model execution. External AI stays behind explicit per-request consent, eligibility and database-backed request budgets. The production account-entry image has no research AI. The [consolidated acceptance session](docs/CONSOLIDATED_PRODUCT_ACCEPTANCE.md) lists every hosted gate before any production promotion. Local generated screenshots are UI fixtures, not proof of hosted scientific accuracy.
+The implementation uses the existing Free profiles and has no local model execution. Avoid paid plans, paid one-off jobs, or provider use without verified no-billing eligibility. External AI stays behind explicit per-request consent, eligibility and database-backed request budgets. The original production URL currently serves its older account-entry image and has no research AI; no V2 production promotion has occurred. The [consolidated acceptance session](docs/CONSOLIDATED_PRODUCT_ACCEPTANCE.md) lists remaining hosted gates. Local generated screenshots are UI fixtures, not proof of hosted scientific accuracy.
 
 ## What it does
 
@@ -97,7 +97,7 @@ The hosted catalogue and research endpoints use signed user sessions. A dedicate
 
 ## Run locally
 
-The V2 runtime uses Python 3.12, SQLite with FTS5, FastAPI and Uvicorn. Native PDF parsing uses PyMuPDF locally and pypdfium2/PDFium with Pillow in the cloud profile. Docker uses a non-root user. The supported Linux parser needs Landlock ABI 4 or later and libseccomp. The historical `src/` code and `requirements.txt` are outside the V2 runtime. [Runtime and operational requirements](docs/OPERATIONS.md)
+The V2 runtime uses Python 3.12, SQLite with FTS5, FastAPI and Uvicorn. Native PDF parsing uses PyMuPDF locally and pypdfium2/PDFium with Pillow in the cloud profile. Docker uses a non-root user. The supported Linux parser needs Landlock ABI 4 or later and libseccomp. The React research desk uses TypeScript, React, Vite and Lucide. Hosted workspace and scientific records use Supabase Auth/PostgreSQL with workspace-scoped RLS and server-only RPC access; private PDF delivery and bounded processing use existing cloud storage and Render worker paths. Optional integrations include Crossref/arXiv discovery, Groq generation and separately consented Cloudflare Workers AI embeddings. Providers remain unavailable unless account and budget policies allow them. The historical `src/` code and `requirements.txt` are outside the V2 runtime. [Runtime and operational requirements](docs/OPERATIONS.md)
 
 The public GitHub default branch is the history-free source-only `main`. The original V2 development history remains local and is not an ancestor of public `main`. Old public history is preserved on `archive/pre-source-main-0adfe85`; that archive includes research excerpts and figures with unresolved redistribution rights. The source-only `main` excludes those assets. The repository has no project license.
 
@@ -123,7 +123,7 @@ env -u RPN_TEST_TESSDATA -u RPN_OCR_LANGUAGE .venv/bin/python -m pytest -q
 bash tests/postgres/run_private_pdf_delivery_test.sh
 ```
 
-The PostgreSQL script uses a disposable local Docker database and a cached `postgres:16` image. Browser tests use Playwright and Chromium. The test workflow documents the optional dependency and browser install. [CI workflow](.github/workflows/ci.yml) · [Validation commands and results](docs/VALIDATION_LOG.md)
+The latest full pinned regression passed **268 tests with 2 intentional OCR-dependent skips**. The PostgreSQL script uses a disposable local Docker database and a cached `postgres:16` image. Generated-data browser fixtures cover desktop, tablet and mobile. These results do not replace the open authenticated staging and intended-host checks above. [CI workflow](.github/workflows/ci.yml) · [Validation commands and results](docs/VALIDATION_LOG.md)
 
 ## Evaluation
 
