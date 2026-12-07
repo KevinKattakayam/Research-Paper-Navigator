@@ -14,7 +14,8 @@ SCHEMA_VERSION = 1
 ContextKind = Literal["research_question", "method", "dataset", "population", "metric", "unit", "setting",
                       "numerical_result", "assumption", "limitation", "future_work", "citation", "software",
                       "hypothesis", "dataset_version", "sample_size", "baseline", "protocol",
-                      "metric_definition", "uncertainty", "period", "architecture"]
+                      "metric_definition", "uncertainty", "period", "architecture", "evaluation_split",
+                      "averaging_method", "variability"]
 Relationship = Literal["supports", "contradicts", "qualifies", "extends", "replicates",
                        "partially_supports", "not_comparable", "insufficient_evidence"]
 ReviewDecision = Literal["confirmed", "rejected", "needs_review"]

@@ -12,7 +12,7 @@ The project separates extraction, retrieval, scientific checks, and researcher r
 | --- | --- | --- |
 | Production | The original public URL serves the public landing and Google account-entry pages. Anonymous workspace access is denied. The existing account-entry image remains the rollback-safe production release. | Authenticated research features, account recovery and deletion, production AI policy, and intended-host recovery have not passed release acceptance. |
 | Staging | The authenticated V2 candidate is deployed to the existing Free service. Migrations 035–038, RLS/RPC restrictions, anonymous denial, review erasure linkage and all 17 frontend asset hashes passed hosted checks. The owner confirmed two-paper evidence-only retrieval returned eight exact candidate passages and PDF citation highlighting worked. | Full real-paper scientific replay, independent-account isolation, disposable-account deletion, production AI eligibility/quota and intended-host runtime recovery remain open. Staging is not production. |
-| Local candidate | The original SQLite scientific engine remains intact. The full pinned regression passed with 268 tests and two intentional OCR skips. Disposable PostgreSQL and generated-data desktop/tablet/mobile browser fixtures cover the new scientific modules. | Representative scientific accuracy and the consolidated hosted acceptance remain open. |
+| Local V2.1 candidate | The original SQLite scientific engine remains intact. The full pinned regression passed with 277 tests and two intentional OCR skips. Disposable PostgreSQL and desktop/tablet/mobile browser fixtures cover table provenance and the earlier scientific modules. A ten-pair, three-paper selected-result benchmark has been measured locally. | Migrations 039–040, hosted V2.1 acceptance and the consolidated production gates remain open. |
 
 The implementation uses the existing Free profiles and has no local model execution. Avoid paid plans, paid one-off jobs, or provider use without verified no-billing eligibility. External AI stays behind explicit per-request consent, eligibility and database-backed request budgets. The original production URL currently serves its older account-entry image and has no research AI; no V2 production promotion has occurred. The [consolidated acceptance session](docs/CONSOLIDATED_PRODUCT_ACCEPTANCE.md) lists remaining hosted gates. Local generated screenshots are UI fixtures, not proof of hosted scientific accuracy.
 
@@ -25,6 +25,7 @@ The implementation uses the existing Free profiles and has no local model execut
 | Evidence retrieval and discovery | Local SQLite FTS5 BM25 and adaptive retrieval. Staging has PostgreSQL lexical search and source filters, with consent-gated Crossref and arXiv discovery. It also supports workspace-scoped Cloudflare BGE indexing, dense/hybrid retrieval, coverage and result counters, and explicit fallback reasons. The owner confirmed a hosted hybrid query with six keyword and six semantic results, no fallback, and working citation highlighting; the complete two-paper scientific replay remains open. Discovery UI tests use a fixture transport. |
 | Reproducibility and numbers | Staging compares provisional reporting signals side by side and links them to quotations. Its numerical panel transcribes values from verified passages. Local tools persist rubric reviews and run traceable calculations. |
 | Scientific analysis | Local modules cover claim extraction and review, evidence graphs, contradictions, gaps and counterexamples, synthesis, conclusion stress testing, experiment plans, dependency analysis and systematic reviews. Provider-assisted paths have mocked tests. Staging deploys the workspace-scoped claim, gap, synthesis, stress, experiment, literature review, workflow checkpoint and scientific report modules; real-paper hosted acceptance remains open. |
+| V2.1 result comparability candidate | The existing claim comparison now links a reported score to its exact numeric glyphs, row, column, caption and separately cited study context. The side-by-side view shows disclosed fields, missing values as Not reported, statistical context and a deterministic Comparable / Not directly comparable / Insufficient evidence verdict, with no automatic winner. A selected-result replay across three licensed papers measured 20/20 numeric entries and citations, 139/139 reviewed fields and 10/10 frozen verdicts; the small, selector-assisted scope is detailed in the [evaluation report](docs/RESULT_COMPARABILITY_EVALUATION.md). The local candidate is built but not yet deployed to staging. |
 | Durable research outputs | Local workflows, report revisions and source-deletion checks remain available. Staging has persistent literature protocols, human screening, ordered workflow checkpoints and versioned scientific reports with Markdown, HTML, JSON, CSV, BibTeX and RIS exports. Hosted real-paper export and deletion acceptance remains open. |
 | External AI | Optional OpenAI adapters locally. Staging has a consent-gated Groq GPT-OSS 120B research answer path; Gemini generation remains blocked by the documented location rejection. Cloudflare Workers AI BGE is a separate, explicitly consented embedding recipient on its unpaid profile. The production account-entry image has no research AI. |
 
@@ -47,6 +48,8 @@ The landing and account images are current hosted Chromium captures (December 20
 ![Research question, saved conversation and citation inspector](docs/screenshots/fixture-research-desk-assistant.webp)
 
 [Production landing](docs/screenshots/production-landing.webp) · [Production Google sign-up](docs/screenshots/production-google-signup.webp) · [Academic discovery](docs/screenshots/fixture-research-desk-discovery.webp) · [Scientific reporting comparison](docs/screenshots/fixture-research-desk-comparison.webp) · [Dark theme](docs/screenshots/fixture-research-desk-dark.webp) · [Mobile dashboard](docs/screenshots/fixture-research-desk-mobile.webp)
+
+The V2.1 table-result panel has passed a local generated-data browser fixture. A genuine hosted V2.1 comparison screenshot awaits the staging migration and authenticated real-paper replay. [75-second evidence demonstration script](docs/V21_DEMO_SCRIPT.md)
 
 ## Architecture
 
@@ -87,6 +90,8 @@ flowchart LR
 
 The hosted catalogue and research endpoints use signed user sessions. A dedicated backend path handles PDF bytes and worker operations. The current staging byte path uses a server-held Supabase role, and a production credential with independently verified narrower access is a release gate. The hosted original remains private, and citation page renders stay within the worker and origin.
 
+For V2.1, PDFium retains each original line and appends exact-glyph numeric and heading subpassages within the existing bounded manifest. A workspace-scoped page RPC supplies candidate cells. The deterministic geometry check requires a unique row, heading and caption on the same PDF page; a separate bounded source window can cite a disclosed split or statistical context. The existing claim record persists field-to-citation links, and linked passage deletion removes dependent claims. The comparison engine checks dataset, metric, split and protocol disclosures, permits descriptive same-table comparisons under shared conditions, and abstains when the association or referenced baseline execution is uncertain. The React view and existing review/export paths consume that result without a new model or service.
+
 ### Research methodology
 
 1. Validate and fingerprint a PDF. Queue a bounded ingestion job and retain its status in the workspace.
@@ -123,13 +128,14 @@ env -u RPN_TEST_TESSDATA -u RPN_OCR_LANGUAGE .venv/bin/python -m pytest -q
 bash tests/postgres/run_private_pdf_delivery_test.sh
 ```
 
-The latest full pinned regression passed **268 tests with 2 intentional OCR-dependent skips**. The PostgreSQL script uses a disposable local Docker database and a cached `postgres:16` image. Generated-data browser fixtures cover desktop, tablet and mobile. These results do not replace the open authenticated staging and intended-host checks above. [CI workflow](.github/workflows/ci.yml) · [Validation commands and results](docs/VALIDATION_LOG.md)
+The latest full pinned regression passed **277 tests with 2 intentional OCR-dependent skips** in 46.79 seconds. The PostgreSQL script uses a disposable local Docker database and a cached `postgres:16` image. Generated-data browser fixtures cover desktop, tablet and mobile. These results do not replace the open authenticated staging and intended-host checks above. [CI workflow](.github/workflows/ci.yml) · [Validation commands and results](docs/VALIDATION_LOG.md)
 
 ## Evaluation
 
 | Scope | Verified observation |
 | --- | --- |
-| Regression | The latest development regression passed 229 tests with two intentional OCR skips in 70.00 seconds. Tests cover parser bounds, exact citations, workspace isolation, migrations, providers, and local scientific modules. |
+| Regression | The pinned V2.1 run passed 277 tests with two intentional OCR skips in 46.79 seconds. Tests cover parser bounds, exact citations, workspace isolation, migrations, providers, table provenance and local scientific modules. |
+| Selected real-paper comparability | Ten frozen pairs across three licensed papers: 20/20 numerical entries, 20/20 table-cell citation checks, 20/20 dataset labels, 20/20 metric labels, 139/139 reviewed fields, 44/44 explicitly missing table fields and 10/10 verdicts. These are selected-result, repeated-cell counts; see [method and limitations](docs/RESULT_COMPARABILITY_EVALUATION.md). |
 | Chromium | The three-viewport research desk replay exercised the signed-in flow using fixtures. Hosted Chromium verified staging Google entry and anonymous denial for the catalogue and reporting endpoints. The production landing and account pages passed checks at 1440, 768 and 390 pixels. |
 | Authored lexical baseline | All seven returned citations resolved. Five positive queries recovered their expected passage at rank 3 and the two negative cases returned no evidence. |
 | SciFact development split | BM25 title-and-abstract retrieval measured 93.6% Recall@10 across 188 claims with labeled evidence, against 5,183 corpus abstracts. The full set contained 300 claims. This measures retrieval, with no inference evaluation. |
@@ -157,7 +163,7 @@ The scientific claim workflow extracts verbatim candidates from selected PDFs, s
 
 ## Remaining release work
 
-Production Google lifecycle acceptance, a two-account staging replay, ordinary PDF upload through deletion and restart, and restricted production byte access remain open. Proposals 020 through 022 are installed on Supabase. The Research Desk is live on staging. Representative PDF-backed research, external document embeddings, remaining scientific-module ports and full report revision parity still need acceptance. Historical assets remain in the preserved archive branch. [Continuation](docs/CONTINUATION.md) · [Release gates](docs/RELEASE_ACCEPTANCE.md)
+The complete V2 scientific workflow candidate is already staged; V2.1 migrations 039–040 and its image are prepared locally but not yet deployed. Authenticated two-account result comparison, source deletion and restart acceptance remain open, along with production Google lifecycle, AI eligibility, quota, restricted byte access and intended-host recovery gates. The original production service remains on its prior account-entry image. Historical assets remain in the preserved archive branch. [Continuation](docs/CONTINUATION.md) · [Release gates](docs/RELEASE_ACCEPTANCE.md)
 
 ## Licensing and acknowledgments
 

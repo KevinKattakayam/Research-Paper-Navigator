@@ -7,6 +7,7 @@ authentication, Gemini, document-processing, or scientific-quality acceptance.
 import argparse
 import json
 import mimetypes
+import os
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -16,7 +17,7 @@ from urllib.parse import urlsplit
 from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
-WEB = ROOT / "navigator" / "web" / "cloud_app"
+WEB = Path(os.environ.get("RPN_BROWSER_WEB", ROOT / "navigator" / "web" / "cloud_app"))
 WORKSPACE = "00000000-0000-0000-0000-000000000009"
 WORKSPACE_B = "00000000-0000-0000-0000-000000000019"
 DOCS = [
@@ -206,6 +207,12 @@ def run(screenshots: Path):
             selected = [paper for paper in papers if paper["id"] in data.get("paper_ids", [])]
             item = {"key": "methods", "label": "Study methods", "state": "partially_reported", "evidence": {"page": 1, "quote": "Methods were documented in the study protocol."}}
             return response(route, {"rubric_version": 1, "comparisons": [{"paper": paper, "coverage": {"passages_examined": 12}, "items": [item]} for paper in selected]})
+        if path.endswith("/citations/" + citation_id):
+            return response(route, {"id": citation_id, "paper_id": papers[0]["id"],
+                "document_id": DOCS[0], "page": 1, "bbox": [10, 10, 120, 40],
+                "section": "Results", "kind": "text",
+                "quote": "The calibration error increased by 4.2% under the high-humidity condition.",
+                "provenance": "server_verified"})
         if path.endswith("/evidence-search"):
             return response(route, [{"id": citation_id, "paper_id": papers[0]["id"], "document_id": DOCS[0], "page": 1, "bbox": [10, 10, 120, 40], "section": "Results", "kind": "text", "quote": "The calibration error increased by 4.2% under the high-humidity condition.", "provenance": "server_verified"}])
         if path.endswith("/scientific-reports") and method == "GET":
@@ -250,6 +257,16 @@ def run(screenshots: Path):
             assert data["paper_ids"] == [papers[0]["id"]]
             return response(route, {"candidates": [{"citation_id": citation_id, "paper_id": papers[0]["id"],
                 "page": 1, "section": "Results", "statement": "The calibration error increased by 4.2% under the high-humidity condition."}]})
+        if path.endswith("/table-result-candidates") and method == "POST":
+            assert data == {"paper_id": papers[0]["id"], "page": 1}
+            return response(route, {"candidates": [{"citation_id": citation_id,
+                "score_citation_id": citation_id, "paper_id": papers[0]["id"], "page": 1,
+                "section": "Results", "statement": "The calibration error increased by 4.2% under the high-humidity condition.",
+                "row_label": "Baseline", "column_heading": "Error rate",
+                "context": {"numerical_result": "4.2%"},
+                "context_sources": {"numerical_result": citation_id},
+                "table_links": {"row_label": citation_id, "column_heading": citation_id,
+                                "table_caption": citation_id}}]})
         if path.endswith("/claim-graph") and method == "GET":
             return response(route, {"claims": claim_nodes, "edges": []})
         if path.endswith("/claim-comparison-runs") and method == "GET":
@@ -260,6 +277,15 @@ def run(screenshots: Path):
                 "required_information": ["metric"], "numeric": {"status": "comparison_not_permitted"},
                 "limitation": "Context matching is literal and requires researcher review.",
                 "left_citation_id": citation_id, "right_citation_id": "b" * 64 + ".1.1",
+                "result_comparison": {"verdict": "Insufficient evidence",
+                    "reasons": ["Evaluation split is not reported consistently for both results."],
+                    "performance_winner": None,
+                    "limitation": "Matching disclosed fields does not establish statistical superiority.",
+                    "profiles": [
+                        {"paper_id": papers[0]["id"], "citation_id": citation_id, "page": 1,
+                         "section": "Results", "fields": {"dataset": "Trial", "evaluation_split": "Not reported"}},
+                        {"paper_id": papers[1]["id"], "citation_id": "b" * 64 + ".1.1", "page": 1,
+                         "section": "Results", "fields": {"dataset": "Trial", "evaluation_split": "Not reported"}}]},
                 "findings": [{"facet": "metric", "state": "unknown"}]}
             comparison_runs.append({"id": "00000000-0000-0000-0000-000000000064",
                 "left_id": data["source_id"], "right_id": data["target_id"], "result": result, "reviews": []})
@@ -617,6 +643,12 @@ def run(screenshots: Path):
             expect(page.get_by_text("Keyword search for possible counterevidence in selected workspace papers; matches are not verified contradictions", exact=True)).to_be_visible()
             expect(page.get_by_text("Persistent cited research-gap hypotheses and append-only researcher reviews", exact=True)).to_be_visible()
             if width == 1440:
+                page.get_by_role("heading", name="Find a reported table result").locator("..").get_by_label("Paper").select_option(papers[0]["id"])
+                page.get_by_role("button", name="Find table cells").click()
+                expect(page.get_by_text("Baseline · Error rate")).to_be_visible()
+                page.get_by_role("button", name="Prepare result").click()
+                expect(page.locator(".claim-draft .claim-context-grid label").filter(has_text="Reported value").locator("input").first).to_have_value("4.2%")
+                page.screenshot(path=str(screenshots / "fixture-table-result-1440.png"), full_page=True)
                 page.get_by_role("checkbox", name="Field study of calibration methods").check()
                 page.get_by_role("button", name="Extract from selected papers").click()
                 page.get_by_role("button", name="Prepare claim 1").click()
@@ -644,6 +676,13 @@ def run(screenshots: Path):
                 page.get_by_text("1 semantic assessments").click()
                 expect(page.get_by_text("The studies differ in scope; a contradiction is unverified.")).to_be_visible()
                 expect(page.get_by_text("1 saved comparison runs")).to_be_visible()
+                expect(page.get_by_text("Reported result comparability: Insufficient evidence").first).to_be_visible()
+                expect(page.get_by_text("Not reported").first).to_be_visible()
+                expect(page.get_by_role("button", name="Inspect result 1 source · p. 1").first).to_be_visible()
+                if width == 1440:
+                    page.screenshot(path=str(screenshots / "fixture-result-comparison-1440.png"), full_page=True)
+                page.get_by_role("button", name="Inspect result 1 source · p. 1").first.click()
+                expect(page.get_by_text("The calibration error increased by 4.2% under the high-humidity condition.").first).to_be_visible()
             page.screenshot(path=str(screenshots / f"fixture-claims-{width}.png"), full_page=True)
             if width == 390:
                 page.get_by_role("button", name="Open navigation").click()

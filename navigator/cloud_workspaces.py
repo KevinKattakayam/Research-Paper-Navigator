@@ -103,6 +103,8 @@ EVIDENCE_REPORT = TypeAdapter(EvidenceReport | None)
 CREATED_REPORT = TypeAdapter(UUID | None)
 SEARCH_CITATIONS = TypeAdapter(Annotated[list[SearchCitation], Field(max_length=12)])
 REPORTING_SOURCES = TypeAdapter(Annotated[list[SearchCitation], Field(max_length=241)])
+TABLE_PAGE_SOURCES = TypeAdapter(Annotated[list[SearchCitation], Field(max_length=500)])
+TABLE_CONTEXT_SOURCES = TypeAdapter(Annotated[list[SearchCitation], Field(max_length=160)])
 WORKSPACES = TypeAdapter(Annotated[list[CloudWorkspace], Field(max_length=3)])
 
 
@@ -249,6 +251,21 @@ class SupabaseWorkspaces(SupabaseProject):
     def reporting_sources(self, token, workspace_id, paper_id):
         return self._rows("rpn_cloud_reporting_sources", token, {"corpus_id": str(workspace_id), "source_id": paper_id},
                           adapter=REPORTING_SOURCES, limit=512 * 1024)
+
+    def table_page(self, token, workspace_id, paper_id, page):
+        if not isinstance(paper_id, str) or not re.fullmatch(r"[a-f0-9]{64}", paper_id):
+            raise ValueError("Select a verified paper.")
+        if type(page) is not int or not 1 <= page <= 24:
+            raise ValueError("Select a PDF page between 1 and 24.")
+        return self._rows("rpn_cloud_table_page", token, {"corpus_id": str(workspace_id),
+                          "source_id": paper_id, "pdf_page": page}, adapter=TABLE_PAGE_SOURCES,
+                          limit=512 * 1024)
+
+    def table_context(self, token, workspace_id, paper_id):
+        if not isinstance(paper_id, str) or not re.fullmatch(r"[a-f0-9]{64}", paper_id):
+            raise ValueError("Select a verified paper.")
+        return self._rows("rpn_cloud_table_context", token, {"corpus_id": str(workspace_id),
+                          "source_id": paper_id}, adapter=TABLE_CONTEXT_SOURCES, limit=256 * 1024)
 
     def search_selected_evidence(self, token, workspace_id, query, document_ids):
         return self._rows("rpn_search_selected_evidence", token, {"corpus_id": str(workspace_id),

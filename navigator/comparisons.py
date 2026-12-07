@@ -27,6 +27,7 @@ ComparisonDecision = Literal["confirmed", "corrected", "needs_review", "rejected
 FACETS = (
     "research_question", "hypothesis", "dataset", "dataset_version", "population", "sample_size",
     "method", "baseline", "protocol", "metric", "metric_definition", "unit", "setting",
+    "evaluation_split", "averaging_method", "variability",
     "period", "uncertainty", "limitation", "assumption", "numerical_result",
 )
 REQUIRED = ("method", "protocol", "metric", "metric_definition", "unit")
@@ -51,6 +52,8 @@ class PairMissing(LookupError):
 
 def normalize(value, kind=None):
     cleaned = " ".join(unicodedata.normalize("NFKC", value).casefold().split()).strip(" ,.;:")
+    if kind == "dataset":
+        cleaned = re.sub(r"(?<=[a-z])[ -](?=\d)", "", cleaned)
     return ALIASES.get(cleaned, cleaned) if kind == "unit" else cleaned
 
 

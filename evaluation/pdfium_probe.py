@@ -25,6 +25,8 @@ MAX_LINES = 512
 MAX_MANIFEST_BYTES = 1024 * 1024
 SECTION_NAMES = {"abstract", "introduction", "methods", "materials and methods", "results", "discussion",
                  "conclusion", "conclusions", "references"}
+TABLE_CAPTION = re.compile(r"^\s*Table\s+\d+[A-Za-z]?[.:\s]", re.I)
+TABLE_VALUE = re.compile(r"(?<![\w.])\d+(?:\.\d+)?(?:\s*±\s*\d+(?:\.\d+)?)?%?(?![\w.])")
 
 
 def display_box(page_box, rotation, source_box):
@@ -82,7 +84,7 @@ def dimensions(page):
 
 
 def native_manifest(pdfium, document, source, *, max_lines=MAX_LINES):
-    pages, passages = [], []
+    pages, passages, extras = [], [], []
     section = None
     for number in range(1, len(document) + 1):
         with closing(document[number - 1]) as page, closing(page.get_textpage()) as text:
@@ -94,6 +96,7 @@ def native_manifest(pdfium, document, source, *, max_lines=MAX_LINES):
                 continue
             page_text = text.get_text_range(errors="strict")
             previous_end = offset = 0
+            page_lines = []
             for match in re.finditer(r"[^\r\n]+", page_text):
                 quote = match.group()
                 offset += len(page_text[previous_end:match.end()].encode("utf-16-le")) // 2
@@ -107,10 +110,83 @@ def native_manifest(pdfium, document, source, *, max_lines=MAX_LINES):
                 bbox = display_box(page.get_bbox(), page.get_rotation(), box)
                 quote = quote.replace("\ufffe", "\u00ad")
                 heading = quote.strip().casefold() in SECTION_NAMES
+                caption = bool(TABLE_CAPTION.match(quote))
                 if heading:
                     section = quote.strip()
                 passages.append({"ordinal": len(passages) + 1, "page": number, "quote": quote, "bbox": bbox,
-                                 "kind": "heading" if heading else "text", "section": section})
+                                 "kind": "heading" if heading else "table_caption" if caption else "text",
+                                 "section": section})
+                page_lines.append((quote, start, bbox, caption, section))
+            # Add only exact, independently boxed subpassages from apparent table rows.
+            # Originals retain their ordinal order and remain the canonical full lines.
+            caption_box = None
+            table_rows = []
+            seen = set()
+            for quote, start, bbox, caption, part_section in page_lines:
+                if caption:
+                    caption_box = bbox
+                    continue
+                if caption_box is None or bbox[1] - caption_box[3] > 500:
+                    continue
+                values = [item for item in TABLE_VALUE.finditer(quote)
+                          if "." in item.group() or "±" in item.group() or "%" in item.group()]
+                if len(values) < 3:
+                    continue
+                table_rows.append((bbox, caption_box))
+                first_decimal = re.search(r"\d+\.\d+", quote)
+                prefix = quote[:first_decimal.start()].strip() if first_decimal else ""
+                parts = [(prefix, quote.index(prefix))] if prefix else []
+                parts.extend((item.group(), item.start()) for item in values)
+                for value, position in parts:
+                    key = (number, start, position, value)
+                    if key in seen or len(extras) >= 1200:
+                        continue
+                    seen.add(key)
+                    unit_offset = len(quote[:position].encode("utf-16-le")) // 2
+                    try:
+                        child_box = display_box(page.get_bbox(), page.get_rotation(),
+                                                source_line_box(pdfium, text, value, start + unit_offset))
+                    except ValueError:
+                        continue
+                    extras.append({"page": number, "quote": value.replace("\ufffe", "\u00ad"),
+                                   "bbox": child_box, "kind": "text", "section": part_section})
+            # Split adjacent header words only when they sit immediately above a
+            # numeric table row. Wide gaps delimit separate metric columns.
+            for quote, start, bbox, caption, part_section in page_lines:
+                if caption or any(bbox == row[0] for row in table_rows) or not any(
+                                      0 <= row[0][1] - bbox[3] <= 55 and
+                                      bbox[1] > row[1][3] for row in table_rows):
+                    continue
+                words = []
+                for word in re.finditer(r"\S+", quote):
+                    unit_offset = len(quote[:word.start()].encode("utf-16-le")) // 2
+                    try:
+                        box = display_box(page.get_bbox(), page.get_rotation(),
+                                          source_line_box(pdfium, text, word.group(), start + unit_offset))
+                    except ValueError:
+                        words = []
+                        break
+                    words.append((word, box))
+                if len(words) < 2:
+                    continue
+                groups = [[words[0]]]
+                for current in words[1:]:
+                    if current[1][0] - groups[-1][-1][1][2] > 9:
+                        groups.append([])
+                    groups[-1].append(current)
+                for group in groups:
+                    first, last = group[0][0], group[-1][0]
+                    value = quote[first.start():last.end()]
+                    if not value or len(extras) >= 1200:
+                        continue
+                    box = (min(item[1][0] for item in group), min(item[1][1] for item in group),
+                           max(item[1][2] for item in group), max(item[1][3] for item in group))
+                    extras.append({"page": number, "quote": value.replace("\ufffe", "\u00ad"),
+                                   "bbox": box, "kind": "text", "section": part_section})
+    if len(passages) + len(extras) > max_lines:
+        raise ValueError("The document exceeds the passage limit.")
+    for item in extras:
+        passages.append({"ordinal": len(passages) + 1, **item})
     return {"sha256": hashlib.sha256(source).hexdigest(), "pages": pages, "passages": passages}
 
 
@@ -163,7 +239,7 @@ def run():
     source = sys.stdin.buffer.read(input_limit + 1)
     if len(source) > input_limit or not source.startswith(b"%PDF-"):
         raise ValueError("The fixture is not a bounded PDF.")
-    max_pages, max_lines = (24, 1600) if input_limit > MAX_BYTES else (MAX_PAGES, MAX_LINES)
+    max_pages, max_lines = (24, 2200) if input_limit > MAX_BYTES else (MAX_PAGES, MAX_LINES)
     with pdfium.PdfDocument(source) as document:
         if not 1 <= len(document) <= max_pages:
             raise ValueError("The fixture exceeds the page limit.")

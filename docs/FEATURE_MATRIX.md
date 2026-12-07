@@ -1,5 +1,7 @@
 # Feature matrix
 
+V2.1 local candidate: the existing hosted claim workflow now proposes native table cells with unique row, column and caption links, accepts separately cited result fields, retains Paper B-style mean/standard-deviation/trial citations, and renders three-state side-by-side comparability without a winner. A selected-result replay on three licensed papers passed 20/20 numerical and citation checks and 10/10 frozen verdicts; this small benchmark uses supplied result selectors and is not hosted acceptance. The full pinned suite passed 277 tests with two OCR skips. Disposable PostgreSQL and synthetic desktop/tablet/mobile fixtures passed. Migrations 039–040 and a non-root staging image are prepared locally but not applied or deployed; production remains on its prior image. See [evaluation](RESULT_COMPARABILITY_EVALUATION.md).
+
 The table tracks the new application. Legacy behavior is documented in the audit. A feature marked partial has a working subset with listed gaps. See `VALIDATION_LOG.md` for commands and observed results.
 
 Latest release addendum: these fixes are deployed on staging image `sha256:8001a441…`; hosted JS/CSS hashes match the committed bundle, and anonymous capabilities report the safe `sign_in_required` Gemini status. Candidate route suite: 30 passed, 1 production-image-incompatible synthetic guest seeder test deselected. Authenticated account eligibility, live Gemini and hosted PDF journeys remain unverified.

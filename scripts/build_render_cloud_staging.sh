@@ -32,7 +32,7 @@ CHECKSUMS
 )
 cd "$root"
 cp navigator/{__init__,cloud_account,cloud_auth,cloud_discovery,cloud_errors,cloud_gemini,cloud_groq,cloud_research,cloud_ingestion,cloud_pdf_storage,cloud_web,cloud_workspaces}.py "$context/navigator/"
-cp navigator/{cloud_bge,cloud_claims,cloud_numerical,cloud_scientific_records,cloud_synthesis,cloud_stress,cloud_experiment,cloud_literature,cloud_workflows,cloud_reports}.py "$context/navigator/"
+cp navigator/{cloud_bge,cloud_claims,cloud_numerical,cloud_scientific_records,cloud_synthesis,cloud_stress,cloud_experiment,cloud_literature,cloud_workflows,cloud_reports,table_provenance}.py "$context/navigator/"
 cp navigator/cloud_groq_sdk.py "$context/navigator/"
 if [[ -n "$groq_wheels" ]]; then
     mkdir "$context/groq-wheels"

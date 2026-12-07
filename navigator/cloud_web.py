@@ -29,10 +29,11 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from navigator.cloud_auth import OAUTH_PROVIDERS, OPAQUE_TOKEN, CloudAuthUnavailable, CloudSession, SupabaseAuth
 from navigator.cloud_bge import CloudBge
 from navigator.cloud_claims import (
-    CloudClaimChallengeSearch, CloudClaimEdge, CloudClaimPair, CloudClaimReview, CloudClaimSave,
+    CloudClaimChallengeSearch, CloudClaimEdge, CloudClaimPair, CloudClaimReview, CloudClaimSave, CloudTablePage,
     CloudComparisonReview, CloudSemanticAssessment, CloudSemanticReview,
     claim_candidates, compare_cloud_claims,
 )
+from navigator.table_provenance import table_association, table_result_candidates
 from navigator.cloud_scientific_records import (GapCreate, GapReview, GapScreen, challenge_passages,
                                                 cloud_gap_proposal, gap_evidence_dependencies,
                                                 scientific_evidence_dependencies)
@@ -791,6 +792,20 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
             return {"candidates": [candidate for group in groups for candidate in claim_candidates(group)],
                     "method": "extractive_candidates"}
 
+        @app.post("/api/cloud/workspaces/{workspace}/table-result-candidates")
+        async def extract_table_results(request: Request, workspace: UUID, data: CloudTablePage):
+            await claim_call(request, workspace, "list")
+            papers = {row.id for row in await workspace_call(request, workspaces.research_papers, workspace)
+                      if row.provenance == "server_verified"}
+            if data.paper_id not in papers:
+                raise HTTPException(404, "A selected paper is unavailable.")
+            sources, context_sources = await gather(
+                workspace_call(request, workspaces.table_page, workspace, data.paper_id, data.page),
+                workspace_call(request, workspaces.table_context, workspace, data.paper_id))
+            return {"candidates": table_result_candidates(sources, context_passages=context_sources),
+                    "method": "exact_table_geometry",
+                    "limitation": "Only uniquely associated native cells are suggested. Review all study context before comparison."}
+
         if research_gaps_enabled:
             async def gap_call(request, workspace, operation, **options):
                 try:
@@ -1404,10 +1419,27 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
             source = await workspace_call(request, workspaces.citation, workspace, data.citation_id)
             if source is None or source.provenance != "server_verified" or source.kind != "text":
                 raise HTTPException(404, "Verified source passage not found.")
+            linked_ids = set(data.context_sources.values()) | set(data.table_links.values())
+            linked = {identity: await workspace_call(request, workspaces.citation, workspace, identity)
+                      for identity in linked_ids if CITATION_ID.fullmatch(identity)}
+            if len(linked) != len(linked_ids) or any(item is None or item.provenance != "server_verified"
+                    or item.paper_id != source.paper_id for item in linked.values()):
+                raise HTTPException(422, "Every linked passage must be verified in the same paper.")
             if (DIRECTIVE.search(source.quote) or data.statement not in source.quote
-                    or any(value not in source.quote for value in data.context.values())):
+                    or any(value not in (linked.get(data.context_sources.get(kind)) or source).quote
+                           for kind, value in data.context.items())):
                 raise HTTPException(422, "Use a verbatim claim and exact context values from the cited passage.")
-            saved = await claim_call(request, workspace, "save", **data.model_dump(mode="json"))
+            score_id = data.context_sources.get("numerical_result", source.id)
+            if score_id != source.id and not data.table_links:
+                raise HTTPException(422, "A detached numerical cell needs row, column and caption citations.")
+            if data.table_links and not table_association(
+                    linked.get(score_id, source), linked[data.table_links["row_label"]],
+                    linked[data.table_links["column_heading"]], linked[data.table_links["table_caption"]]):
+                raise HTTPException(422, "The table citations do not establish one numerical cell association.")
+            stored_context = data.context | {"_provenance": {
+                "sources": data.context_sources, "table": data.table_links}} if linked_ids else data.context
+            saved = await claim_call(request, workspace, "save", citation_id=data.citation_id,
+                                     statement=data.statement, context=stored_context)
             if not saved:
                 raise HTTPException(409, "The source changed or this workspace reached its claim limit.")
             return saved
@@ -1435,12 +1467,21 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                                      for node in selected))
             if any(source is None or source.provenance != "server_verified" for source in sources):
                 raise HTTPException(409, "A claim source changed. Refresh the graph before comparing.")
-            return selected, sources
+            linked_sources = []
+            for node, root in zip(selected, sources, strict=True):
+                provenance = node["context"].get("_provenance", {})
+                ids = set(provenance.get("sources", {}).values()) | set(provenance.get("table", {}).values())
+                linked = {identity: await workspace_call(request, workspaces.citation, workspace, identity)
+                          for identity in ids if CITATION_ID.fullmatch(identity)}
+                linked_sources.append({identity: item for identity, item in linked.items()
+                                       if item is not None and item.provenance == "server_verified"
+                                       and item.paper_id == root.paper_id})
+            return selected, sources, linked_sources
 
         @app.post("/api/cloud/workspaces/{workspace}/claim-comparison")
         async def compare_claim_nodes(request: Request, workspace: UUID, data: CloudClaimPair):
-            selected, sources = await comparison_inputs(request, workspace, data)
-            return compare_cloud_claims(zip(selected, sources, strict=True))
+            selected, sources, linked = await comparison_inputs(request, workspace, data)
+            return compare_cloud_claims(zip(selected, sources, linked, strict=True))
 
         @app.get("/api/cloud/workspaces/{workspace}/claim-comparison-runs")
         async def list_claim_comparisons(request: Request, workspace: UUID):
@@ -1451,8 +1492,8 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
 
         @app.post("/api/cloud/workspaces/{workspace}/claim-comparison-runs", status_code=201)
         async def save_claim_comparison(request: Request, workspace: UUID, data: CloudClaimPair):
-            selected, sources = await comparison_inputs(request, workspace, data)
-            result = compare_cloud_claims(zip(selected, sources, strict=True))
+            selected, sources, linked = await comparison_inputs(request, workspace, data)
+            result = compare_cloud_claims(zip(selected, sources, linked, strict=True))
             saved = await gap_call(request, workspace, "save_comparison", left_id=str(data.source_id),
                                    right_id=str(data.target_id), left_citation_id=sources[0].id,
                                    right_citation_id=sources[1].id, algorithm=result["algorithm"], result=result)
@@ -1477,10 +1518,10 @@ def create_cloud_app(auth, workspaces, pdf_repository, *, origin, discovery=None
                     raise HTTPException(403, "Explicit consent for the configured research provider is required.")
                 if not can_use_research_provider(request):
                     raise HTTPException(403, research_provider_status(request))
-                selected, sources = await comparison_inputs(request, workspace, data)
+                selected, sources, linked = await comparison_inputs(request, workspace, data)
                 if sources[0].paper_id == sources[1].paper_id or sources[0].id == sources[1].id:
                     raise HTTPException(422, "Select claims supported by two distinct papers.")
-                baseline = compare_cloud_claims(zip(selected, sources, strict=True))
+                baseline = compare_cloud_claims(zip(selected, sources, linked, strict=True))
                 question = ("Assess whether these two reported scientific claims are substantively compatible, "
                             "in tension, or indeterminate. Explain population, method, metric, protocol and "
                             "uncertainty only where supported. Compare both sources and cite both. "

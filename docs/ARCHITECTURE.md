@@ -1,5 +1,11 @@
 # Architecture
 
+## V2.1 result provenance candidate
+
+The existing hosted claim graph now accepts separately cited fields within a selected workspace. PDFium retains original lines and appends exact-glyph numeric cells and split headings under the same 1-MiB manifest, 10-MiB PDF and 24-page bounds; the passage count ceiling is proposed to rise from 1,600 to 2,200. A bounded authenticated page RPC supplies table results, and a context RPC supplies nearby split descriptions. Both inherit workspace RLS. A deterministic geometry check requires a unique row, column heading and table caption on the same page. The score, dataset, metric, split, variability and statistical interpretation keep their own exact citations. Ambiguous associations abstain, and a passage-deletion trigger removes claims linked only through a field citation.
+
+The existing `context-v1` compatibility engine still computes facets and numerical differences. The result layer turns disclosed conflicts into Not directly comparable, unresolved associations or baseline execution provenance into Insufficient evidence, and compatible disclosed conditions into Comparable. Same-table comparison is descriptive and never emits a performance winner. Researcher reviews and saved comparison snapshots remain on the original persistence path. Migrations 039–040 and the local staging image have passed disposable tests; hosted rollout is pending.
+
 ## Hosted Research Desk interface
 
 FastAPI serves the authenticated React and TypeScript workspace and its compiled Vite assets from the same origin. The current research desk uses capability-driven navigation, a workspace selector, global evidence search, a keyboard-accessible command dialog, account/sign-out menu, persisted workspace theme, paper library, discovery, three-panel source search, citation inspector, reproducibility comparison, numerical inspection, and evidence reports. Controls remain tied to backend capability responses; the redesign does not replace the Supabase session, CSRF checks, workspace authorization, PDF endpoints, or migrations. This preserves the existing same-origin security model and avoids adding a separate frontend build origin.

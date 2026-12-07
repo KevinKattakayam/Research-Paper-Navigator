@@ -1447,6 +1447,45 @@ def test_scoped_claim_comparison_run_persists_original_deterministic_analysis():
         assert client.get(base).status_code == 404
 
 
+def test_table_result_page_is_scoped_and_returns_exact_linked_cell():
+    from navigator.cloud_workspaces import ResearchPaper, SearchCitation
+
+    identity = "a" * 64
+    def evidence(number, quote, box, kind="text"):
+        return SearchCitation(id=f"{identity}.1.{number}", paper_id=identity, page=1,
+                              bbox=box, section="Results", kind=kind, quote=quote,
+                              provenance="server_verified", document_id=PAPER)
+    caption = evidence(1, "Table 3. CIFAR-10 test accuracy", (10, 10, 300, 22), "table_caption")
+    heading = evidence(2, "Top-1 Acc.", (184, 35, 240, 46))
+    row = evidence(3, "Baseline", (20, 70, 145, 82))
+    cell = evidence(4, "91.19 ± 0.18", (192, 70, 232, 82))
+    full = evidence(5, "Baseline 91.19 ± 0.18 in the reported table experiment.", (20, 70, 240, 82))
+    paper = ResearchPaper(id=identity, title="Fixture paper", filename="fixture.pdf", authors=None,
+                          doi=None, page_count=1, provenance="server_verified", created_at="2026-12-07T00:00:00Z",
+                          document_id=PAPER)
+    workspaces, pdfs = Workspaces(), Pdfs()
+    workspaces.research_papers = lambda token, workspace: [paper] if token == "owner-token" else []
+    workspaces.table_page = lambda token, workspace, paper_id, page: (
+        [caption, heading, row, cell, full] if token == "owner-token" and paper_id == identity and page == 1 else [])
+    workspaces.table_context = lambda token, workspace, paper_id: []
+    pdfs.claim_graph = lambda actor, workspace, operation, options: (
+        {"claims": [], "edges": []} if actor.user == "owner-token" and operation == "list" else None)
+    app = create_cloud_app(Auth(), workspaces, pdfs, origin=ORIGIN, lexical_enabled=True,
+                           research_desk=True, claim_graph_enabled=True)
+    url = f"/api/cloud/workspaces/{WORKSPACE}/table-result-candidates"
+    with TestClient(app, base_url=ORIGIN) as client:
+        login = sign_in(client)
+        headers = {"Origin": ORIGIN, "X-RPN-CSRF": login.json()["csrf"]}
+        found = client.post(url, json={"paper_id": identity, "page": 1}, headers=headers)
+        assert found.status_code == 200, found.text
+        result = found.json()["candidates"]
+        assert len(result) == 1 and result[0]["score_citation_id"] == cell.id
+        assert result[0]["context"]["dataset"] == "CIFAR-10"
+        other = sign_in(client, "b@example.test")
+        assert client.post(url, json={"paper_id": identity, "page": 1}, headers={
+            "Origin": ORIGIN, "X-RPN-CSRF": other.json()["csrf"]}).status_code == 404
+
+
 def test_scoped_multi_paper_synthesis_persists_exact_evidence_matrix():
     from navigator.cloud_workspaces import ResearchPaper, SearchCitation
 
